@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { constants, createReadStream, createWriteStream, type Stats } from "node:fs";
+import { constants, type Stats } from "node:fs";
 import {
   access,
   type FileHandle,
@@ -45,7 +45,9 @@ function nullIfMissing(err: unknown): null {
  * a failed export leaves an existing file alone, and nobody reads a half-written
  * one. Same directory, because a rename can't cross file systems.
  *
- * Where no file can be created, an existing `output` is written in place.
+ * Where no file can be created, an existing `output` is written in place. Where a
+ * rename isn't possible or would take away the group's access, the finished file is
+ * copied over.
  */
 export async function openOutputFile(output: string): Promise<OutputFile> {
   const absolute = toAbsolute(output);
@@ -82,7 +84,7 @@ export async function openOutputFile(output: string): Promise<OutputFile> {
     if (existing && hasCode(err, CANT_CREATE)) return openInPlace(absolute, existing);
     throw err;
   }
-  if (existing) await copyOwnership(handle, existing);
+  const sameAccess = !existing || (await copyOwnership(handle, existing));
 
   return {
     write: (data, position) => writeAll(handle, data, position),
@@ -94,7 +96,7 @@ export async function openOutputFile(output: string): Promise<OutputFile> {
         await rm(temp, { force: true }).catch(() => {});
         throw err;
       }
-      await replaceFile(temp, path);
+      await replaceFile(temp, path, sameAccess ? null : existing);
     },
     async discard() {
       await handle.close().catch(() => {});
@@ -151,8 +153,11 @@ async function findFile(path: string): Promise<string> {
   return target === null ? file : findFile(toAbsolute(target, folder));
 }
 
-/** Best effort: not every file system has permissions, and only root can give a file away. */
-async function copyOwnership(handle: FileHandle, from: Stats): Promise<void> {
+/**
+ * Best effort: not every file system has permissions, and only root can give a file
+ * away. Returns false when the group that `from` gives its own rights to is lost.
+ */
+async function copyOwnership(handle: FileHandle, from: Stats): Promise<boolean> {
   // First, while the file is surely ours: a private file must stay private.
   await handle.chmod(from.mode & 0o777).catch(() => {});
   await handle
@@ -160,20 +165,56 @@ async function copyOwnership(handle: FileHandle, from: Stats): Promise<void> {
     // Another user's file. The group can still be kept by one of its members.
     .catch(() => handle.chown(-1, from.gid))
     .catch(() => {});
+  const now = await handle.stat().catch(() => null);
+  const sameRights = ((from.mode >> 3) & 7) === (from.mode & 7);
+  if (!now || now.gid === from.gid || sameRights) return true;
+  // Those rights weren't meant for the group it has now.
+  await handle.chmod(from.mode & 0o707).catch(() => {});
+  return false;
 }
 
-/** Move `temp` over `path`. Copies where a rename isn't possible, as on a single mounted file. */
-async function replaceFile(temp: string, path: string): Promise<void> {
+/**
+ * Move `temp` over `path`. Copies where a rename isn't possible, as on a single
+ * mounted file. Also copies into `keep`, the file at `path`, when it's given: a
+ * rename would then shut out a program that reads the video through its group.
+ */
+async function replaceFile(temp: string, path: string, keep: Stats | null): Promise<void> {
   let problem = `couldn't be moved to "${path}"`;
-  try {
+  const copy = async (): Promise<void> => {
+    // First, so the old file stays whole if the video can't be read.
+    const video = await open(temp, "r");
     try {
-      await rename(temp, path);
-    } catch (err) {
-      if (!hasCode(err, CANT_REPLACE)) throw err;
-      problem = `couldn't be copied to "${path}", which may now hold only part of the video`;
-      // Not copyFile(), which also sets permissions and fails on a file of another user.
-      await pipeline(createReadStream(temp), createWriteStream(path));
-      await rm(temp, { force: true }).catch(() => {});
+      const file = await open(path, constants.O_WRONLY | (keep ? 0 : constants.O_CREAT));
+      try {
+        const now = await file.stat();
+        if (keep && (now.ino !== keep.ino || now.dev !== keep.dev)) {
+          throw new Error(`"${path}" is another file now`);
+        }
+        problem = `couldn't be copied to "${path}", which may now hold only part of the video`;
+        await file.truncate(0);
+        // Not copyFile(), which also sets permissions and fails on a file of another user.
+        await pipeline(video.createReadStream(), file.createWriteStream());
+      } finally {
+        await file.close().catch(() => {});
+      }
+    } finally {
+      await video.close().catch(() => {});
+    }
+    await rm(temp, { force: true }).catch(() => {});
+  };
+  try {
+    if (keep) {
+      await copy().catch(async (copyError: Error) => {
+        // A whole video without the group is better than part of one.
+        await rename(temp, path).catch((err: Error) => {
+          throw new Error(`${copyError.message}, and then ${err.message}`, { cause: err });
+        });
+      });
+    } else {
+      await rename(temp, path).catch((err: unknown) => {
+        if (!hasCode(err, CANT_REPLACE)) throw err;
+        return copy();
+      });
     }
   } catch (err) {
     // The folder was removed: there is no finished video to point to.

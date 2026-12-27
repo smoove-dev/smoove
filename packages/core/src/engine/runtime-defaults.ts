@@ -133,8 +133,11 @@ export function loadMediaCodecs(): Promise<void> {
   return mediaCodecLoader();
 }
 
-export function setDefaultFontLoader(loader: FontLoader): void {
-  fontLoader = loader;
+/** A `loader` that returns nothing counts as loaded at once. */
+export function setDefaultFontLoader(
+  loader: (...args: Parameters<FontLoader>) => Promise<void> | void,
+): void {
+  fontLoader = async (family, face) => loader(family, face);
 }
 export function getDefaultFontLoader(): FontLoader {
   return fontLoader;

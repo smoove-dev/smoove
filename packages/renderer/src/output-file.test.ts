@@ -12,7 +12,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { open, rename } from "node:fs/promises";
+import { open, rename, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -22,10 +22,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderComposition } from "./index.js";
 import { makeComp, writeWav } from "./test/media-fixtures.js";
 
-// The real `rename`, which a test can make fail.
+// The real functions, which a test can make fail or change.
 vi.mock("node:fs/promises", async (importActual) => {
   const actual = await importActual<typeof import("node:fs/promises")>();
-  return { ...actual, rename: vi.fn(actual.rename) };
+  return { ...actual, rename: vi.fn(actual.rename), stat: vi.fn(actual.stat) };
 });
 
 vi.mock("node:stream/promises", async (importActual) => {
@@ -248,6 +248,127 @@ it("says that the old file may be damaged when the copy into place fails", async
   await expect(renderComposition(makeComp(), { output })).rejects.toThrow(
     /may now hold only part of the video.*whole video is at ".+\.tmp"/,
   );
+});
+
+it.runIf(permissionsApply)(
+  "doesn't call the old file damaged when it never got opened",
+  async () => {
+    const render = renderComposition(makeComp(), {
+      output,
+      onProgress: ({ frame }) => {
+        if (frame !== 5) return;
+        chmodSync(output, 0o444);
+        chmodSync(dir, 0o555);
+      },
+    });
+    const err: Error = await render.then(
+      () => expect.unreachable(),
+      (e) => e,
+    );
+    chmodSync(dir, 0o755);
+    expect(readFileSync(output, "utf8")).toBe("the old export");
+    expect(err.message).toMatch(
+      /couldn't be moved to ".+out\.mp4"\. The whole video is at ".+\.tmp"/,
+    );
+    expect(err.message).not.toContain("only part");
+  },
+);
+
+/** A group this user isn't in, on a file they own. With 640, the group has a right others don't. */
+async function foreignGroup(mode = 0o640): Promise<void> {
+  chmodSync(output, mode);
+  const info = await stat(output);
+  vi.mocked(stat).mockResolvedValueOnce(Object.assign(info, { gid: 54321 }));
+}
+
+it.runIf(permissionsApply)("writes into the old file when its group would be lost", async () => {
+  await foreignGroup();
+  const { ino } = statSync(output);
+  await renderComposition(makeComp(), { output });
+  // The same file, so it kept its group, owner and permissions.
+  expect(statSync(output).ino).toBe(ino);
+  await expectVideo(output);
+  expect(readdirSync(dir)).toEqual(["out.mp4"]);
+});
+
+it.runIf(permissionsApply)(
+  "moves the video when it can't be written into the old file",
+  async () => {
+    await foreignGroup();
+    vi.mocked(pipeline).mockRejectedValueOnce(new Error("ENOSPC"));
+    await renderComposition(makeComp(), { output });
+    await expectVideo(output);
+    expect(readdirSync(dir)).toEqual(["out.mp4"]);
+  },
+);
+
+it.runIf(permissionsApply)(
+  "says so when the old file is damaged and can't be replaced",
+  async () => {
+    await foreignGroup();
+    vi.mocked(pipeline).mockRejectedValueOnce(new Error("ENOSPC"));
+    failRename("EIO");
+    await expect(renderComposition(makeComp(), { output })).rejects.toThrow(
+      /may now hold only part of the video.*whole video is at ".+\.tmp".*ENOSPC.*EIO/,
+    );
+  },
+);
+
+it.runIf(permissionsApply).each([0o644, 0o600])(
+  "replaces a file whose group has no rights of its own (mode %o)",
+  async (mode) => {
+    await foreignGroup(mode);
+    const { ino } = statSync(output);
+    await renderComposition(makeComp(), { output });
+    expect(statSync(output).ino).not.toBe(ino);
+    expect(statSync(output).mode & 0o777).toBe(mode);
+    await expectVideo(output);
+  },
+);
+
+/** The hidden file, while a render runs. */
+function hiddenFile(): string {
+  return join(dir, readdirSync(dir).find((name) => name.endsWith(".tmp")) ?? "missing");
+}
+
+it.runIf(permissionsApply)("keeps the old file when the finished video is gone", async () => {
+  await foreignGroup();
+  const render = renderComposition(makeComp(), {
+    output,
+    onProgress: ({ frame }) => frame === 5 && rmSync(hiddenFile()),
+  });
+  await expect(render).rejects.toThrow(/ENOENT/);
+  expectUntouched();
+});
+
+it.runIf(permissionsApply)("doesn't write into a file that took the old one's place", async () => {
+  await foreignGroup();
+  const other = join(dir, "other.mp4");
+  writeFileSync(other, "another file");
+  await renderComposition(makeComp(), {
+    output,
+    onProgress: ({ frame }) => {
+      if (frame !== 5) return;
+      rmSync(output);
+      symlinkSync(other, output);
+    },
+  });
+  expect(readFileSync(other, "utf8")).toBe("another file");
+  expect(lstatSync(output).isFile()).toBe(true);
+  await expectVideo(output);
+});
+
+it.runIf(permissionsApply)("doesn't let another group read the hidden file", async () => {
+  await foreignGroup();
+  let mode = 0;
+  await renderComposition(makeComp(), {
+    output,
+    onProgress: () => {
+      mode = statSync(hiddenFile()).mode & 0o777;
+    },
+  });
+  expect(mode).toBe(0o600);
+  expect(statSync(output).mode & 0o777).toBe(0o640);
 });
 
 it("doesn't point to a finished video that is gone", async () => {
