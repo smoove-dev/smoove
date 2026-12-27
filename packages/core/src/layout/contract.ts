@@ -43,7 +43,12 @@ export interface KMLayoutNode {
   readonly _kmRole: "container" | "leaf";
   /** Leaf-only: configure this node's flexily size + intrinsic measure func. */
   _kmMeasure?(flexNode: FlexilyNode, ctx: MeasureContext): void;
-  /** Leaf-only: measure at the natural size, for a percentage that counts as `auto`. */
+  /**
+   * Leaf-only: measure at the natural size, for a percentage that counts as
+   * `auto`. A leaf without it counts as 0 there. Shapes leave it out because
+   * layout writes the box back onto their geometry (a circle's radius), so they
+   * have no natural size left to report on the next frame.
+   */
   _kmMeasureNatural?(flexNode: FlexilyNode): void;
   /** Write the computed box back onto the Konva node (+ internal relayout). */
   _kmPlace(box: LayoutBox): void;

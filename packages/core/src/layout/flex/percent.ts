@@ -2,8 +2,11 @@ import {
   ALIGN_AUTO,
   ALIGN_FLEX_START,
   ALIGN_STRETCH,
+  EDGE_LEFT,
+  EDGE_RIGHT,
   FLEX_DIRECTION_COLUMN,
   FLEX_DIRECTION_COLUMN_REVERSE,
+  GUTTER_COLUMN,
   UNIT_PERCENT,
   UNIT_POINT,
 } from "flexily/classic";
@@ -59,6 +62,27 @@ function isSized(node: FlexilyNode, axis: Axis): boolean {
   return isStretched(node, parent) && isSized(parent, axis);
 }
 
+/** Whether `node` fills a share of a container that has a size, by growing or stretching. */
+function fillsSized(node: FlexilyNode, axis: Axis): boolean {
+  if (isSized(node, axis)) return true;
+  const parent = node.getParent();
+  if (!parent) return false;
+  const fills = isMainAxis(parent, axis) ? node.getFlexGrow() > 0 : isStretched(node, parent);
+  return fills && fillsSized(parent, axis);
+}
+
+/**
+ * Whether flexily resolves a percentage in `container` by itself. In one that
+ * grows it does so across the container only, where the percentage counts for
+ * nothing until the container has grown. That is not CSS, which counts the
+ * content first, but it lets text wrap in the space there is. Along the
+ * container it would be `NaN`.
+ */
+function resolvesPercent(container: FlexilyNode, axis: Axis): boolean {
+  if (isSized(container, axis)) return true;
+  return !isMainAxis(container, axis) && fillsSized(container, axis);
+}
+
 /**
  * Whether CSS resolves percentages against `node`'s height. A row settles the
  * height of the items it stretches, and a column with a height settles that of
@@ -75,7 +99,7 @@ function hasDefiniteHeight(node: FlexilyNode): boolean {
 function hold(node: FlexilyNode, axis: Axis, held: HeldPercents): void {
   const parent = node.getParent();
   const { unit, value } = sizeOf(node, axis);
-  if (!parent || unit !== UNIT_PERCENT || isSized(parent, axis)) return;
+  if (!parent || unit !== UNIT_PERCENT || resolvesPercent(parent, axis)) return;
   held[axis] = value;
   if (axis === "width") node.setWidthAuto();
   else node.setHeightAuto();
@@ -98,9 +122,42 @@ export function holdPercents(
   return held;
 }
 
+/** The width `node`'s children take up, with its padding and border, in fractions of a pixel. */
+function contentWidth(node: FlexilyNode): number {
+  const row = isMainAxis(node, "width");
+  const count = node.getChildCount();
+  let content = 0;
+  for (let i = 0; i < count; i++) {
+    const child = node.getChild(i) as FlexilyNode;
+    const width =
+      child.getComputedWidth() +
+      child.getMargin(EDGE_LEFT).value +
+      child.getMargin(EDGE_RIGHT).value;
+    content = row ? content + width : Math.max(content, width);
+  }
+  if (row && count > 1) content += node.getGap(GUTTER_COLUMN) * (count - 1);
+  for (const edge of [EDGE_LEFT, EDGE_RIGHT]) {
+    content += node.getPadding(edge).value + node.getBorder(edge);
+  }
+  return content;
+}
+
+/**
+ * The width `node` was just laid out at. flexily reports whole pixels, and a
+ * row fixed at a rounded-down width has no room for its own text, so a width
+ * that comes from the content keeps its fraction. The sliver on top covers the
+ * float error of taking the padding off again.
+ */
+function laidOutWidth(node: FlexilyNode): number {
+  const rounded = node.getComputedWidth();
+  const content = contentWidth(node);
+  if (Number.isInteger(content) || Math.abs(content - rounded) >= 1) return rounded;
+  return content + 1e-6;
+}
+
 /** Fix `node` at the size it was just laid out at. */
 function pin(node: FlexilyNode, axis: Axis): void {
-  if (axis === "width") node.setWidth(node.getComputedWidth());
+  if (axis === "width") node.setWidth(laidOutWidth(node));
   else node.setHeight(node.getComputedHeight());
   const parent = node.getParent();
   if (!parent || !isMainAxis(parent, axis)) return;

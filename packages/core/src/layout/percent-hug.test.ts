@@ -20,6 +20,16 @@ function block(config: FlexConfig, ...children: Konva.Node[]): Block {
   return b;
 }
 
+function bitmap(width: number, height: number): HTMLImageElement {
+  const src = Konva.Util.createCanvasElement() as unknown as HTMLImageElement;
+  Object.defineProperties(src, {
+    naturalWidth: { value: width },
+    naturalHeight: { value: height },
+    complete: { value: true },
+  });
+  return src;
+}
+
 const box = (n: Konva.Node): Box => [n.x(), n.y(), n.width(), n.height()];
 const size = (n: Konva.Node) => [n.width(), n.height()];
 
@@ -193,17 +203,77 @@ describe("leaves with a percentage size in a hugging container", () => {
   });
 
   it("sizes the row to the image's natural width", () => {
-    const src = Konva.Util.createCanvasElement() as unknown as HTMLImageElement;
-    Object.defineProperties(src, {
-      naturalWidth: { value: 80 },
-      naturalHeight: { value: 40 },
-      complete: { value: true },
-    });
-    const image = new Image({ src, width: "50%" });
+    const image = new Image({ src: bitmap(80, 40), width: "50%" });
     const row = block({ alignItems: "flex-start" }, image, rect(60, 60));
     expect(row.width()).toBe(140);
-    expect(image.width()).toBe(70);
-    expect(image.height()).toBeGreaterThan(0);
+    expect(size(image)).toEqual([70, 35]);
+  });
+
+  it("keeps the image's ratio when its other side is in pixels", () => {
+    const tall = new Image({ src: bitmap(4000, 3000), width: 200, height: "100%" });
+    const card = block({ width: 500 }, tall, rect(150, 140));
+    expect(card.height()).toBe(150);
+    expect(size(tall)).toEqual([200, 150]);
+
+    const wide = new Image({ src: bitmap(4000, 3000), width: "100%", height: 120 });
+    const column = block({ flexDirection: "column" }, wide, rect(300, 20));
+    expect(column.width()).toBe(300);
+    expect(size(wide)).toEqual([300, 120]);
+  });
+
+  it.each([
+    "row",
+    "column",
+  ] as const)("keeps the image's ratio when its other side is a percentage, in a %s", (flexDirection) => {
+    const photo = new Image({ src: bitmap(4000, 3000), width: "40%", height: "100%" });
+    const card = block({ width: 520, padding: 10, flexDirection }, photo);
+    expect(card.height()).toBe(170);
+    expect(size(photo)).toEqual([200, 150]);
+  });
+
+  it("keeps text on one line at any fractional padding", () => {
+    for (let padding = 10; padding <= 20; padding += 0.1) {
+      const text = label();
+      const column = block({ flexDirection: "column", padding }, label().width("auto"));
+      const row = block({ padding }, text, rect(0, 12).width("20%"));
+      const outer = block({ padding: padding / 3 }, row, rect(10, 10).width("5%"), column);
+      outer.computeLayout();
+      expect(text.measure().lines.length, `padding ${padding}`).toBe(1);
+    }
+  });
+});
+
+// Not CSS, which would start the item at the width of the unwrapped text.
+describe("an item that grows in a sized row", () => {
+  const paragraph = "The quick brown fox jumps over the lazy dog and keeps on running. ".repeat(3);
+  const text = () => new Text({ text: paragraph.trim(), fontSize: 20, lineHeight: 1 });
+
+  it("wraps percentage-sized text in the space it grows into", () => {
+    const words = text().width("100%");
+    const item = block({ flexDirection: "column", flexGrow: 1 }, words);
+    const row = block({ width: 600, gap: 20 }, rect(80, 80), item);
+    row.computeLayout();
+    expect([item.x(), item.width(), words.width()]).toEqual([100, 500, 500]);
+    expect(words.measure().lines.length).toBeGreaterThan(1);
+  });
+
+  it("wraps in an item that grows inside another one", () => {
+    const words = text().width("100%");
+    const inner = block({ flexDirection: "column", flexGrow: 1 }, words);
+    const outer = block({ flexGrow: 1 }, rect(50, 50), inner);
+    const row = block({ width: 600 }, rect(100, 80), outer);
+    row.computeLayout();
+    expect([outer.width(), inner.width(), words.width()]).toEqual([500, 450, 450]);
+  });
+
+  it("wraps text next to a full-width divider", () => {
+    const words = text();
+    const divider = rect(0, 2).width("100%");
+    const item = block({ flexDirection: "column", flexGrow: 1 }, words, divider);
+    const row = block({ width: 600, gap: 20 }, rect(80, 80), item);
+    row.computeLayout();
+    expect([item.width(), words.width(), divider.width()]).toEqual([500, 500, 500]);
+    expect(words.measure().lines.length).toBeGreaterThan(1);
   });
 });
 

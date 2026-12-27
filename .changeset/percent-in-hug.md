@@ -11,4 +11,4 @@ row.add(new Block({ width: 60, height: 60 }));
 row.width(); // 60, and the first child is 30 wide
 ```
 
-Sizes now follow CSS. The container is sized first, with the child counted at its content size, and a percentage width is then a share of the result. A percentage height counts as `"auto"` unless something other than the content sets the container's height.
+Sizes now follow CSS. The container is sized first, with the child counted at its content size, and a percentage width is then a share of the result. A percentage height counts as `"auto"` unless something other than the content sets the container's height. An image with a percentage on one side keeps its ratio.
