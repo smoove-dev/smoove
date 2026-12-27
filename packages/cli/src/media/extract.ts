@@ -9,7 +9,7 @@ import { type CommandResult, type RunContext, UsageError } from "../commands.js"
 import { done } from "../run.js";
 import { MediaError, mediaKey, projectSource } from "./cache.js";
 import { cachedInfo, readInfo } from "./info.js";
-import { clock, loadMedia, openInput, runMedia } from "./runtime.js";
+import { clock, loadCodecs, openInput, runMedia } from "./runtime.js";
 
 export type ExtractPreset = "transcribe" | "m4a";
 
@@ -60,7 +60,7 @@ export async function extractAudio(
     }
   }
 
-  const { mb } = await loadMedia();
+  const { mb } = await loadCodecs();
   const abs = join(root, rel);
   const tmp = `${abs}.tmp-${process.pid}${extname(abs)}`;
   mkdirSync(join(abs, ".."), { recursive: true });

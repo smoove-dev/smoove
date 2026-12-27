@@ -9,7 +9,7 @@ import { done, fail } from "../run.js";
 import { MediaError, mediaKey, projectSource, readCached, writeAtomic } from "./cache.js";
 import { cachedInfo } from "./info.js";
 import { awaitJob, startJob } from "./jobs.js";
-import { clock, loadMedia, runMedia } from "./runtime.js";
+import { clock, loadCodecs, runMedia } from "./runtime.js";
 
 export interface AudioMapOptions {
   /** Quiet is this many dB under the clip's typical level. */
@@ -172,7 +172,7 @@ export async function readAudioMap(
     );
   }
   report?.(0, "Decoding the audio");
-  const { media } = await loadMedia();
+  const { media } = await loadCodecs();
   let env: Awaited<ReturnType<typeof media.buildEnvelope>>;
   try {
     env = await media.buildEnvelope(join(root, source));
