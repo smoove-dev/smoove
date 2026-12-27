@@ -8,7 +8,7 @@ import type { RenderStorage, StoredArtifact } from "./types.js";
  * The default {@link RenderStorage}: artifacts live as files under a directory
  * in the server's temp space (`os.tmpdir()/smoove-renders` by default).
  *
- * The renderer writes directly to the file path returned by `put()`, so this is
+ * The renderer puts the finished file at the path returned by `put()`, so this is
  * a thin shim over the filesystem — no copy on the hot path. A host that needs
  * durable/remote storage implements the `RenderStorage` contract instead.
  */

@@ -6,7 +6,7 @@ description: Export a composition to an MP4 file from Node with renderCompositio
 `renderComposition` turns a composition into a video file. It walks the frame
 clock the same way the player does, rasterizes each frame with skia-canvas, and
 encodes the result with [Mediabunny](https://mediabunny.dev) in a single
-in-process pass: no ffmpeg binary, no temp files. The whole pipeline runs in
+in-process pass: no ffmpeg binary, no intermediate files. The whole pipeline runs in
 Node, so the composition you preview in the browser is the file you ship.
 
 <Callout type="info" title="Install it first">
@@ -126,7 +126,8 @@ await renderComposition(comp, {
 ```
 
 Pass an `AbortSignal` to stop a render in flight. Aborting rejects the promise and
-tears down the encoder:
+tears down the encoder. A render that is aborted or fails leaves an existing file at
+`output` as it was:
 
 ```ts
 const controller = new AbortController();

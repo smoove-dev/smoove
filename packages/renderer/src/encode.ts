@@ -1,11 +1,13 @@
+import type { FileHandle } from "node:fs/promises";
 import type { Writable } from "node:stream";
 import {
   AppendOnlyStreamTarget,
   AudioSample,
   AudioSampleSource,
-  FilePathTarget,
   Mp4OutputFormat,
   Output,
+  StreamTarget,
+  type StreamTargetChunk,
   type Target,
   VideoSample,
   VideoSampleSource,
@@ -19,7 +21,8 @@ export const AUDIO_SAMPLE_RATE = 48_000;
 export const AUDIO_CHANNELS = 2;
 
 export type EncodeTarget =
-  | { kind: "file"; path: string }
+  /** An open file. The caller closes it, after `finalize()` or `cancel()`. */
+  | { kind: "file"; handle: FileHandle }
   /** A node stream to pipe a fragmented container into (for `renderToStream`). */
   | { kind: "stream"; writable: Writable };
 
@@ -37,8 +40,8 @@ export interface EncoderOptions {
  * Single-pass video+audio encoder built on Mediabunny's {@link Output}. Replaces
  * the old two-pass ffmpeg flow (raw-RGBA pipe → temp file → mux): video frames
  * are added as {@link VideoSample}s, mixed audio as {@link AudioSample}s, and one
- * `finalize()` muxes the container — no temp files, no child processes. Await
- * `loadServerMedia()` before creating one: the constructor opens the output file.
+ * `finalize()` muxes the container — no intermediate files, no child processes.
+ * Await `loadServerMedia()` before creating one.
  */
 export class MediabunnyEncoder {
   private readonly _output: Output;
@@ -55,7 +58,7 @@ export class MediabunnyEncoder {
     const streaming = opts.target.kind === "stream";
     const target: Target =
       opts.target.kind === "file"
-        ? new FilePathTarget(opts.target.path)
+        ? new StreamTarget(fileHandleToWeb(opts.target.handle), { chunked: true })
         : new AppendOnlyStreamTarget(nodeWritableToWeb(opts.target.writable));
 
     // Streaming wants a sequential, fragmented container; files get an
@@ -128,6 +131,15 @@ export class MediabunnyEncoder {
   cancel(): Promise<void> {
     return this._output.cancel();
   }
+}
+
+/** Write a container's chunks into an open file, each at its own position. */
+function fileHandleToWeb(handle: FileHandle): WritableStream<StreamTargetChunk> {
+  return new WritableStream<StreamTargetChunk>({
+    async write({ data, position }) {
+      await handle.write(data, 0, data.byteLength, position);
+    },
+  });
 }
 
 /** Bridge a node {@link Writable} to a web {@link WritableStream} for streaming targets. */
