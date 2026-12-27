@@ -2,7 +2,8 @@
 
 Headless, Node-only video renderer. Walks the frame clock the same way the
 player does, rasterizes each frame with skia-canvas, and encodes with
-Mediabunny in one in-process pass — **no ffmpeg binary, no temp files.**
+Mediabunny in one in-process pass — **no ffmpeg binary.** A failed
+render leaves an existing output file as it was.
 
 ## Register the backend BEFORE building the composition
 

@@ -3,14 +3,16 @@ import {
   AppendOnlyStreamTarget,
   AudioSample,
   AudioSampleSource,
-  FilePathTarget,
   Mp4OutputFormat,
   Output,
+  StreamTarget,
+  type StreamTargetChunk,
   type Target,
   VideoSample,
   VideoSampleSource,
   WebMOutputFormat,
 } from "mediabunny";
+import type { OutputFile } from "./output-file.js";
 import { preferX264 } from "./software-h264.js";
 import type { QualityConfig } from "./types.js";
 
@@ -19,7 +21,8 @@ export const AUDIO_SAMPLE_RATE = 48_000;
 export const AUDIO_CHANNELS = 2;
 
 export type EncodeTarget =
-  | { kind: "file"; path: string }
+  /** An open file. The caller commits or discards it, after `finalize()` or `cancel()`. */
+  | { kind: "file"; file: OutputFile }
   /** A node stream to pipe a fragmented container into (for `renderToStream`). */
   | { kind: "stream"; writable: Writable };
 
@@ -37,8 +40,8 @@ export interface EncoderOptions {
  * Single-pass video+audio encoder built on Mediabunny's {@link Output}. Replaces
  * the old two-pass ffmpeg flow (raw-RGBA pipe → temp file → mux): video frames
  * are added as {@link VideoSample}s, mixed audio as {@link AudioSample}s, and one
- * `finalize()` muxes the container — no temp files, no child processes. Await
- * `loadServerMedia()` before creating one: the constructor opens the output file.
+ * `finalize()` muxes the container — no intermediate files, no child processes.
+ * Await `loadServerMedia()` before creating one.
  */
 export class MediabunnyEncoder {
   private readonly _output: Output;
@@ -53,10 +56,16 @@ export class MediabunnyEncoder {
     this._height = opts.height;
 
     const streaming = opts.target.kind === "stream";
-    const target: Target =
-      opts.target.kind === "file"
-        ? new FilePathTarget(opts.target.path)
-        : new AppendOnlyStreamTarget(nodeWritableToWeb(opts.target.writable));
+    let target: Target;
+    if (opts.target.kind === "file") {
+      const { file } = opts.target;
+      const writable = new WritableStream<StreamTargetChunk>({
+        write: ({ data, position }) => file.write(data, position),
+      });
+      target = new StreamTarget(writable, { chunked: true });
+    } else {
+      target = new AppendOnlyStreamTarget(nodeWritableToWeb(opts.target.writable));
+    }
 
     // Streaming wants a sequential, fragmented container; files get an
     // in-memory fast-start so the moov atom lands up front (web-playable).

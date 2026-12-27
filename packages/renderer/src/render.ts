@@ -12,6 +12,7 @@ import {
   MediabunnyEncoder,
 } from "./encode.js";
 import { loadServerMedia } from "./media-server.js";
+import { openOutputFile } from "./output-file.js";
 import { registerFonts } from "./setup.js";
 import {
   type Fit,
@@ -41,6 +42,10 @@ function resolveQuality(q?: QualityPreset | QualityConfig): QualityConfig {
   return typeof q === "string" ? QUALITY_PRESETS[q] : q;
 }
 
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error("[smoove] render aborted");
+}
+
 /** Capture the current frame as a skia Canvas (already composited by core). */
 function capture(comp: Composition): Canvas {
   return comp.captureCanvas() as unknown as Canvas;
@@ -64,7 +69,7 @@ async function* framesBetween(
 ): AsyncGenerator<RenderedFrame> {
   let index = 0;
   for (let f = from; f <= to; f++) {
-    if (signal?.aborted) throw new Error("[smoove] render aborted");
+    throwIfAborted(signal);
     await comp.renderFrame(f);
     const canvas = capture(comp);
     const data = canvas.toBufferSync("raw", { colorType: "rgba" });
@@ -92,13 +97,13 @@ export async function* renderFrames(
 /**
  * Core render: rasterize each frame, feed it to a single Mediabunny
  * {@link MediabunnyEncoder}, then mix + add audio and finalize — one pass, no
- * temp files, no child processes. `target` is either an output file or a stream.
+ * intermediate files, no child processes. `target` is an open file or a stream.
  */
 async function runRender(
   comp: Composition,
-  opts: RenderOptions,
+  opts: StreamOptions,
   target: EncodeTarget,
-): Promise<RenderResult> {
+): Promise<Omit<RenderResult, "output">> {
   assertRendering(comp);
   registerFonts(opts.fonts);
 
@@ -118,7 +123,6 @@ async function runRender(
   comp.clearAudioAssets();
   const wantAudio = !opts.mute && hasAudioNodes(comp);
 
-  // Before the encoder, which opens the output file: a failure must not touch it.
   await loadServerMedia();
   const encoder = new MediabunnyEncoder({
     width: size.width,
@@ -129,13 +133,13 @@ async function runRender(
     hasAudio: wantAudio,
     target,
   });
-  await encoder.start();
 
   const startMs = Date.now();
   try {
+    await encoder.start();
     let i = 0;
     for (let f = from; f <= to; f++) {
-      if (opts.signal?.aborted) throw new Error("[smoove] render aborted");
+      throwIfAborted(opts.signal);
       await comp.renderFrame(f);
       let canvas = capture(comp);
       if (resize) canvas = fitCanvas(canvas, size, fit);
@@ -162,9 +166,9 @@ async function runRender(
       await feedAudio(encoder, mixed, durationInSeconds);
     }
 
+    throwIfAborted(opts.signal);
     await encoder.finalize();
     return {
-      output: target.kind === "file" ? target.path : "",
       width: size.width,
       height: size.height,
       frames: frameCount,
@@ -193,9 +197,26 @@ async function feedAudio(
   }
 }
 
-/** Render frames + audio to a muxed video file. */
-export function renderComposition(comp: Composition, opts: RenderOptions): Promise<RenderResult> {
-  return runRender(comp, opts, { kind: "file", path: opts.output });
+/**
+ * Render frames + audio to a muxed video file. The file appears at `output` once
+ * it's complete: a render that fails or is aborted leaves an existing file as it was.
+ */
+export async function renderComposition(
+  comp: Composition,
+  opts: RenderOptions,
+): Promise<RenderResult> {
+  const file = await openOutputFile(opts.output);
+  let result: Omit<RenderResult, "output">;
+  try {
+    result = await runRender(comp, opts, { kind: "file", file });
+    throwIfAborted(opts.signal);
+  } catch (err) {
+    // A failed cleanup must not hide why the render failed.
+    await file.discard().catch(() => {});
+    throw err;
+  }
+  await file.commit();
+  return { output: opts.output, ...result };
 }
 
 /**
@@ -205,7 +226,8 @@ export function renderComposition(comp: Composition, opts: RenderOptions): Promi
  */
 export function renderToStream(comp: Composition, opts: StreamOptions): RenderToStreamResult {
   const stream = new PassThrough();
-  const done = runRender(comp, { ...opts, output: "" }, { kind: "stream", writable: stream });
+  const target: EncodeTarget = { kind: "stream", writable: stream };
+  const done = runRender(comp, opts, target).then((result) => ({ output: "", ...result }));
   done.catch((err) => stream.destroy(err instanceof Error ? err : new Error(String(err))));
   return { stream, done };
 }

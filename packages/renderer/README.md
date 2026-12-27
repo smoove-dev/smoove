@@ -6,7 +6,7 @@ Headless video renderer for [smoove](https://smoove.dev). Turns a
 `renderComposition` walks the frame clock the same way the player does,
 rasterizes each frame with [skia-canvas](https://skia-canvas.org), and
 encodes the result with [Mediabunny](https://mediabunny.dev) in a single
-in-process pass: no ffmpeg binary, no temp files. The composition you
+in-process pass, with no ffmpeg binary. The composition you
 preview in the browser is the file you ship.
 
 ## Install
