@@ -28,26 +28,43 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Make every pixel read throw, as in a browser, on the frames `on` picks. */
+function taint(on: (frame: number) => boolean, comp: Composition): void {
+  const proto = Object.getPrototypeOf(Konva.Util.createCanvasElement().getContext("2d"));
+  const read = proto.getImageData;
+  vi.spyOn(proto, "getImageData").mockImplementation(function (this: unknown, ...args) {
+    if (!on(comp.frame.get())) return read.apply(this, args);
+    const err = new Error("The canvas has been tainted by cross-origin data.");
+    err.name = "SecurityError";
+    throw err;
+  });
+}
+
 describe("contrastSweep", () => {
   it("reports the frames it can't read and still checks the rest", async () => {
     const { comp, seq } = onBackground("#ffd23f");
-    seq.add(new Text({ text: "Ships Monday", fontSize: 34, fill: "#9a95b8" }));
+    const text = new Text({ text: "Ships Monday", fontSize: 34, fill: "#9a95b8" });
+    seq.add(text);
     const ctx = sweepContext(comp);
     const [tainted] = ctx.contrastSamples;
     expect(ctx.contrastSamples.length).toBeGreaterThan(1);
-    const proto = Object.getPrototypeOf(Konva.Util.createCanvasElement().getContext("2d"));
-    const read = proto.getImageData;
-    vi.spyOn(proto, "getImageData").mockImplementation(function (this: unknown, ...args) {
-      if (comp.frame.get() !== tainted) return read.apply(this, args);
-      const err = new Error("The canvas has been tainted by cross-origin data.");
-      err.name = "SecurityError";
-      throw err;
-    });
+    taint((frame) => frame === tainted, comp);
     const hits = await contrastSweep(ctx, PALETTE);
     const unchecked = hits.filter((h) => h.code === "layout/contrast-unchecked");
-    expect(unchecked.map((h) => h.frame)).toEqual([tainted]);
+    expect(unchecked.map((h) => [h.node, h.frame])).toEqual([[text, tainted]]);
     const checked = hits.filter((h) => h.code === "layout/contrast");
     expect(checked.length).toBe(ctx.contrastSamples.length - 1);
+  });
+
+  it("says nothing about a frame it can't read when no text there needs checking", async () => {
+    const { comp, seq } = onBackground("#ffd23f");
+    const at = { fontSize: 34, fill: "#9a95b8", x: 100, y: 100 };
+    seq.add(new Text({ ...at, text: "Hidden", visible: false }));
+    seq.add(new Text({ ...at, text: "Ghost", opacity: 0.2 }));
+    seq.add(new Text({ ...at, text: "Clear", fill: "transparent" }));
+    seq.add(new Text({ ...at, text: "Outside", x: 5000 }));
+    taint(() => true, comp);
+    expect(await contrastSweep(sweepContext(comp), PALETTE)).toEqual([]);
   });
 
   it("flags small muted text on yellow and suggests the palette's dark", async () => {

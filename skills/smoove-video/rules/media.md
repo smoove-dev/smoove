@@ -78,10 +78,10 @@ new Image({ width: 320, height: 200, src: remoteUrl, crossOrigin: null });
 It taints the canvas for as long as its `Sequence` is showing. In the browser,
 effects that read pixels are skipped (everything except the default `blur`),
 shader transitions become a cross-fade, and `smoove agent snap` and `sheet`
-fail on those frames. `check` still runs, and lists the frames whose contrast
-it couldn't read as `layout/contrast-unchecked`. An area the user marks there
-still lists its nodes, but its picture is a placeholder. Server renders ignore
-the option and are not affected.
+fail on those frames. `check` still runs, and warns about each text whose
+contrast it couldn't check there (`layout/contrast-unchecked`). An area the
+user marks there still lists its nodes, but its picture is a placeholder.
+Server renders ignore the option and are not affected.
 
 ## Audio (authoring only — playback wiring, not asset pipeline)
 

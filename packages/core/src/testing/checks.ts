@@ -210,7 +210,7 @@ function messageFor(code: CheckCode, d: Record<string, unknown> = {}, fps = 30):
     case "layout/safe-zone":
       return "Content sits outside the vertical safe zone, where a feed's buttons and captions cover it.";
     case "layout/contrast-unchecked":
-      return "Contrast wasn't checked on these frames. They draw a cross-origin image that the browser won't let a page read, such as an Image with crossOrigin: null. Serve it with an Access-Control-Allow-Origin header and leave crossOrigin unset to check them.";
+      return "This text's contrast wasn't checked on these frames. They draw a cross-origin image that the browser won't let a page read, such as an Image with crossOrigin: null. Serve it with an Access-Control-Allow-Origin header and leave crossOrigin unset to check it, or allow this in the checks file.";
     case "layout/contrast": {
       const fix = !d.suggestion
         ? " No palette color passes on this background."

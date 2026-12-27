@@ -111,6 +111,9 @@ function worst(color: RGBA, alpha: number, pixels: RGBA[]): { ratio: number; bac
   return pick ?? { ratio: 21, background: { r: 0, g: 0, b: 0, a: 1 } };
 }
 
+const touchesCanvas = (b: Box, w: number, h: number): boolean =>
+  b.x < w && b.y < h && b.x + b.width > 0 && b.y + b.height > 0;
+
 const distance = (a: RGBA, b: RGBA): number => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
 
 /** The palette color nearest `text` that passes `floor` on `background`, as hex. */
@@ -141,8 +144,9 @@ function opacitiesAt(ctx: SweepContext, frame: number): Map<Konva.Node, number> 
  * contrast samples. Text under 48 times `u` needs 4.5 to 1, larger text 3 to
  * 1. A Text partway through a fade (its opacity changes by the next frame,
  * and isn't full) is left for the frames where it holds. `palette` is the
- * declared palette, or the colors in use, for the suggestion. A frame the
- * browser won't let the page read is reported as unchecked.
+ * declared palette, or the colors in use, for the suggestion. On a frame the
+ * browser won't let the page read, each Text it would have judged is reported
+ * as unchecked.
  */
 export async function contrastSweep(ctx: SweepContext, palette: string[] | null): Promise<Hit[]> {
   const { comp } = ctx;
@@ -155,15 +159,15 @@ export async function contrastSweep(ctx: SweepContext, palette: string[] | null)
     await comp.renderFrame(frame);
     const whole = comp.captureCanvas();
     let painted: Uint8ClampedArray | undefined;
+    let unreadable = false;
     try {
       painted = whole.getContext("2d")?.getImageData(0, 0, whole.width, whole.height).data;
     } catch (err) {
       // A browser won't let a page read a frame that a cross-origin image taints.
       if ((err as Error | undefined)?.name !== "SecurityError") throw err;
-      hits.push({ node: null, code: "layout/contrast-unchecked", frame });
-      continue;
+      unreadable = true;
     }
-    if (!painted) continue;
+    if (!painted && !unreadable) continue;
     for (const node of ctx.nodes()) {
       if (!hasProbeText(node) || !node.isVisible()) continue;
       const opacity = node.getAbsoluteOpacity();
@@ -175,6 +179,12 @@ export async function contrastSweep(ctx: SweepContext, palette: string[] | null)
       if (colors.length === 0) continue;
       const box = inkBox(node);
       if (!(box.width > 0 && box.height > 0)) continue;
+      if (!painted) {
+        if (touchesCanvas(box, whole.width, whole.height)) {
+          hits.push({ node, code: "layout/contrast-unchecked", frame });
+        }
+        continue;
+      }
 
       node.visible(false);
       let pixels: RGBA[];

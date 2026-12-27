@@ -41,6 +41,8 @@ const redden: EffectPass = {
 
 function scene(chain: SmooveEffect[]) {
   Konva.pixelRatio = 1;
+  // Each test draws by hand. A delayed redraw would throw after its test ended.
+  Konva.autoDrawEnabled = false;
   const stage = new Konva.Stage({ width: 100, height: 100 });
   const layer = new Konva.Layer();
   const rect = new Konva.Rect({ x: 20, y: 20, width: 40, height: 40, fill: "black" });
@@ -57,6 +59,7 @@ function centre(layer: Konva.Layer): number[] {
 }
 
 afterEach(() => {
+  Konva.autoDrawEnabled = true;
   vi.unstubAllGlobals();
   setCompositorFactory(null);
   vi.restoreAllMocks();

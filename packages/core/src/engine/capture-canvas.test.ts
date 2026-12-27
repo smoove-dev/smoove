@@ -70,4 +70,33 @@ describe("a Sequence's own canvas", () => {
   it("keeps its surface on the server", () => {
     expect(reactivate()).toEqual({ writes: 0, pixel: [255, 0, 0, 255] });
   });
+
+  it("keeps imageSmoothingEnabled: false when it activates in a browser", () => {
+    vi.stubGlobal("document", { createElement: () => Konva.Util.createCanvasElement() });
+    const comp = new Composition({
+      id: "smoothing",
+      fps: 30,
+      durationInFrames: 10,
+      width: 40,
+      height: 20,
+    });
+    // One black and one white pixel, drawn 20 times larger.
+    const source = Konva.Util.createCanvasElement();
+    source.width = 2;
+    source.height = 1;
+    const ctx = source.getContext("2d") as CanvasRenderingContext2D;
+    ctx.fillStyle = "rgb(0,0,0)";
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgb(255,255,255)";
+    ctx.fillRect(1, 0, 1, 1);
+    const seq = new Sequence({ imageSmoothingEnabled: false });
+    seq.add(new Konva.Image({ image: source, width: 40, height: 20 }));
+    comp.add(seq);
+    const canvas = seq.getNativeCanvasElement();
+    const x = Math.round(canvas.width * 0.45);
+    const y = Math.round(canvas.height / 2);
+    const pixel = canvas.getContext("2d")?.getImageData(x, y, 1, 1).data;
+    // Smoothing would blend the two colors here, just left of the edge.
+    expect([...(pixel ?? [])]).toEqual([0, 0, 0, 255]);
+  });
 });

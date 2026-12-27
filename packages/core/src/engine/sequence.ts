@@ -90,8 +90,10 @@ export class Sequence extends TimelineMixin(Konva.Layer) {
         this._kmActive = true;
         if (typeof document !== "undefined") {
           // Only a resize clears the taint a cross-origin image leaves on a
-          // canvas. The draw below repaints it.
+          // canvas. The draw below repaints it. The resize also resets the
+          // context, so put the layer's smoothing setting back.
           this.getCanvas().setSize(this.width(), this.height());
+          this.getContext()._context.imageSmoothingEnabled = this.imageSmoothingEnabled();
         }
       }
       const local = frame - this.from;

@@ -99,9 +99,9 @@ to let the page read any canvas it was drawn on. While the image is on screen:
 - Exporting a frame in the browser fails. `comp.captureCanvas()` still returns a
   canvas, but calling `toDataURL()`, `toBlob()` or `getImageData()` on it throws
   a `SecurityError`. Studio snapshots stop with a message that names the cause,
-  and the contrast check reports the frames it couldn't read. An area you mark
-  in the studio still reaches your agent, with a placeholder where the picture
-  of the frame would be.
+  and the contrast check reports each text it couldn't check on those frames.
+  An area you mark in the studio still reaches your agent, with a placeholder
+  where the picture of the frame would be.
 
 Removing the image doesn't make frames exportable straight away. They are again
 once the `Sequence` leaves the screen and comes back without the image.
