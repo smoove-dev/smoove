@@ -2,6 +2,7 @@ import Konva from "konva";
 import { FONT_MARK, MEDIA_MARK } from "../markers.js";
 import type { AudioAsset } from "../media/audio/asset.js";
 import { type AudioChannel, AudioMixer } from "../media/audio/mixer.js";
+import { clearCanvas } from "./clear-canvas.js";
 import { createEmitter, type Emitter } from "./emitter.js";
 import { detectEnvironment, type Environment, type EnvironmentMode } from "./environment.js";
 import { type FrameAnchor, type Marker, resolveFrameAnchor } from "./marker.js";
@@ -576,6 +577,10 @@ export class Composition<
    * Unlike `Stage.toCanvas()`, this **reuses one scratch canvas** across calls.
    * Allocating a fresh skia `Canvas` per frame leaks native memory (invisible to
    * V8's GC), which balloons RSS and collapses throughput over a long render.
+   *
+   * In a browser, a frame that shows an `Image` loaded with `crossOrigin: null`
+   * gives back a tainted canvas: it can be drawn, but `toDataURL()`, `toBlob()`
+   * and `getImageData()` on it throw a `SecurityError`.
    */
   captureCanvas(): HTMLCanvasElement {
     const w = this.width();
@@ -589,12 +594,9 @@ export class Composition<
       scratch.width = w;
       scratch.height = h;
     }
-    const ctx = scratch.getContext("2d") as (CanvasRenderingContext2D & { reset?(): void }) | null;
+    const ctx = scratch.getContext("2d");
     if (!ctx) return scratch;
-    // reset() over clearRect: skia-canvas records every draw and replays the
-    // whole history on each pixel read, and clearRect only appends to it.
-    if (ctx.reset) ctx.reset();
-    else ctx.clearRect(0, 0, w, h);
+    clearCanvas(scratch, ctx);
     for (const child of this.getChildren()) {
       if (child instanceof Konva.Layer && child.visible()) {
         // Force a synchronous scene draw so the layer's own canvas is current

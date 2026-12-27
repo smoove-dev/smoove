@@ -65,6 +65,18 @@ type TransitionItem = {
 type Item = SceneItem | TransitionItem;
 
 let warnedNoWebGl = false;
+let warnedTainted = false;
+
+function warnTainted(): void {
+  if (warnedTainted) return;
+  warnedTainted = true;
+  console.error(
+    "@smoove/transitions: a shader transition fell back to fade(). One of its scenes draws a " +
+      "cross-origin image that the browser won't let a page read, such as an Image with " +
+      "crossOrigin: null. Serve the image with an Access-Control-Allow-Origin header and " +
+      "leave crossOrigin unset.",
+  );
+}
 
 /**
  * Reset a layer to its normal shown, identity-transform state. Runs at the top
@@ -378,15 +390,33 @@ export class TransitionSeries implements SequenceProvider, MarkerSource {
               height: dims.height,
               pixelRatio: 1,
             });
-            const out = compositor.render(
-              gl.fragment,
-              incomingCanvas,
-              outgoingCanvas,
-              p,
-              gl.uniforms?.(p, dims) ?? {},
-              dims.width,
-              dims.height,
-            );
+            let out: CanvasImageSource;
+            try {
+              out = compositor.render(
+                gl.fragment,
+                incomingCanvas,
+                outgoingCanvas,
+                p,
+                gl.uniforms?.(p, dims) ?? {},
+                dims.width,
+                dims.height,
+              );
+            } catch (err) {
+              // The browser won't hand a tainted canvas to WebGL. Leave the
+              // overlay empty and cross-fade the scene layers themselves.
+              if ((err as Error | undefined)?.name !== "SecurityError") throw err;
+              warnTainted();
+              image.image(undefined);
+              const fallback = fade();
+              fallback.enter?.(seq, p, dims);
+              fallback.exit?.(outgoingSeq, p, dims);
+              // A Sequence draws synchronously when it activates, which was
+              // before the lines above set its opacity. Redraw now, or it shows
+              // at full opacity until the next animation frame.
+              outgoingSeq.drawScene();
+              seq.drawScene();
+              return;
+            }
             image.image(out);
             outgoingSeq.visible(false);
             seq.visible(false);

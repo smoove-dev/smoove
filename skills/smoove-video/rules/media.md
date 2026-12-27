@@ -66,6 +66,23 @@ needed. Use `Image` for full-bleed backgrounds too, not just cropped/flex
 covers — `src` also accepts an already-loaded `HTMLImageElement` if you need
 manual load control, so there's no need to reach for raw `Konva.Image`.
 
+An image on another host needs an `Access-Control-Allow-Origin` header to load
+in the browser. Prefer a local copy (`asset_add` in a studio project). When you
+can't have one and the host sends no header, `crossOrigin: null` shows the
+image anyway:
+
+```ts
+new Image({ width: 320, height: 200, src: remoteUrl, crossOrigin: null });
+```
+
+It taints the canvas for as long as its `Sequence` is showing. In the browser,
+effects that read pixels are skipped (everything except the default `blur`),
+shader transitions become a cross-fade, and `smoove agent snap` and `sheet`
+fail on those frames. `check` still runs, and warns about each text whose
+contrast it couldn't check there (`layout/contrast-unchecked`). An area the
+user marks there still lists its nodes, but its picture is a placeholder.
+Server renders ignore the option and are not affected.
+
 ## Audio (authoring only — playback wiring, not asset pipeline)
 
 ```ts
