@@ -42,13 +42,13 @@
     "prepublishOnly": "pnpm build"
   },
   "dependencies": {
-    "@mediabunny/server": "^1.49.0",
     "@smoove/core": "workspace:^",
     "@smoove/transitions": "workspace:^",
     "mediabunny": "^1.49.0",
     "skia-canvas": "^3.0.8"
   },
   "optionalDependencies": {
+    "@mediabunny/server": "^1.49.0",
     "gl": "^8.1.6"
   },
   "devDependencies": {

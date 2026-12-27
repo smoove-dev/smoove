@@ -6,6 +6,7 @@
  * get the real sound, deterministic under seek/scrub/server render.
  */
 
+import { loadMediaCodecs } from "@smoove/core";
 import { ALL_FORMATS, AudioSampleSink, Input } from "mediabunny";
 import { makeInputSource } from "../input-source.js";
 import { fft, nextPow2 } from "./fft.js";
@@ -295,6 +296,8 @@ export async function buildEnvelope(
   try {
     const track = await input.getPrimaryAudioTrack();
     if (!track) throw new Error(`[smoove] no audio track in: ${src}`);
+    // PCM needs no codec. Anything else does in Node, where a renderer brings it.
+    if (!(await track.canDecode())) await loadMediaCodecs();
     if (!(await track.canDecode())) {
       throw new Error(`[smoove] cannot decode audio track in: ${src}`);
     }

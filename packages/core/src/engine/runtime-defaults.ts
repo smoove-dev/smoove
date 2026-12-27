@@ -80,6 +80,12 @@ function domLoadFont(family: string, face: FontFaceDescriptor): Promise<void> {
   });
 }
 
+/**
+ * Makes compressed audio and video decodable. Browsers decode natively, so the
+ * default does nothing; a server renderer loads its decoders here, on first use.
+ */
+export type MediaCodecLoader = () => Promise<void>;
+
 function unregisteredSource(kind: "Audio" | "Video"): never {
   throw new Error(
     `[smoove] No default ${kind} source factory registered. In the browser, ` +
@@ -92,6 +98,7 @@ let videoFactory: VideoSourceFactory = (): VideoSource => unregisteredSource("Vi
 let audioFactory: AudioSourceFactory = (): AudioSource => unregisteredSource("Audio");
 let imageLoader: ImageLoader = domLoadImage;
 let fontLoader: FontLoader = domLoadFont;
+let mediaCodecLoader: MediaCodecLoader = () => Promise.resolve();
 
 /** Deduped face loads, keyed by `family|weight|style|src` — see {@link loadFontFace}. */
 const fontCache = new Map<string, Promise<void>>();
@@ -115,6 +122,14 @@ export function setDefaultImageLoader(loader: ImageLoader): void {
 }
 export function getDefaultImageLoader(): ImageLoader {
   return imageLoader;
+}
+
+export function setDefaultMediaCodecLoader(loader: MediaCodecLoader): void {
+  mediaCodecLoader = loader;
+}
+/** Await this before decoding media that the runtime can't decode by itself. */
+export function loadMediaCodecs(): Promise<void> {
+  return mediaCodecLoader();
 }
 
 export function setDefaultFontLoader(loader: FontLoader): void {

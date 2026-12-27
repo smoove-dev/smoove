@@ -6,6 +6,10 @@
 //
 //   node scripts/smoke-slim.mjs                     node 22 and 26, this machine's CPU
 //   node scripts/smoke-slim.mjs --node 22 --platform linux/amd64
+//   node scripts/smoke-slim.mjs --frames            Node 20 and Alpine
+//
+// --frames covers the images where node-av, which encodes, doesn't load: the
+// install must succeed, frames must render, and an MP4 must fail by saying why.
 //
 // FFmpeg picks its encoder by CPU, so arm64 and x64 both need a run; CI does
 // each on its own hardware. Needs built packages (`pnpm build`) and Docker.
@@ -20,6 +24,7 @@ const { values } = parseArgs({
   options: {
     node: { type: "string", multiple: true, default: ["22", "26"] },
     platform: { type: "string" },
+    frames: { type: "boolean", default: false },
   },
 });
 
@@ -54,6 +59,28 @@ if (track.codec !== "avc" || frames !== ${FRAMES} || !red) {
 console.log("ok: " + frames + " H.264 frames on " + process.arch + ", node " + process.version);
 `;
 
+const RENDER_FRAMES = `
+import { Composition, Rect, Sequence } from "@smoove/core";
+import { renderComposition, renderFrames, setupServerRendering } from "@smoove/renderer";
+
+setupServerRendering();
+const comp = new Composition({ id: "smoke", width: 320, height: 180, fps: 30, durationInFrames: ${FRAMES} });
+const seq = new Sequence({ from: 0, durationInFrames: ${FRAMES} });
+seq.add(new Rect({ width: 320, height: 180, fill: "#ff0000" }));
+comp.add(seq);
+let frames = 0;
+for await (const { data } of renderFrames(comp)) {
+  if (data[0] !== 255 || data[1] !== 0) throw new Error("frame " + frames + " isn't red");
+  frames++;
+}
+if (frames !== ${FRAMES}) throw new Error(frames + " frames");
+const error = await renderComposition(comp, { output: "out.mp4" }).then(() => null, (err) => err);
+if (!/Node 22\\.18|glibc/.test(error?.message)) {
+  throw new Error("encoding should say what node-av needs", { cause: error });
+}
+console.log("ok: " + frames + " frames on " + process.arch + ", node " + process.version + ". MP4: " + error.message.split("\\n")[0]);
+`;
+
 const run = promisify(execFile);
 const tmp = mkdtempSync(join(tmpdir(), "smoove-slim-"));
 const app = join(tmp, "app");
@@ -72,11 +99,13 @@ try {
     join(app, "package.json"),
     JSON.stringify({ name: "smoke", private: true, type: "module", dependencies }),
   );
-  writeFileSync(join(app, "render.mjs"), RENDER);
+  writeFileSync(join(app, "render.mjs"), values.frames ? RENDER_FRAMES : RENDER);
+  const images = values.frames
+    ? ["node:20-slim", "node:20-alpine", "node:22-alpine"]
+    : values.node.map((major) => `node:${major}-slim`);
 
   await Promise.all(
-    values.node.map(async (major) => {
-      const image = `node:${major}-slim`;
+    images.map(async (image) => {
       const platform = values.platform ? ["--platform", values.platform] : [];
       // The app is mounted read-only and copied, so runs don't share an install.
       const script =

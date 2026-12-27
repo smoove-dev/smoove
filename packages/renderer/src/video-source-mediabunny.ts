@@ -2,6 +2,7 @@ import type { Environment, VideoSource, VideoSourceFactory } from "@smoove/core"
 import { ALL_FORMATS, Input, type VideoSample, VideoSampleSink } from "mediabunny";
 import { Canvas, ImageData, type CanvasRenderingContext2D as SkiaContext } from "skia-canvas";
 import { makeInputSource } from "./media-input-source.js";
+import { loadServerMedia } from "./media-server.js";
 
 type SeekMode = "precise" | "fast";
 
@@ -42,6 +43,7 @@ export class MediabunnyVideoSource implements VideoSource {
 
   private _sink: VideoSampleSink | null = null;
 
+  private _loading: Promise<void> = Promise.resolve();
   private _ready = false;
   private _disposed = false;
   private readonly _readyCbs = new Set<() => void>();
@@ -61,7 +63,19 @@ export class MediabunnyVideoSource implements VideoSource {
   private _seeking = false;
   private _pending: { time: number; resolvers: Array<() => void> } | null = null;
 
-  async load(src: string): Promise<void> {
+  load(src: string): Promise<void> {
+    this._loading = this._load(src);
+    return this._loading;
+  }
+
+  /** The current load. A frame that shows this video awaits it, to fail when it does. */
+  get loading(): Promise<void> {
+    return this._loading;
+  }
+
+  private async _load(src: string): Promise<void> {
+    await loadServerMedia();
+    if (this._disposed) return;
     const input = new Input({ formats: ALL_FORMATS, source: makeInputSource(src) });
     this._input = input;
     const track = await input.getPrimaryVideoTrack();
