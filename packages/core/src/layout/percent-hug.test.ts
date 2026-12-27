@@ -299,7 +299,10 @@ describe("leaves with a percentage size in a hugging container", () => {
   });
 
   it("keeps text on one line at any fractional padding", () => {
-    for (let padding = 10; padding <= 20; padding += 0.1) {
+    // Rounding the row's width breaks at a few fractions, in a pattern that
+    // repeats every 1.5px: the outer padding is a third of the inner one.
+    for (let step = 0; step < 15; step++) {
+      const padding = 10 + step / 10;
       const text = label();
       const column = block({ flexDirection: "column", padding }, label().width("auto"));
       const row = block({ padding }, text, rect(0, 12).width("20%"));
