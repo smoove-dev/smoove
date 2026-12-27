@@ -1,3 +1,9 @@
+import {
+  MEASURE_MODE_AT_MOST,
+  MEASURE_MODE_UNDEFINED,
+  UNIT_PERCENT,
+  UNIT_POINT,
+} from "flexily/classic";
 import Konva from "konva";
 import { findClip, findComposition, findSequence } from "../engine/ancestry.js";
 import { getComposition } from "../engine/composition.js";
@@ -183,15 +189,35 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
     // size, not a fixed width/height, so `flexGrow`, `flexBasis` and
     // `alignItems: "stretch"` can still resize it, the way CSS treats an image's
     // natural size as a starting point.
-    if (w === undefined && h === undefined) {
-      const src = this._source;
-      if (src && src.naturalWidth > 0 && src.naturalHeight > 0) {
-        const size = { width: src.naturalWidth, height: src.naturalHeight };
-        node.setMeasureFunc(() => size);
-        return;
-      }
-    }
-    applySize(node, w, h);
+    if (w === undefined && h === undefined) this._kmMeasureNatural(node);
+    else applySize(node, w, h);
+  }
+
+  /**
+   * @internal — {@link KMLayoutNode}: size to the bitmap. A side that already
+   * has a size scales the other one, so the image keeps its ratio.
+   */
+  _kmMeasureNatural(node: FlexilyNode): void {
+    const src = this._source;
+    if (!src || src.naturalWidth <= 0 || src.naturalHeight <= 0) return;
+    const { naturalWidth, naturalHeight } = src;
+    node.setMeasureFunc((availW, widthMode, availH, heightMode) => {
+      // flexily quirk: from the flex-basis path the args are (main, main mode,
+      // cross, cross mode). Only the cross side can have a size there, and the
+      // third arg is the container's, not yet the percentage of it.
+      const basis = widthMode === MEASURE_MODE_AT_MOST && heightMode === MEASURE_MODE_UNDEFINED;
+      const known = ({ unit, value }: { unit: number; value: number }, own: number) => {
+        if (unit === UNIT_POINT) return value;
+        if (unit !== UNIT_PERCENT) return undefined;
+        const px = basis ? (availH * value) / 100 : own;
+        return Number.isFinite(px) ? px : undefined;
+      };
+      const width = known(node.getWidth(), availW);
+      if (width !== undefined) return { width, height: (width * naturalHeight) / naturalWidth };
+      const height = known(node.getHeight(), availH);
+      if (height !== undefined) return { width: (height * naturalWidth) / naturalHeight, height };
+      return { width: naturalWidth, height: naturalHeight };
+    });
   }
 
   /** @internal — {@link KMLayoutNode}: write the computed box back + re-fit the bitmap. */

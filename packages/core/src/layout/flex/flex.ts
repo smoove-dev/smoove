@@ -29,6 +29,7 @@ import {
   setImageMeasure,
   setTextMeasure,
 } from "./engine.js";
+import { type HeldPercents, holdPercents, layoutWithPercents } from "./percent.js";
 import type { EdgeValue, FlexChildProps, FlexConfig, FlexProps, SizeValue } from "./types.js";
 
 const FLEX_KEYS = [
@@ -141,7 +142,7 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
       rtl,
     });
 
-    root.calculateLayout(w, h, DIRECTION_LTR);
+    layoutWithPercents(pairs, () => root.calculateLayout(w, h, DIRECTION_LTR));
 
     group._kmBoxWidth(root.getComputedWidth());
     group._kmBoxHeight(root.getComputedHeight());
@@ -158,6 +159,8 @@ type Pair = {
   flex: ReturnType<typeof FlexilyNode.create>;
   /** The containing flex node, its Konva attrs, and its direction. */
   parent: ParentRef;
+  /** Percentages waiting for the parent's size. */
+  held: HeldPercents;
 };
 
 type ParentRef = {
@@ -202,6 +205,8 @@ export function buildChildren(
   const mirrored = mirrorHuggingReverse(parent.flex, parent.attrs, laidOut.length);
   laidOut.forEach((child, i) => {
     const node = FlexilyNode.create();
+    parent.flex.insertChild(node, mirrored ? 0 : i);
+    let held: HeldPercents = {};
     applyChildProps(node, child.attrs as FlexChildProps, parent.rtl);
 
     if (isKMLayoutNode(child)) {
@@ -212,6 +217,7 @@ export function buildChildren(
         const rtl = own ? own === "rtl" : parent.rtl;
         applyContainerProps(node, props, rtl);
         applySize(node, declaredWidth(child), declaredHeight(child));
+        held = holdPercents(node, declaredWidth(child), declaredHeight(child));
         buildChildren((child as unknown as Konva.Container).getChildren(), pairs, {
           flex: node,
           attrs: props,
@@ -219,6 +225,8 @@ export function buildChildren(
         });
       } else {
         child._kmMeasure?.(node, { parentIsColumn });
+        held = holdPercents(node, declaredWidth(child), declaredHeight(child));
+        if (held.width !== undefined || held.height !== undefined) child._kmMeasureNatural?.(node);
       }
     } else if (child instanceof Konva.Text) {
       // Raw Konva.Text (no wrapper): measure with wrap awareness.
@@ -239,8 +247,7 @@ export function buildChildren(
       if (typeof h === "number" && h > 0) node.setHeight(h);
     }
 
-    pairs.push({ konva: child, flex: node, parent });
-    parent.flex.insertChild(node, mirrored ? 0 : i);
+    pairs.push({ konva: child, flex: node, parent, held });
   });
 }
 
