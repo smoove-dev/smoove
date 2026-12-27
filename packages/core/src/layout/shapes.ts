@@ -1,6 +1,7 @@
 import Konva from "konva";
 import { FlexShape } from "./flex/mixin.js";
 import type { FlexChildProps, SizeInput } from "./flex/types.js";
+import { canvasFont } from "./text/font-family.js";
 
 /**
  * smoove wrappers for Konva's drawing primitives. Each one keeps Konva's
@@ -57,7 +58,11 @@ export type PathConfig = WithFlex<Konva.PathConfig>;
 export class Path extends FlexShape<Konva.Path, PathConfig>(Konva.Path) {}
 
 export type TextPathConfig = WithFlex<Konva.TextPathConfig>;
-export class TextPath extends FlexShape<Konva.TextPath, TextPathConfig>(Konva.TextPath) {}
+export class TextPath extends FlexShape<Konva.TextPath, TextPathConfig>(Konva.TextPath) {
+  override _getContextFont(): string {
+    return canvasFont(this);
+  }
+}
 
 export type SpriteConfig = WithFlex<Konva.SpriteConfig>;
 export class Sprite extends FlexShape<Konva.Sprite, SpriteConfig>(Konva.Sprite) {}
