@@ -111,7 +111,8 @@ export type TextConfig = Omit<Konva.GroupConfig, "width" | "height" | "text"> &
     align?: TextAlign;
     /**
      * The way the text reads as a whole: it orders the words of a line that
-     * mixes scripts and places its punctuation. Default `"ltr"`.
+     * mixes scripts and places its punctuation. Default: the direction of the
+     * `Flex` or `Block` it is in, else `"ltr"`.
      */
     direction?: TextDirection;
     lineHeight?: number;

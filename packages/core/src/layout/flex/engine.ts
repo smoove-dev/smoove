@@ -47,6 +47,15 @@ export function normalizeEdges(v: EdgeValue | undefined): Edges | null {
   return null;
 }
 
+/**
+ * Edges as flexily gets them. A right-to-left container is laid out as its
+ * mirror image, so its left and right edges trade places going in.
+ */
+export function flowEdges(v: EdgeValue | undefined, rtl: boolean): Edges | null {
+  const edges = normalizeEdges(v);
+  return edges && rtl ? [edges[0], edges[3], edges[2], edges[1]] : edges;
+}
+
 export function parseSize(
   v: SizeValue | undefined,
 ): { kind: "px"; value: number } | { kind: "pct"; value: number } | null {
@@ -148,23 +157,25 @@ export function applyMainAxis(
 export function applyContainerProps(
   node: FlexilyNode,
   props: FlexProps & { borderSize?: EdgeValue },
+  rtl: boolean,
 ): void {
   applyMainAxis(node, props.flexDirection ?? "row", props.justifyContent);
   if (props.alignItems) node.setAlignItems(alignItems(props.alignItems));
   if (props.gap !== undefined) node.setGap(GUTTER_ALL, props.gap);
-  applyEdges(node, normalizeEdges(props.padding), "setPadding");
+  applyEdges(node, flowEdges(props.padding, rtl), "setPadding");
   // A `Block`'s border occupies layout space the way CSS's does: it insets the
   // content box without changing the node's own size (flexily sizes
   // border-box). `Flex` has no border of its own, so this is a no-op there.
-  applyEdges(node, normalizeEdges(props.borderSize), "setBorder");
+  applyEdges(node, flowEdges(props.borderSize, rtl), "setBorder");
 }
 
-export function applyChildProps(node: FlexilyNode, props: FlexChildProps): void {
+/** `rtl` is the parent's: it decides which way the child's margins are mirrored. */
+export function applyChildProps(node: FlexilyNode, props: FlexChildProps, rtl: boolean): void {
   if (props.flexGrow !== undefined) node.setFlexGrow(props.flexGrow);
   if (props.flexShrink !== undefined) node.setFlexShrink(props.flexShrink);
   if (props.flexBasis !== undefined) node.setFlexBasis(props.flexBasis);
   if (props.alignSelf !== undefined) node.setAlignSelf(alignSelfValue(props.alignSelf));
-  applyEdges(node, normalizeEdges(props.margin), "setMargin");
+  applyEdges(node, flowEdges(props.margin, rtl), "setMargin");
 }
 
 type KonvaTextInternal = Konva.Text & {

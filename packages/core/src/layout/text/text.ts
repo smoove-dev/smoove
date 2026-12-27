@@ -2,7 +2,15 @@ import Konva from "konva";
 import { stringToArray } from "konva/lib/shapes/Text.js";
 import { findClip, findComposition, findSequence } from "../../engine/ancestry.js";
 import { TICK_MARK } from "../../markers.js";
-import type { KMLayoutNode, LayoutBox, LocalMeasuredLine, MeasureContext } from "../contract.js";
+import {
+  isKMContainer,
+  type KMLayoutNode,
+  type LayoutBox,
+  type LocalMeasuredLine,
+  type MeasureContext,
+  resolveDirection,
+  startInSlot,
+} from "../contract.js";
 import { applySize, type FlexilyNode, parseSize, setTextWrapperMeasure } from "../flex/engine.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
 import { declaredHeight, declaredWidth, Sized } from "../size.js";
@@ -422,6 +430,9 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     this._kmBoxWidth(box.width);
     this._kmBoxHeight(box.height);
     this._layoutText();
+    // In a column with no width the slot is 0 wide and the text hugs instead.
+    const own = this.attrs.width as number;
+    if (own > box.width) this.x(box.left + startInSlot(this, box.width, own));
   }
 
   /** Measure this node's stage-space bounds — see {@link measureNode}. */
@@ -431,6 +442,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
 
   /** @internal — {@link KMLayoutNode}: per-rendered-line geometry for `measure()`. */
   _kmMeasureLines(): LocalMeasuredLine[] {
+    this._syncDirection();
     const geo = this._geo;
     if (!geo) return [];
     const blOff = baselineOffset(this._text, geo.lineH);
@@ -477,12 +489,17 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     };
   }
 
-  /**
-   * The direction to lay out in. Read on every layout, so whatever this
-   * resolves from can change between frames.
-   */
+  /** The direction to lay out in: its own, else the nearest container's. */
   private _resolveDirection(): TextDirection {
-    return (this.attrs.direction as TextDirection | undefined) ?? "ltr";
+    return resolveDirection(this);
+  }
+
+  /**
+   * Catch up with a container whose direction changed. A Text placed by a layout
+   * is laid out again anyway, but one behind a plain `Group` isn't.
+   */
+  private _syncDirection(): void {
+    if (this._text.direction() !== this._resolveDirection()) this._remeasure();
   }
 
   /**
@@ -544,9 +561,21 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
 
     const m = this._measure(boxW === BIG ? BIG : boxW);
     const pad = this._text.padding() ?? 0;
-    const finalW = boxW === BIG ? m.longest + pad * 2 : boxW;
+    const natural = m.longest + pad * 2;
+    const finalW = boxW === BIG ? natural : boxW;
     this._text.width(finalW);
-    this._text.position({ x: 0, y: 0 });
+    let x = 0;
+    // `maxWidth` is where the text wraps, not how wide a layout made its box,
+    // which can even be 0. Move the text to line it up there. Wrapping it at the
+    // box's width instead would break Arabic words: cut short, one can get wider.
+    const slotted = Number.isFinite(this.attrs.width) && isKMContainer(this.getParent());
+    if (slotted && declaredWidth(this) === undefined && this.attrs.maxWidth !== undefined) {
+      const area = Math.min(finalW, Math.max(current, natural));
+      // The glyphs' own align: one set on this node later never reaches them.
+      const align = this._text.resolvedAlign();
+      x = startInSlot(this, current, area) + alignOffset(align, area, finalW, this._isRtl());
+    }
+    this._text.position({ x, y: 0 });
 
     // Recompute the geometry of the full text for overlays + reveal clipping.
     this._geo = this._buildGeometry();
@@ -598,6 +627,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   /** @internal Called by Sequence each frame. */
   _kmTick(localFrame: number): void {
     this._localFrame = localFrame;
+    this._syncDirection();
     if (this.attrs.typewriter) {
       this._layoutText();
       return;
@@ -824,9 +854,9 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     };
   }
 
-  /** Left offset of a line within the text area (matches how it is drawn). */
+  /** Left offset of a line, less the padding (matches how it is drawn). */
   private _lineOffset(geo: Geometry, line: LineRange): number {
-    return alignOffset(geo.align, geo.textAreaW, line.width, this._isRtl());
+    return this._text.x() + alignOffset(geo.align, geo.textAreaW, line.width, this._isRtl());
   }
 
   private _isRtl(): boolean {
@@ -947,6 +977,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     g.clipFunc(clip);
     g.add(
       new LineText({
+        x: this._text.x(),
         text,
         fontSize: this._text.fontSize(),
         fontFamily: this._text.fontFamily(),
@@ -1058,7 +1089,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
         li = i;
       }
     }
-    if (!r) return { x: geo.pad, y: geo.pad };
+    if (!r) return { x: this._text.x() + geo.pad, y: geo.pad };
     const localEnd = Math.min(idx, r.end);
     const base = geo.pad + this._lineOffset(geo, r);
     const y = geo.pad + li * geo.lineH;

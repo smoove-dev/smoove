@@ -1,4 +1,5 @@
 import type Konva from "konva";
+import type { TextDirection } from "../text/types.js";
 
 export type FlexDirection = "row" | "column" | "row-reverse" | "column-reverse";
 
@@ -25,6 +26,13 @@ export type SizeValue = number | `${number}%`;
 export type SizeInput = SizeValue | "auto" | undefined;
 
 export type FlexProps = {
+  /**
+   * Which side the layout starts on. `"rtl"` starts rows at the right, and swaps
+   * `flex-start` and `flex-end` across a column. Edges such as `padding.left`
+   * keep their side. Containers and `Text` inside inherit it unless they set
+   * their own. Default: the nearest container's direction, else `"ltr"`.
+   */
+  direction?: TextDirection;
   flexDirection?: FlexDirection;
   justifyContent?: Justify;
   alignItems?: Align;

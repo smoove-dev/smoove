@@ -104,6 +104,23 @@ center | flex-end | stretch`), `margin` — all only meaningful on a
 `Rect`/`Circle`/`Star`), so import from core rather than `Konva.*` for
 anything that needs to sit inside a `Flex`/`Block`.
 
+## Right-to-left layouts
+
+For a scene in Hebrew, Arabic or another right-to-left language, set
+`direction: "rtl"` once, on the outermost `Flex` or `Block`:
+
+```ts
+const card = new Block({ width: 800, direction: "rtl", padding: 32, gap: 20 });
+card.add(icon, label); // reading order: the icon lands at the right
+```
+
+- Everything inside inherits it, `Text` included. A node's own `direction` wins.
+- Add children in reading order. Don't reverse them, and don't use
+  `row-reverse` to fake it: under `"rtl"` that starts at the left.
+- In a column, `flex-start` is the right side and `flex-end` the left.
+- `padding.left`, margins, borders and corner radii keep their side, so mirror an
+  accent border yourself. `x` on the root is still its left edge.
+
 ## Animating layout — let it reflow, don't hand-position structure
 
 Once you've chosen a layout (see "When to use Flex" above), mutate flex
@@ -209,10 +226,16 @@ seek. Add the layout straight to the `Sequence`/`Clip` (a `Clip` is a
 `Group`, so put the transform on the clip), or call `measure(row)` at the end
 of the owning updater.
 
-**A width-less nested container doesn't hug `Text`.** Text straight in a
-`Flex` sizes itself. One level deeper, a `Flex`/`Block` with no `width`
-measures 0 wide as a column (siblings land on top of the text) and squeezes
-the text as a row (glyphs clip). Give nested containers an explicit `width`.
+**A column with no `width` doesn't hug `Text`, at any level.** It counts its
+`Text` as 0 wide: a `Block` column's background is too narrow, and siblings of
+a nested column land on top of the text. Give every column that holds `Text` a
+`width`. Under `"rtl"` the text runs left from the column's right edge. In a
+top-level column with only `Text` that edge is its own `x`, so at `x: 0` the
+text is off screen. A row with no `width` does hug its `Text`.
+
+**A plain `Group` or `Clip` with no size counts as 0 wide.** Its content is
+drawn to the right of its `x`, so under `"rtl"` it lands past the right edge.
+Give a `Group` or `Clip` inside a `Flex`/`Block` a `width` and `height`.
 
 **Auto-width `Text` can keep its fallback-font width in the browser.** The
 comp is built before webfonts load, the label measures against the fallback

@@ -233,8 +233,10 @@ caption.setAttr("highlights", [...accents, spoken]); // spoken box on top
 
 ## Right-to-left text
 
-Pass `direction: "rtl"` on every `Text` whose copy is Hebrew, Arabic, Persian
-or another right-to-left language, including lines that mix in English:
+For copy in Hebrew, Arabic, Persian or another right-to-left language,
+including lines that mix in English, set `direction: "rtl"` on the outermost
+`Flex` or `Block` (see [layout.md](layout.md)) and every `Text` inside inherits
+it. Set it on the `Text` itself when it isn't in a layout:
 
 ```ts
 new Text({ text: "שלום world", direction: "rtl", width: 800, fontSize: 64 });
@@ -245,8 +247,6 @@ new Text({ text: "שלום world", direction: "rtl", width: 800, fontSize: 64 })
 - Lines start at the right by default. `align: "left"` and `"right"` are
   physical sides in both directions.
 - Highlight and typewriter ranges count characters in the string as written.
-- `direction` is per `Text`. A `Flex` row still lays children out left to
-  right, so add them in the order they should appear on screen from the left.
 - `letterSpacing` has no effect between joined Arabic letters.
 - Load a face that has the script (see [fonts.md](fonts.md)); a Latin-only face
   falls back to whatever the machine has.
