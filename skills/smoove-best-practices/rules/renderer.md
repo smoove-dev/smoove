@@ -21,7 +21,8 @@ await renderComposition(comp, { output: "out.mp4" });
 ```
 
 Prefer the side-effect import. If you need options, call
-`setupServerRendering({...})` (font cache dir, custom video factory) instead —
+`setupServerRendering({...})` (font cache dir, custom video factory,
+`hardwareAcceleration` to encode on a GPU, off by default) instead —
 but still **before** constructing any `Composition`.
 
 ## `renderComposition(comp, options)`

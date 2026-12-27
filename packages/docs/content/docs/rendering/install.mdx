@@ -48,6 +48,35 @@ import "@smoove/renderer/gl";
 fall back to a plain `fade()`.
 </Callout>
 
+## Containers and GPUs
+
+MP4 export runs on the CPU by default, so it works in a small Linux image such as
+`node:22-slim`, on arm64 and x64, with no extra system packages.
+
+If the machine has a GPU, you can let the renderer use it for video. Call
+`setupServerRendering` yourself, with `hardwareAcceleration` on:
+
+```ts
+import { setupServerRendering } from "@smoove/renderer";
+
+setupServerRendering({ hardwareAcceleration: true });
+```
+
+The option makes a GPU available, and Mediabunny decides when to use one. With a
+[quality preset](/docs/rendering#quality-presets), current versions encode MP4 on
+an NVIDIA GPU or on the CPU. For other GPUs, set `videoBitrate` to a number of bits
+per second.
+
+The first setup in the process decides, and later calls can't change it. Importing
+`@smoove/renderer/register` counts as a setup, so use this call in place of that
+import.
+
+<Callout type="warn" title="Leave it off without GPU drivers">
+With the option on, the renderer looks for a GPU the first time it encodes or
+decodes video. On x64 Linux without GPU drivers, that search can crash the whole
+process.
+</Callout>
+
 ## Next step
 
 - [Rendering](/docs/rendering): render a composition to a file with

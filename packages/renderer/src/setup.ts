@@ -32,7 +32,7 @@ export function registerFonts(fonts?: FontsOption): void {
  */
 export function setupServerRendering(opts: SetupOptions = {}): void {
   installSkiaBackend();
-  registerServerMedia();
+  registerServerMedia({ hardwareAcceleration: opts.hardwareAcceleration });
   (globalThis as Record<string, unknown>)[RENDERING_FLAG] = true;
   if (!factoriesRegistered) {
     setDefaultVideoSourceFactory(opts.video ?? nodeVideoSourceFactory);

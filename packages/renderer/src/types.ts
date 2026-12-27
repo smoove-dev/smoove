@@ -169,6 +169,14 @@ export interface SetupOptions {
    * is already memory-bounded. Omit for full-resolution decode.
    */
   videoDecodeCap?: { width: number; height: number };
+  /**
+   * Let Mediabunny look for a GPU and use it to decode and encode video.
+   * Default `false`: looking for one can crash the process on a Linux machine
+   * without GPU drivers, such as a slim container. Quality presets still encode
+   * on the CPU unless the GPU is NVIDIA's; a numeric `videoBitrate` works with
+   * any. The first setup call in the process decides, and importing `@smoove/renderer/register` is one.
+   */
+  hardwareAcceleration?: boolean;
 }
 
 export interface RenderToStreamResult {
