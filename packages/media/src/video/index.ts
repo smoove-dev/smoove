@@ -87,6 +87,7 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
   private readonly _env: Environment;
   private readonly _factory: VideoSourceFactory;
   private _suspended = false;
+  private _loadFailed = false;
   private readonly _trimBefore: number;
   private readonly _trimAfter?: number;
   private readonly _loop: boolean;
@@ -150,7 +151,9 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
    * and again by {@link _kmResume} after {@link _kmSuspend} dropped it.
    */
   private _acquireSource(): void {
-    this._source = this._factory(this._env);
+    const source = this._factory(this._env);
+    this._source = source;
+    this._loadFailed = false;
     this._applyAudio(); // honor config/mixer volume+muted before playback
     this._source.setPlaybackRate(this._playbackRate);
     this._source.onReady(() => {
@@ -164,6 +167,7 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
     });
     this._loading = this._source.load(this._src);
     this._loading.catch((err: unknown) => {
+      if (this._source === source) this._loadFailed = true;
       console.error("[smoove] Video load failed:", err);
     });
   }
@@ -208,6 +212,12 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
    * right frame with no resync.
    */
   _kmTick(localFrame: number): void {
+    // The file may be there by now, and a studio keeps this node between exports.
+    // Preview doesn't try: it ticks all the time, and would ask on every frame.
+    if (this._loadFailed && this._isRendering() && this.isVisible()) {
+      this._kmSuspend();
+      this._kmResume();
+    }
     const driver = this._ensureDriver(); // also builds the audio driver
     if (this.isVisible()) driver?.tick(localFrame);
     this._audioDriver?.tick(localFrame);
@@ -240,6 +250,11 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
    */
   measure(opts?: MeasureOptions): Measurement {
     return measureNode(this, opts);
+  }
+
+  private _isRendering(): boolean {
+    const stage = this.getStage();
+    return stage !== null && getEnvironment(stage).isRendering;
   }
 
   private _ensureDriver(): VideoDriver | null {

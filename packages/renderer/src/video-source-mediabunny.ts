@@ -71,22 +71,18 @@ export class MediabunnyVideoSource implements VideoSource {
     const media = new MediaInput(src);
     this._media = media;
     try {
-      await this._open(media, src);
+      await this._open(media);
     } catch (err) {
       media.dispose();
       throw err;
     }
   }
 
-  private async _open(media: MediaInput, src: string): Promise<void> {
-    const reading = media.input.getPrimaryVideoTrack().catch((cause: unknown) => {
-      const reason = cause instanceof Error ? cause.message : String(cause);
-      throw new Error(`[smoove] can't read the video ${src}: ${reason}`, { cause });
-    });
-    const track = await media.wait(reading);
-    if (!track) throw new Error(`[smoove] no video track in: ${src}`);
+  private async _open(media: MediaInput): Promise<void> {
+    const track = await media.wait(media.input.getPrimaryVideoTrack());
+    if (!track) throw new Error(`[smoove] no video track in: ${media.name}`);
     if (!(await media.wait(track.canDecode()))) {
-      throw new Error(`[smoove] cannot decode video track in: ${src}`);
+      throw new Error(`[smoove] cannot decode video track in: ${media.name}`);
     }
     if (this._disposed) return;
 

@@ -119,9 +119,9 @@ export; `renderComposition` runs it for you.
 ## Video and audio from a server
 
 `Video` and `Audio` accept HTTP(S) URLs in a render too. When a request fails, the
-renderer tries again a few times, a little later each time. If the server still
-can't be reached, the render throws an error that names the URL, so an export never
-finishes with an old picture or a missing sound:
+renderer tries again a few times, a little later each time. If no data comes in, the
+render throws an error that names the file, so an export doesn't finish with an old
+picture or a missing sound:
 
 ```ts
 try {
@@ -132,7 +132,11 @@ try {
 ```
 
 A video fails on the first frame that needs the missing data. A sound fails after
-the last frame, because audio is mixed at the end.
+the last frame, because audio is mixed at the end. You can render the same
+composition again once the server is back.
+
+The error leaves out the query string, so a signed URL doesn't end up in your logs.
+A URL with a username or password in it doesn't work.
 
 ## Video decode memory
 
@@ -176,8 +180,9 @@ class MyDecoder implements VideoSource {
 }
 ```
 
-When `load()` rejects, every frame that shows the video throws that error. When
-`seek()` rejects, only the frame that asked for it does.
+When `load()` rejects, the frame that shows the video throws that error, and the
+next one makes a new source and loads again. When `seek()` rejects, the frame that
+asked for it throws.
 
 ## Shader transitions
 

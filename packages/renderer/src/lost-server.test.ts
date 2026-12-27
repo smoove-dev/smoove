@@ -3,10 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inspect } from "node:util";
 import { Audio, Video } from "@smoove/media";
 import { afterAll, beforeAll, describe, expect, it, type onTestFinished, vi } from "vitest";
 import { mixAudio } from "./audio-mix.js";
 import { renderComposition, renderFrames, renderStill } from "./index.js";
+import { MediaInput } from "./media-input-source.js";
 import { type FlakyServer, flakyServer } from "./test/flaky-server.js";
 import { makeComp, writeWav } from "./test/media-fixtures.js";
 
@@ -125,5 +127,71 @@ describe.concurrent("media on a server that is gone", () => {
       volume: 1,
     };
     await expect(mixAudio([sound], 30, 120)).rejects.toThrow(`can't read ${server.url}`);
+  });
+
+  it("finishes when connections drop but data keeps coming", async ({ onTestFinished }) => {
+    const server = await serve(clip, onTestFinished);
+    const comp = makeComp(video(server.url), 0, 600);
+    await comp.renderFrame(0);
+    const { requests } = server;
+    server.dropEvery = 64 * 1024;
+    const flaky = await renderStill(comp, { frame: 500 });
+    expect(server.requests - requests).toBeGreaterThan(4);
+    const local = await renderStill(makeComp(video(clip), 0, 600), { frame: 500 });
+    expect(flaky.equals(local)).toBe(true);
+  });
+
+  it("fails when connections drop and always start over", async ({ onTestFinished }) => {
+    const server = await serve(clip, onTestFinished);
+    server.ranges = false;
+    server.dropEvery = 128 * 1024;
+    const comp = makeComp(video(server.url), 0, 600);
+    await expect(comp.renderFrame(500)).rejects.toThrow(`can't read ${server.url}`);
+  });
+
+  it("loads the video again once the server is back", async ({ onTestFinished }) => {
+    const server = await serve(clip, onTestFinished);
+    server.fail = 404;
+    const comp = makeComp(video(server.url));
+    await expect(renderStill(comp, { frame: 5 })).rejects.toThrow("404");
+    server.fail = null;
+    const recovered = await renderStill(comp, { frame: 5 });
+    expect(recovered.equals(await renderStill(makeComp(video(clip)), { frame: 5 }))).toBe(true);
+  });
+
+  it("keeps passwords and signatures out of the error", async ({ onTestFinished }) => {
+    const server = await serve(clip, onTestFinished);
+    server.fail = 403;
+    const secret = [
+      `${server.url}?sig=SECRET#SECRET`,
+      `${server.url.replace("//", "//user:SECRET@")}?sig=SECRET`,
+    ];
+    for (const src of secret) {
+      const err = await renderStill(makeComp(video(src)), { frame: 0 }).catch((e: unknown) => e);
+      expect(inspect(err)).toContain(server.url);
+      expect(inspect(err)).not.toContain("SECRET");
+    }
+    // The second URL never gets sent: `fetch` refuses one with a password in it.
+    expect(server.requests).toBe(1);
+  });
+
+  // Not with a damaged file: the FFmpeg decoder then also rejects where nobody can catch it.
+  it("names the file when reading it fails for another reason", async () => {
+    const media = new MediaInput(clip);
+    const reading = Promise.reject(new Error("Invalid data found"));
+    await expect(media.wait(reading)).rejects.toThrow(
+      `[smoove] can't read ${clip}: Invalid data found`,
+    );
+    media.dispose();
+  });
+
+  it.for([
+    ["a blocked port", "http://127.0.0.1:9/media", "bad port"],
+    ["a URL that isn't valid", "http://a b/media?sig=1", "isn't valid"],
+    ["a password in the URL", "http://user:pass@127.0.0.1/media", "username or password"],
+  ])("fails at once on %s", async ([, src, reason]) => {
+    const started = Date.now();
+    await expect(renderStill(makeComp(video(src)), { frame: 0 })).rejects.toThrow(reason);
+    expect(Date.now() - started).toBeLessThan(400); // the first retry waits longer
   });
 });

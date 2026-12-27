@@ -9,6 +9,10 @@ export type FlakyServer = {
   requests: number;
   /** Go away (drop every connection), or answer every request with an HTTP status. */
   fail: "drop" | number | null;
+  /** Drop each connection after this many bytes. The next one works again. */
+  dropEvery: number;
+  /** Answer range requests. When off, every answer starts at byte 0. */
+  ranges: boolean;
   /** Fail like this once the server has sent `bytes` in total. */
   failAfter(bytes: number, how: "drop" | number): void;
   close(): Promise<void>;
@@ -28,14 +32,14 @@ export async function flakyServer(file: string): Promise<FlakyServer> {
     res.on("error", () => {});
     if (state.fail === "drop") return void req.socket.destroy();
     if (state.fail !== null) return void res.writeHead(state.fail).end();
-    const start = Number(/(\d+)-/.exec(req.headers.range ?? "")?.[1] ?? 0);
-    res.writeHead(206, {
-      "Content-Range": `bytes ${start}-${size - 1}/${size}`,
-      "Content-Length": size - start,
-    });
+    const range = state.ranges ? /(\d+)-/.exec(req.headers.range ?? "") : null;
+    const start = Number(range?.[1] ?? 0);
+    const headers: Record<string, string | number> = { "Content-Length": size - start };
+    if (range) headers["Content-Range"] = `bytes ${start}-${size - 1}/${size}`;
+    res.writeHead(range ? 206 : 200, headers);
     for (let at = start; at < size && !res.destroyed; at += CHUNK) {
       if (sent >= limit) state.fail = how;
-      if (state.fail !== null) return void res.destroy();
+      if (state.fail !== null || at - start >= state.dropEvery) return void res.destroy();
       const chunk = Buffer.alloc(Math.min(CHUNK, size - at));
       readSync(fd, chunk, 0, chunk.length, at);
       sent += chunk.length;
@@ -53,6 +57,8 @@ export async function flakyServer(file: string): Promise<FlakyServer> {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/media`,
     requests: 0,
     fail: null,
+    dropEvery: Number.POSITIVE_INFINITY,
+    ranges: true,
     failAfter(bytes, status) {
       limit = sent + bytes;
       how = status;

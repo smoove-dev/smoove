@@ -1,9 +1,9 @@
 import { ALL_FORMATS, FilePathSource, Input, type Source, UrlSource } from "mediabunny";
 
-/** A read fails after this many failed requests in a row while it waits. */
+/** A read fails after this many requests in a row that failed and brought no data. */
 const MAX_FAILED_REQUESTS = 4;
 
-type Read = { failed: number; fail: (cause: unknown) => void };
+type Read = { failed: number; fail: (error: unknown) => void };
 
 /**
  * A Mediabunny {@link Input} that gives up on a server it can't reach.
@@ -22,27 +22,43 @@ export class MediaInput {
   /** Requests on hold until something reads again. */
   private _held: Array<() => void> = [];
   private _lastFailed = false;
+  /** How far each file without range support got: every answer starts it over. */
+  private readonly _furthest = new Map<string, number>();
+  /** The source for error messages, without passwords or signatures. */
+  readonly name: string;
 
-  constructor(private readonly src: string) {
-    this.input = new Input({ formats: ALL_FORMATS, source: this._makeSource() });
+  constructor(src: string) {
+    this.name = withoutSecrets(src);
+    this.input = new Input({ formats: ALL_FORMATS, source: this._makeSource(src) });
   }
 
-  /** Wait for something that reads the file. Rejects when the server stays out of reach. */
+  /**
+   * Wait for something that reads the file. Rejects when the server stays out of
+   * reach, or when the file can't be read, with an error that names the file.
+   */
   wait<T>(reading: Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const read: Read = {
         failed: 0,
-        fail: (cause) => {
+        fail: (error) => {
           this._reads.delete(read);
-          reject(new Error(`[smoove] can't read ${this.src}: ${explain(cause)}`, { cause }));
+          reject(this._readError(error));
         },
       };
       this._reads.add(read);
       const held = this._held;
       this._held = [];
       for (const resume of held) resume();
-      reading.then(resolve, reject).finally(() => this._reads.delete(read));
+      reading.then(resolve, read.fail).finally(() => this._reads.delete(read));
     });
+  }
+
+  private _readError(error: unknown): Error {
+    const reason = explain(error);
+    const safe = withoutSecrets(reason);
+    // A log prints the cause too, so leave out one that repeats a secret.
+    const options = safe === reason ? { cause: error } : undefined;
+    return new Error(`[smoove] can't read ${this.name}: ${safe}`, options);
   }
 
   /** Iterate samples, with {@link wait} on each. */
@@ -79,8 +95,7 @@ export class MediaInput {
    * Server renders feed filesystem paths (and `file://` URLs); remote `http(s)`
    * URLs are fetched. Anything else is treated as a local path.
    */
-  private _makeSource(): Source {
-    const { src } = this;
+  private _makeSource(src: string): Source {
     if (/^https?:\/\//i.test(src)) {
       return new UrlSource(src, {
         fetchFn: (url, init) => this._fetch(url, init),
@@ -95,20 +110,58 @@ export class MediaInput {
     if (this._lastFailed && this._reads.size === 0) {
       await new Promise<void>((resume) => this._held.push(resume));
     }
-    const response = await fetch(...args);
+    const url = String(args[0] instanceof Request ? args[0].url : args[0]);
+    if (!URL.canParse(url)) throw new FinalError("the URL isn't valid");
+    if (hasCredentials(url)) throw new FinalError("the URL has a username or password in it");
+    const response = await fetch(...args).catch((error: unknown) => {
+      // Network errors have a code. Without one, `fetch` refused the request itself.
+      const cause = error instanceof Error ? error.cause : undefined;
+      const refused = cause instanceof Error && !("code" in cause);
+      throw refused ? new FinalError(explain(error), { cause: error }) : error;
+    });
     if (!response.ok) {
       // Mediabunny would throw this one itself, also when nothing can catch it.
       await response.body?.cancel();
-      throw new HttpError(response);
+      const { status, statusText } = response;
+      const message = `the server answered ${status} ${statusText}`.trim();
+      const temporary = status >= 500 || status === 408 || status === 429;
+      throw temporary ? new Error(message) : new FinalError(message);
     }
     this._lastFailed = false;
-    return response;
+    return this._watch(response, url);
+  }
+
+  /**
+   * Start counting from zero again whenever data arrives. The headers alone
+   * don't count: a server can answer and then drop the connection every time.
+   */
+  private _watch(response: Response, url: string): Response {
+    if (!response.body) return response;
+    let position = 0;
+    const onData = (bytes: number): void => {
+      position += bytes;
+      if (response.status !== 206) {
+        if (position <= (this._furthest.get(url) ?? 0)) return;
+        this._furthest.set(url, position);
+      }
+      for (const read of this._reads) read.failed = 0;
+    };
+    const body = response.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          onData(chunk.length);
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+    // Not a new Response: that one would lose `url` and `redirected`.
+    return Object.defineProperty(response, "body", { value: body });
   }
 
   /** Returns the seconds until the next try. */
   private _onFailedRequest(error: unknown): number {
     this._lastFailed = true;
-    const final = error instanceof HttpError && error.final;
+    const final = error instanceof FinalError;
     let failed = 0;
     for (const read of this._reads) {
       read.failed++;
@@ -119,15 +172,8 @@ export class MediaInput {
   }
 }
 
-class HttpError extends Error {
-  /** Asking again won't change the answer. */
-  readonly final: boolean;
-
-  constructor({ status, statusText }: Response) {
-    super(`the server answered ${status} ${statusText}`.trim());
-    this.final = status < 500 && status !== 408 && status !== 429;
-  }
-}
+/** Asking again would get the same answer. */
+class FinalError extends Error {}
 
 /** `fetch` only says "fetch failed", and keeps the reason in `cause`. */
 function explain(error: unknown): string {
@@ -135,6 +181,23 @@ function explain(error: unknown): string {
   const { code, message } = (error.cause ?? {}) as { code?: string; message?: string };
   const reason = message || code;
   return reason ? `${error.message} (${reason})` : error.message;
+}
+
+/** Cut passwords, query strings and fragments out of the URLs in a text. */
+function withoutSecrets(text: string): string {
+  return text.replace(/https?:\/\/[^\s"'<>]+/gi, (match) => {
+    try {
+      const { origin, pathname } = new URL(match);
+      return origin + pathname;
+    } catch {
+      return "(a URL that isn't valid)";
+    }
+  });
+}
+
+function hasCredentials(url: string): boolean {
+  const { username, password } = new URL(url);
+  return username !== "" || password !== "";
 }
 
 function fileUrlToPath(url: string): string {

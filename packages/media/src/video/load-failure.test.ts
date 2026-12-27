@@ -83,3 +83,27 @@ it("fails the frame when a seek fails, until it works again", async () => {
   state.lost = false;
   await comp.renderFrame(10);
 });
+
+it("fails every render that waits for the same seek", async () => {
+  const seeks: Array<(err: Error) => void> = [];
+  const { comp } = setup(() => ({
+    ...lostSource({ lost: true }),
+    seek: () => new Promise((_, reject) => seeks.push(reject)),
+  }));
+  comp.setFrame(10);
+  const renders = [comp.renderFrame(10), comp.renderFrame(10)];
+  await vi.waitFor(() => expect(seeks.length).toBeGreaterThan(0));
+  for (const reject of seeks) reject(new Error("lost the server"));
+  for (const render of renders) await expect(render).rejects.toThrow("lost the server");
+});
+
+it("loads the video again on the next render after a failed load", async () => {
+  let loads = 0;
+  const { comp } = setup(() =>
+    loads++ === 0 ? brokenSource() : { ...lostSource({ lost: false }) },
+  );
+  await expect(comp.renderFrame(10)).rejects.toThrow("no such file: gone.mp4");
+  await comp.renderFrame(10);
+  await comp.renderFrame(11);
+  expect(loads).toBe(2);
+});
