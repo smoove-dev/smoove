@@ -24,7 +24,8 @@ export interface VideoSource {
   /**
    * Seek to a time in seconds. Resolves once the frame at that time has been
    * decoded and is ready to draw — rendering `await`s this to gate frame
-   * capture; preview fires it and forgets.
+   * capture; preview fires it and forgets. Reject when the frame can't be
+   * decoded: rendering then fails that frame instead of drawing an older one.
    *
    * `mode: "fast"` requests an approximate, snappy seek (nearest keyframe) for
    * scrubbing; the default `"precise"` lands on the exact frame.

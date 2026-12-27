@@ -4,7 +4,7 @@ import { FilePathSource, type Source, UrlSource } from "mediabunny";
  * Mediabunny source for a media src string. Browser srcs are URLs; server
  * renders resolve Vite asset URLs to filesystem paths (the `mediaSrc` helper),
  * so anything that isn't `http(s)` is treated as a local path — mirrors the
- * renderer's `makeInputSource`.
+ * renderer's `MediaInput`.
  */
 export function makeInputSource(src: string): Source {
   if (/^https?:\/\//i.test(src)) return new UrlSource(src);

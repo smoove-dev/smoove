@@ -19,4 +19,4 @@ import { registerServerMedia } from "@smoove/renderer";
 await registerServerMedia();
 ```
 
-A frame that shows a `Video` that fails to load now throws, also with a custom source or when you call `comp.renderFrame()` yourself. Before, the render waited forever. Frames without the video still render afterwards. A video on a server that can't be reached is still retried without a limit.
+A frame that shows a `Video` that fails to load now throws, also with a custom source or when you call `comp.renderFrame()` yourself. Before, the render waited forever. Frames without the video still render afterwards.

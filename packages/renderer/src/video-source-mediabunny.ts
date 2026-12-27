@@ -1,7 +1,7 @@
 import type { Environment, VideoSource, VideoSourceFactory } from "@smoove/core";
-import { ALL_FORMATS, Input, type VideoSample, VideoSampleSink } from "mediabunny";
+import { type VideoSample, VideoSampleSink } from "mediabunny";
 import { Canvas, ImageData, type CanvasRenderingContext2D as SkiaContext } from "skia-canvas";
-import { makeInputSource } from "./media-input-source.js";
+import { MediaInput } from "./media-input-source.js";
 import { loadServerMedia } from "./media-server.js";
 
 type SeekMode = "precise" | "fast";
@@ -39,7 +39,7 @@ export class MediabunnyVideoSource implements VideoSource {
   private _scratchCtx: SkiaContext | null = null;
   private _imageData: ImageData | null = null;
 
-  private _input: Input | null = null;
+  private _media: MediaInput | null = null;
 
   private _sink: VideoSampleSink | null = null;
 
@@ -60,25 +60,38 @@ export class MediabunnyVideoSource implements VideoSource {
   private _curTs = Number.NEGATIVE_INFINITY;
 
   private _seeking = false;
-  private _pending: { time: number; resolvers: Array<() => void> } | null = null;
+  private _pending: {
+    time: number;
+    waiting: Array<{ resolve: () => void; reject: (err: unknown) => void }>;
+  } | null = null;
 
   async load(src: string): Promise<void> {
     await loadServerMedia();
     if (this._disposed) return;
-    const input = new Input({ formats: ALL_FORMATS, source: makeInputSource(src) });
-    this._input = input;
-    const track = await input.getPrimaryVideoTrack().catch((cause: unknown) => {
+    const media = new MediaInput(src);
+    this._media = media;
+    try {
+      await this._open(media, src);
+    } catch (err) {
+      media.dispose();
+      throw err;
+    }
+  }
+
+  private async _open(media: MediaInput, src: string): Promise<void> {
+    const reading = media.input.getPrimaryVideoTrack().catch((cause: unknown) => {
       const reason = cause instanceof Error ? cause.message : String(cause);
       throw new Error(`[smoove] can't read the video ${src}: ${reason}`, { cause });
     });
+    const track = await media.wait(reading);
     if (!track) throw new Error(`[smoove] no video track in: ${src}`);
-    if (!(await track.canDecode())) {
+    if (!(await media.wait(track.canDecode()))) {
       throw new Error(`[smoove] cannot decode video track in: ${src}`);
     }
     if (this._disposed) return;
 
-    const dw = await track.getDisplayWidth();
-    const dh = await track.getDisplayHeight();
+    const dw = await media.wait(track.getDisplayWidth());
+    const dh = await media.wait(track.getDisplayHeight());
     let w = dw;
     let h = dh;
     if (DECODE_MAX_W > 0 && DECODE_MAX_H > 0 && (dw > DECODE_MAX_W || dh > DECODE_MAX_H)) {
@@ -88,8 +101,8 @@ export class MediabunnyVideoSource implements VideoSource {
     }
     this._w = w;
     this._h = h;
-    this._duration = await track.computeDuration();
-    this._firstTs = await track.getFirstTimestamp();
+    this._duration = await media.wait(track.computeDuration());
+    this._firstTs = await media.wait(track.getFirstTimestamp());
 
     this._canvas = new Canvas(w, h);
     this._ctx = this._canvas.getContext("2d");
@@ -134,12 +147,12 @@ export class MediabunnyVideoSource implements VideoSource {
     if (!this._seeking && Math.abs(this._curTs - clamped) <= SAME_FRAME_EPS) {
       return Promise.resolve();
     }
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       if (this._pending) {
         this._pending.time = clamped;
-        this._pending.resolvers.push(resolve);
+        this._pending.waiting.push({ resolve, reject });
       } else {
-        this._pending = { time: clamped, resolvers: [resolve] };
+        this._pending = { time: clamped, waiting: [{ resolve, reject }] };
       }
       void this._drainSeek();
     });
@@ -149,14 +162,17 @@ export class MediabunnyVideoSource implements VideoSource {
     if (this._seeking || !this._pending) return;
     this._seeking = true;
     while (this._pending) {
-      const { time, resolvers } = this._pending;
+      const { time, waiting } = this._pending;
       this._pending = null;
       try {
         await this._satisfy(time);
+        for (const { resolve } of waiting) resolve();
       } catch (err) {
-        if (!this._disposed) console.error("[smoove] video seek failed:", err);
+        // Start over on the next seek, so it can't pass with the frame left here.
+        void this._iter?.return();
+        this._dropIterator();
+        for (const { resolve, reject } of waiting) this._disposed ? resolve() : reject(err);
       }
-      for (const r of resolvers) r();
     }
     this._seeking = false;
   }
@@ -180,12 +196,19 @@ export class MediabunnyVideoSource implements VideoSource {
 
   private async _restartIterator(t: number): Promise<void> {
     await this._iter?.return();
-    this._iter = this._sink?.samples(Math.max(0, t)) ?? null;
+    this._dropIterator();
+    if (this._sink && this._media) {
+      this._iter = this._media.each(this._sink.samples(Math.max(0, t)));
+    }
+    const first = await this._pull();
+    if (first) await this._draw(first);
+  }
+
+  private _dropIterator(): void {
+    this._iter = null;
     this._next?.close();
     this._next = null;
     this._curTs = Number.NEGATIVE_INFINITY;
-    const first = await this._pull();
-    if (first) await this._draw(first);
   }
 
   private async _pull(): Promise<VideoSample | null> {
@@ -251,8 +274,8 @@ export class MediabunnyVideoSource implements VideoSource {
     this._iter = null;
     this._next?.close();
     this._next = null;
-    this._input?.dispose();
-    this._input = null;
+    this._media?.dispose();
+    this._media = null;
 
     this._sink = null;
     this._canvas = null;

@@ -116,6 +116,24 @@ inspect the clip list (`{ id, src, startFrame, endFrame, mediaInSeconds,
 playbackRate, volume }`) without rendering. You do not need to call it for a normal
 export; `renderComposition` runs it for you.
 
+## Video and audio from a server
+
+`Video` and `Audio` accept HTTP(S) URLs in a render too. When a request fails, the
+renderer tries again a few times, a little later each time. If the server still
+can't be reached, the render throws an error that names the URL, so an export never
+finishes with an old picture or a missing sound:
+
+```ts
+try {
+  await renderComposition(comp, { output: "out.mp4" });
+} catch (err) {
+  // [smoove] can't read https://example.com/clip.mp4: fetch failed (...)
+}
+```
+
+A video fails on the first frame that needs the missing data. A sound fails after
+the last frame, because audio is mixed at the end.
+
 ## Video decode memory
 
 skia-canvas keeps every distinct decoded video frame's pixels for the life of the
@@ -158,7 +176,8 @@ class MyDecoder implements VideoSource {
 }
 ```
 
-When `load()` rejects, every frame that shows the video throws that error.
+When `load()` rejects, every frame that shows the video throws that error. When
+`seek()` rejects, only the frame that asked for it does.
 
 ## Shader transitions
 

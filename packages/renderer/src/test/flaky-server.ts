@@ -1,0 +1,67 @@
+import { once } from "node:events";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+export type FlakyServer = {
+  url: string;
+  /** Requests so far, answered or not. */
+  requests: number;
+  /** Go away (drop every connection), or answer every request with an HTTP status. */
+  fail: "drop" | number | null;
+  /** Fail like this once the server has sent `bytes` in total. */
+  failAfter(bytes: number, how: "drop" | number): void;
+  close(): Promise<void>;
+};
+
+const CHUNK = 64 * 1024;
+
+/** Serves one file with range requests, until told to stop doing so. */
+export async function flakyServer(file: string): Promise<FlakyServer> {
+  const { size } = statSync(file);
+  const fd = openSync(file, "r");
+  let sent = 0;
+  let limit = Number.POSITIVE_INFINITY;
+  let how: "drop" | number = "drop";
+  const server: Server = createServer(async (req, res) => {
+    state.requests++;
+    res.on("error", () => {});
+    if (state.fail === "drop") return void req.socket.destroy();
+    if (state.fail !== null) return void res.writeHead(state.fail).end();
+    const start = Number(/(\d+)-/.exec(req.headers.range ?? "")?.[1] ?? 0);
+    res.writeHead(206, {
+      "Content-Range": `bytes ${start}-${size - 1}/${size}`,
+      "Content-Length": size - start,
+    });
+    for (let at = start; at < size && !res.destroyed; at += CHUNK) {
+      if (sent >= limit) state.fail = how;
+      if (state.fail !== null) return void res.destroy();
+      const chunk = Buffer.alloc(Math.min(CHUNK, size - at));
+      readSync(fd, chunk, 0, chunk.length, at);
+      sent += chunk.length;
+      // Wait for the client, so it can't buffer the whole file at once.
+      await new Promise<void>((resolve) => {
+        res.once("close", resolve);
+        res.write(chunk, () => setTimeout(resolve, 1));
+      });
+    }
+    res.end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const state: FlakyServer = {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/media`,
+    requests: 0,
+    fail: null,
+    failAfter(bytes, status) {
+      limit = sent + bytes;
+      how = status;
+    },
+    async close() {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      closeSync(fd);
+    },
+  };
+  return state;
+}

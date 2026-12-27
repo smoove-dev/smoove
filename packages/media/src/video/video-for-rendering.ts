@@ -4,8 +4,8 @@ import { getMediaTime, type VideoDriver, type VideoDriverContext } from "./drive
  * Deterministic, gated frame production — Remotion's `VideoForRendering`. Never
  * plays in realtime: each tick seeks the source to the exact media time and
  * holds a `delayRender` handle so `Composition.renderFrame()` waits for the
- * decoded frame before the canvas is captured. When the video failed to load,
- * `renderFrame()` rejects.
+ * decoded frame before the canvas is captured. When the video failed to load, or
+ * the seek fails, `renderFrame()` rejects.
  */
 export class RenderingVideoDriver implements VideoDriver {
   private _lastMediaTime = Number.NaN;
@@ -28,17 +28,15 @@ export class RenderingVideoDriver implements VideoDriver {
     // `renderFrame()` from capturing a blank frame before the video is ready.
     const handle = comp.delayRender(`seek video -> ${mediaTime.toFixed(4)}s`);
     this._waitReady()
-      .then(() =>
-        source
-          .seek(mediaTime)
-          .then(() => this.ctx.redraw())
-          .catch((err: unknown) => {
-            console.error("[smoove] video seek failed during render:", err);
-          }),
-      )
+      .then(() => source.seek(mediaTime))
+      .then(() => this.ctx.redraw())
       .then(
         () => comp.continueRender(handle),
-        (err: unknown) => comp._kmFailRender(handle, err),
+        (err: unknown) => {
+          // The source still shows another frame, so a second try has to seek again.
+          this._lastMediaTime = Number.NaN;
+          comp._kmFailRender(handle, err);
+        },
       );
   }
 

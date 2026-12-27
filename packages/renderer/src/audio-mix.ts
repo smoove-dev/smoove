@@ -1,6 +1,6 @@
-import { ALL_FORMATS, AudioSampleSink, Input } from "mediabunny";
+import { AudioSampleSink } from "mediabunny";
 import { AUDIO_CHANNELS, AUDIO_SAMPLE_RATE } from "./encode.js";
-import { makeInputSource } from "./media-input-source.js";
+import { MediaInput } from "./media-input-source.js";
 import { loadServerMedia } from "./media-server.js";
 import type { AudioClip, VolumeKeyframe } from "./types.js";
 
@@ -52,17 +52,18 @@ async function mixClip(
   const srcDurSec = compDurSec * clip.playbackRate;
   const startSec = (clip.startFrame - fromFrame) / fps;
 
-  const input = new Input({ formats: ALL_FORMATS, source: makeInputSource(clip.src) });
+  const media = new MediaInput(clip.src);
   try {
-    const track = await input.getPrimaryAudioTrack();
-    if (!track || !(await track.canDecode())) return 0;
+    const track = await media.wait(media.input.getPrimaryAudioTrack());
+    if (!track || !(await media.wait(track.canDecode()))) return 0;
     const sink = new AudioSampleSink(track);
 
     // Decode the consumed source region into contiguous per-channel buffers.
     const parts: { ts: number; data: Float32Array; frames: number }[] = [];
     let srcChannels = 0;
     let srcRate = 0;
-    for await (const s of sink.samples(clip.mediaInSeconds, clip.mediaInSeconds + srcDurSec)) {
+    const samples = sink.samples(clip.mediaInSeconds, clip.mediaInSeconds + srcDurSec);
+    for await (const s of media.each(samples)) {
       srcChannels = s.numberOfChannels;
       srcRate = s.sampleRate;
       const buf = new Float32Array(s.allocationSize({ planeIndex: 0, format: "f32" }) / 4);
@@ -111,7 +112,7 @@ async function mixClip(
     }
     return written;
   } finally {
-    input.dispose();
+    media.dispose();
   }
 }
 
