@@ -137,7 +137,13 @@ export class MediabunnyEncoder {
 function fileHandleToWeb(handle: FileHandle): WritableStream<StreamTargetChunk> {
   return new WritableStream<StreamTargetChunk>({
     async write({ data, position }) {
-      await handle.write(data, 0, data.byteLength, position);
+      // A disk that fills up can store part of the data, and only fail the next write.
+      let done = 0;
+      while (done < data.byteLength) {
+        const left = data.byteLength - done;
+        const { bytesWritten } = await handle.write(data, done, left, position + done);
+        done += bytesWritten;
+      }
     },
   });
 }

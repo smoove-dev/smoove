@@ -1,7 +1,9 @@
 import "./register.js";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -10,13 +12,24 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { open, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Audio, Video } from "@smoove/media";
 import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderComposition } from "./index.js";
 import { makeComp, writeWav } from "./test/media-fixtures.js";
+
+// The real `rename`, which a test can make fail.
+vi.mock("node:fs/promises", async (importActual) => {
+  const actual = await importActual<typeof import("node:fs/promises")>();
+  return { ...actual, rename: vi.fn(actual.rename) };
+});
+
+const posix = process.platform !== "win32";
+/** Do file permissions stop this process? They don't stop root. */
+const permissionsApply = posix && process.getuid?.() !== 0;
 
 let dir: string;
 let output: string;
@@ -33,6 +46,10 @@ afterEach(() => {
 function expectUntouched(): void {
   expect(readFileSync(output, "utf8")).toBe("the old export");
   expect(readdirSync(dir)).toEqual(["out.mp4"]);
+}
+
+function failRename(code: string): void {
+  vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error(`${code}: rename`), { code }));
 }
 
 async function expectVideo(path: string): Promise<void> {
@@ -87,7 +104,7 @@ it("replaces the old file when the export succeeds, and keeps its permissions", 
   expect(result.output).toBe(output);
   await expectVideo(output);
   expect(readdirSync(dir).sort()).toEqual(["out.mp4", "tone.wav"]);
-  if (process.platform !== "win32") expect(statSync(output).mode & 0o777).toBe(0o600);
+  if (posix) expect(statSync(output).mode & 0o777).toBe(0o600);
 });
 
 it("writes a new file", async () => {
@@ -97,7 +114,7 @@ it("writes a new file", async () => {
   expect(readdirSync(dir).sort()).toEqual(["new.mp4", "out.mp4"]);
 });
 
-it.skipIf(process.platform === "win32")("writes through a symbolic link", async () => {
+it.runIf(posix)("writes through a symbolic link", async () => {
   const link = join(dir, "latest.mp4");
   symlinkSync("out.mp4", link);
   await renderComposition(makeComp(), { output: link });
@@ -106,7 +123,114 @@ it.skipIf(process.platform === "win32")("writes through a symbolic link", async 
   expect(readdirSync(dir).sort()).toEqual(["latest.mp4", "out.mp4"]);
 });
 
-it.skipIf(process.platform === "win32")("writes straight to a device", async () => {
+it.runIf(posix)("writes straight to a device", async () => {
   await renderComposition(makeComp(), { output: "/dev/null" });
   expect(statSync("/dev/null").isCharacterDevice()).toBe(true);
+});
+
+it.runIf(posix)("creates the target of a link that points to no file yet", async () => {
+  mkdirSync(join(dir, "exports"));
+  const link = join(dir, "latest.mp4");
+  symlinkSync("exports/new.mp4", link);
+  await renderComposition(makeComp(), { output: link });
+  expect(lstatSync(link).isSymbolicLink()).toBe(true);
+  await expectVideo(join(dir, "exports", "new.mp4"));
+  expect(readdirSync(join(dir, "exports"))).toEqual(["new.mp4"]);
+});
+
+it.runIf(posix)("rejects links that point at each other", async () => {
+  const [a, b] = [join(dir, "a.mp4"), join(dir, "b.mp4")];
+  symlinkSync(a, b);
+  symlinkSync(b, a);
+  await expect(renderComposition(makeComp(), { output: a })).rejects.toThrow(/ELOOP/);
+  expect(lstatSync(a).isSymbolicLink()).toBe(true);
+});
+
+it("stores every byte when the disk takes only part of a write", async () => {
+  const probe = await open(output);
+  const proto = Object.getPrototypeOf(probe);
+  await probe.close();
+  const write = proto.write;
+  let end = 0;
+  vi.spyOn(proto, "write").mockImplementation(function (this: unknown, ...args: unknown[]) {
+    const [data, offset, length, position] = args as [Uint8Array, number, number, number];
+    end = Math.max(end, position + length);
+    return write.call(this, data, offset, Math.min(length, 700), position);
+  });
+  await renderComposition(makeComp(), { output });
+  expect(end).toBeGreaterThan(700);
+  expect(statSync(output).size).toBe(end);
+});
+
+it("copies the video into place when the file can't be renamed over", async () => {
+  // A single file mounted into a container.
+  failRename("EBUSY");
+  await renderComposition(makeComp(), { output });
+  await expectVideo(output);
+  expect(readdirSync(dir)).toEqual(["out.mp4"]);
+});
+
+it("keeps the finished video, and says where, when it can't be put in place", async () => {
+  failRename("EIO");
+  const err: Error = await renderComposition(makeComp(), { output }).then(
+    () => expect.unreachable(),
+    (e) => e,
+  );
+  expect(readFileSync(output, "utf8")).toBe("the old export");
+  const [temp = ""] = readdirSync(dir).filter((name) => name !== basename(output));
+  expect(err.message).toContain(join(dir, temp));
+  expect(err.cause).toMatchObject({ code: "EIO" });
+  await expectVideo(join(dir, temp));
+});
+
+it.runIf(permissionsApply)("writes a file in a folder that isn't writable", async () => {
+  chmodSync(dir, 0o555);
+  try {
+    await renderComposition(makeComp(), { output });
+    await expectVideo(output);
+  } finally {
+    chmodSync(dir, 0o755);
+  }
+});
+
+it.runIf(permissionsApply)("doesn't replace a read-only file", async () => {
+  chmodSync(output, 0o444);
+  await expect(renderComposition(makeComp(), { output })).rejects.toThrow(/EACCES/);
+  expectUntouched();
+});
+
+it("finds a relative path again after the working folder changed", async () => {
+  const start = process.cwd();
+  // Vitest runs files in worker processes, so this affects no other test.
+  process.chdir(dir);
+  try {
+    await renderComposition(makeComp(), {
+      output: "new.mp4",
+      onProgress: ({ frame }) => frame === 5 && process.chdir(start),
+    });
+  } finally {
+    process.chdir(start);
+  }
+  await expectVideo(join(dir, "new.mp4"));
+  expect(readdirSync(dir).sort()).toEqual(["new.mp4", "out.mp4"]);
+});
+
+it.each([
+  ["a folder", () => dir, /is a folder/],
+  ["a missing folder", () => `${join(dir, "missing")}/`, /is a folder/],
+  ["an empty path", () => "", /is a folder/],
+  ["a name that is too long", () => join(dir, `${"a".repeat(300)}.mp4`), /ENAMETOOLONG|ENOENT/],
+])("rejects %s before the first frame", async (_, path, message) => {
+  const onProgress = vi.fn();
+  await expect(renderComposition(makeComp(), { output: path(), onProgress })).rejects.toThrow(
+    message,
+  );
+  expect(onProgress).not.toHaveBeenCalled();
+  expectUntouched();
+});
+
+it.runIf(posix)("rejects a pipe before the first frame", async () => {
+  const pipe = join(dir, "pipe");
+  execFileSync("mkfifo", [pipe]);
+  await expect(renderComposition(makeComp(), { output: pipe })).rejects.toThrow(/renderToStream/);
 });
