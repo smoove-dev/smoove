@@ -82,6 +82,19 @@ background: {
 `[top, right, bottom, left]` / `{top, right, bottom, left}`, same shape as
 `padding`/`margin`.
 
+A `Block` doesn't clip its children by default, so a photo or a zooming video
+pokes out past rounded corners. Set `overflow: "hidden"` to cut children to the
+box, inside the border:
+
+```ts
+const frame = new Block({ width: 400, height: 300, cornerRadius: 24, overflow: "hidden" });
+frame.add(photo); // scale photo from an updater and it stays inside the corners
+```
+
+The Block's own shadow and border stay whole, so don't build this with
+`clipFunc`, which cuts them too. Layout and `measure()` ignore `overflow`: a
+clipped child still measures at its full size.
+
 ## Child props (on Flex/Block children, and on shape/Image/Text wrappers)
 
 `flexGrow`, `flexShrink`, `flexBasis`, `alignSelf` (`auto | flex-start |
