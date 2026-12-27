@@ -233,6 +233,22 @@ describe("Text whose box is not the width it wraps at", () => {
     }
   });
 
+  it.each<TextDirection>(["ltr", "rtl"])("wraps Arabic between words only (%s)", (direction) => {
+    // Without its last letters the first word is wider than the whole of it.
+    const text = new Text({ text: "مرحبا بالعالم", fontSize: 44, maxWidth: 120 });
+    const column = new Flex({ width: 600, direction, flexDirection: "column" });
+    const next = rect(50);
+    column.add(text, next);
+    column.computeLayout();
+    const lines = text._kmMeasureLines();
+    expect(lines.map((l) => text.getText().slice(l.range.start, l.range.end).trim())).toEqual([
+      "مرحبا",
+      "بالعالم",
+    ]);
+    const bottom = Math.max(...lines.map((l) => l.rect.top + l.rect.height));
+    expect(next.y()).toBeGreaterThanOrEqual(bottom);
+  });
+
   it("keeps a growing maxWidth Text at the start of its slot", () => {
     const grow = { maxWidth: 100, flexGrow: 1 };
     expect(place("rtl", grow).right).toBeCloseTo(600, 0);

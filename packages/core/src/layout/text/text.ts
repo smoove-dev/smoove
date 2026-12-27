@@ -562,16 +562,18 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     const m = this._measure(boxW === BIG ? BIG : boxW);
     const pad = this._text.padding() ?? 0;
     const natural = m.longest + pad * 2;
-    let finalW = boxW === BIG ? natural : boxW;
+    const finalW = boxW === BIG ? natural : boxW;
+    this._text.width(finalW);
     let x = 0;
-    // `maxWidth` is where the text wraps, not how wide a layout made its box.
-    // Line it up in the box, which can be 0 wide. Rounded up, or the widest line could wrap again.
+    // `maxWidth` is where the text wraps, not how wide a layout made its box,
+    // which can even be 0. Move the text to line it up there. Wrapping it at the
+    // box's width instead would break Arabic words: cut short, one can get wider.
     const slotted = Number.isFinite(this.attrs.width) && isKMContainer(this.getParent());
     if (slotted && declaredWidth(this) === undefined && this.attrs.maxWidth !== undefined) {
-      finalW = Math.min(boxW, Math.max(current, Math.ceil(natural)));
-      x = startInSlot(this, current, finalW);
+      const area = Math.min(finalW, Math.max(current, natural));
+      const align = (this.attrs.align as TextAlign) ?? this._text.resolvedAlign();
+      x = startInSlot(this, current, area) + alignOffset(align, area, finalW, this._isRtl());
     }
-    this._text.width(finalW);
     this._text.position({ x, y: 0 });
 
     // Recompute the geometry of the full text for overlays + reveal clipping.
