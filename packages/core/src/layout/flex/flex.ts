@@ -135,16 +135,18 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
 
     const rtl = resolveDirection(group) === "rtl";
     const record = layoutRecord(group);
+    const { boxes } = record;
+    // Stays null if anything below throws, so a half-done layout is never reused.
+    record.boxes = null;
     const changed = record.update((r) => readInputs(r, group, w, h, rtl));
-    if (!changed && record.boxes) {
+    if (!changed && boxes) {
       group._kmBoxWidth(record.width);
       group._kmBoxHeight(record.height);
-      for (const { konva, box } of record.boxes) place(konva, box, true);
+      for (const { konva, box } of boxes) place(konva, box, true);
+      record.boxes = boxes;
       markLaidOut(group);
       return;
     }
-    // Stays null if anything below throws, so a half-done layout is never reused.
-    record.boxes = null;
     record.version += 1;
 
     const root = FlexilyNode.create();
@@ -374,8 +376,9 @@ export function writeBack(pairs: Pair[]): { konva: Konva.Node; box: LayoutBox }[
 function place(konva: Konva.Node, box: LayoutBox, again: boolean): void {
   if (isKMLayoutNode(konva)) {
     // Wrapper handles its own position/size/restyle (origin-corrected per shape).
-    if (again) placeAgain(konva, box);
-    else konva._kmPlace(box);
+    // It gets a copy: `box` may be used again, and the node may change it.
+    if (again) placeAgain(konva, { ...box });
+    else konva._kmPlace({ ...box });
     return;
   }
 

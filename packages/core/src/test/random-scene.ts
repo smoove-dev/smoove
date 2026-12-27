@@ -1,10 +1,12 @@
 import type Konva from "konva";
+import type { LayoutBox } from "../layout/contract.js";
 
 /**
  * Random layouts that change at random, for comparing two ways of laying out.
  * The same seed gives the same scene and the same change on the same frame, so
  * two copies can be driven side by side. Takes `core` as an argument so a script
- * can hand it another build.
+ * can hand it another build. `registerFont` makes a family available halfway
+ * through, if given.
  */
 
 type Core = typeof import("../index.js");
@@ -31,7 +33,23 @@ const ALIGN = [undefined, "flex-start", "center", "flex-end", "stretch"];
 
 export const DURATION = 40;
 
-export function randomScene(core: Core, konva: KonvaModule, seed: number) {
+/** Attributes a change may take off again, for each kind of node that has them. */
+const REMOVABLE = [
+  ...["width", "height", "flexGrow", "flexShrink", "flexBasis", "margin", "alignSelf", "visible"],
+  ...["opacity", "scaleX", "typewriter", "highlights", "fitText", "maxWidth", "maxHeight"],
+  ...["maxLines", "align", "wrap", "trimBy", "ellipsis", "direction", "objectFit"],
+];
+const REMOVABLE_FROM_BOX = [
+  ...["gap", "padding", "flexDirection", "justifyContent", "alignItems", "borderSize"],
+  ...["background", "cornerRadius", "overflow", "direction", "width", "height"],
+];
+
+export function randomScene(
+  core: Core,
+  konva: KonvaModule,
+  seed: number,
+  registerFont?: (family: string) => void,
+) {
   const rand = mulberry(seed);
   const pick = <T>(list: readonly T[], r = rand): T => list[Math.floor(r() * list.length)] as T;
   const comp = new core.Composition({
@@ -44,6 +62,22 @@ export function randomScene(core: Core, konva: KonvaModule, seed: number) {
   const seq = new core.Sequence();
   const containers: AnyNode[] = [];
   const nodes: AnyNode[] = [];
+
+  const families = [undefined, "Arial", `Fuzz${seed}A`, `Fuzz${seed}B`];
+
+  /** Nodes that change the box they are handed. */
+  class NudgedRect extends core.Rect {
+    override _kmPlace(box: LayoutBox): void {
+      box.left += 3;
+      super._kmPlace(box);
+    }
+  }
+  class NudgedText extends core.Text {
+    override _kmPlace(box: LayoutBox): void {
+      box.top += 3;
+      super._kmPlace(box);
+    }
+  }
 
   const picture = (): AnyNode => {
     const el = konva.Util.createCanvasElement();
@@ -65,8 +99,10 @@ export function randomScene(core: Core, konva: KonvaModule, seed: number) {
     const props = childProps() as AnyNode;
     const kind = Math.floor(rand() * 9);
     if (kind <= 2) {
-      return new core.Text({
+      const Kind = pick([core.Text, core.Text, core.Text, NudgedText]);
+      return new Kind({
         ...props,
+        fontFamily: pick(families),
         text: pick(TEXTS),
         fontSize: pick([12, 17.5]),
         maxWidth: pick([undefined, undefined, 50]),
@@ -77,10 +113,12 @@ export function randomScene(core: Core, konva: KonvaModule, seed: number) {
         highlights: pick([undefined, [{ start: 0, end: 3, background: "red", color: "blue" }]]),
       } as AnyNode);
     }
-    if (kind === 3) return new core.Rect(props);
+    if (kind === 3) return new (pick([core.Rect, NudgedRect]))(props);
     if (kind === 4) return new core.Circle({ ...props, radius: 9 });
     if (kind === 5) return new core.Image({ ...props, src: picture() });
-    if (kind === 6) return new konva.Text({ text: pick(TEXTS), fontSize: 12 });
+    if (kind === 6) {
+      return new konva.Text({ text: pick(TEXTS), fontSize: 12, fontFamily: pick(families) });
+    }
     if (kind === 7) return new konva.Rect({ width: 14, height: 9 });
     return new core.Star({ ...props, numPoints: 5, innerRadius: 4, outerRadius: 8 });
   };
@@ -128,6 +166,11 @@ export function randomScene(core: Core, konva: KonvaModule, seed: number) {
     const set = (target: AnyNode, key: string, value: unknown) => {
       target.setAttr(key, value);
       return `${target.getClassName()}.${key} = ${JSON.stringify(value)}`;
+    };
+    /** Take off one of `keys` that `target` really has. */
+    const remove = (target: AnyNode, keys: string[], r: () => number) => {
+      const has = keys.filter((key) => target.attrs[key] !== undefined);
+      return has.length > 0 ? set(target, pick(has, r), undefined) : "nothing";
     };
     const kinds: (() => string)[] = [
       () => set(box, "gap", pick([undefined, 0, 4, 9], r)),
@@ -183,8 +226,28 @@ export function randomScene(core: Core, konva: KonvaModule, seed: number) {
         if (node.setText && node._kmPlace) return set(node, "maxWidth", pick([undefined, 30], r));
         return "nothing";
       },
+      () => remove(node, REMOVABLE, r),
+      () => remove(node, REMOVABLE, r),
+      () => remove(box, REMOVABLE_FROM_BOX, r),
       () => {
-        node.moveToTop();
+        const typing = nodes.filter((n) => n.attrs.typewriter);
+        return typing.length > 0 ? set(pick(typing, r), "typewriter", undefined) : "nothing";
+      },
+      () => {
+        const value = pick([{ step: 0.5 }, { step: 1, reserveHeight: false }, { step: 2 }], r);
+        return node.setText && node._kmPlace ? set(node, "typewriter", value) : "nothing";
+      },
+      () => {
+        const family = pick([`Fuzz${seed}A`, `Fuzz${seed}B`], r);
+        registerFont?.(family);
+        return `font ${family}`;
+      },
+      () => {
+        if (!containers.includes(node)) node.remove();
+        return "remove a node";
+      },
+      () => {
+        if (node.getParent()) node.moveToTop();
         return "to top";
       },
       () => {
@@ -229,14 +292,27 @@ export function playOrder(seed: number): number[] {
   return order.filter((frame, i) => frame !== order[i - 1]);
 }
 
+/** What a clip function draws, call by call. */
+function clipped(clip: (ctx: unknown) => void): unknown[] {
+  const calls: unknown[] = [];
+  const record =
+    (_: unknown, name: string) =>
+    (...args: unknown[]) =>
+      calls.push([name, ...args]);
+  clip(new Proxy({}, { get: record }));
+  return calls;
+}
+
 /** Every attribute of every node, the private ones inside a Text or Block too. */
 export function dump(root: AnyNode): string {
   const lines: string[] = [];
-  const walk = (node: AnyNode, depth: number): void => {
+  const walk = (node: AnyNode, depth: number, playing: boolean): void => {
     const attrs: Record<string, unknown> = {};
     for (const key of Object.keys(node.attrs).sort()) {
       const value = node.attrs[key];
-      if (typeof value === "function") attrs[key] = "fn";
+      // Out of range, a typewriter's reveal waits for the tick that brings it back.
+      if (key === "clipFunc" && value && playing) attrs[key] = clipped(value);
+      else if (typeof value === "function") attrs[key] = "fn";
       else if (key !== "image") attrs[key] = value;
     }
     const wrapped = node.textArr?.map((l: { text: string; width: number }) => [l.text, l.width]);
@@ -244,8 +320,9 @@ export function dump(root: AnyNode): string {
     lines.push(
       `${" ".repeat(depth)}${node.getClassName()} ${JSON.stringify({ attrs, wrapped, measured })}`,
     );
-    for (const child of node.children ?? []) walk(child, depth + 1);
+    const plays = playing && !(node.attrs.__kmIsClip && !node.visible());
+    for (const child of node.children ?? []) walk(child, depth + 1, plays);
   };
-  walk(root, 0);
+  walk(root, 0, true);
   return lines.join("\n");
 }

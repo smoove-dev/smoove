@@ -9,6 +9,7 @@ import {
   type LocalMeasuredLine,
   type MeasureContext,
   resolveDirection,
+  sameBox,
   startInSlot,
 } from "../contract.js";
 import { applySize, type FlexilyNode, parseSize, setTextWrapperMeasure } from "../flex/engine.js";
@@ -453,6 +454,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     note(fit?.step);
     // The reveal only changes the size when it doesn't reserve its height.
     const tw = attrs.typewriter as TypewriterConfig | undefined;
+    // Without one, no tick lays the glyphs out to lift the clip it left.
+    note(!!tw);
     note(tw && !(tw.reserveHeight ?? true) ? this._revealCount(this._localFrame) : null);
   }
 
@@ -466,13 +469,13 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     // In a column with no width the slot is 0 wide and the text hugs instead.
     const own = this.attrs.width as number;
     if (own > box.width) this.x(box.left + startInSlot(this, box.width, own));
-    this._placed = { box, x: this.x(), y: this.y() };
+    this._placed = { box: { ...box }, x: this.x(), y: this.y() };
   }
 
   /** @internal — {@link KMLayoutNode}: leave the glyphs alone if they are as placed. */
   _kmPlaceAgain(box: LayoutBox): void {
     const at = this._placed;
-    if (at?.box === box && this._kmPlace === Text.prototype._kmPlace) {
+    if (at && sameBox(at.box, box) && this._kmPlace === Text.prototype._kmPlace) {
       this.x(at.x);
       this.y(at.y);
       return;

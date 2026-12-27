@@ -285,6 +285,87 @@ describe("a change that moves the layout", () => {
     expect(reruns(comp, root, () => {})).toBe(false);
   });
 
+  it("sees a face load in a Font whose other face fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let finish = (): void => {};
+    class Own extends Font {
+      protected override loadFace(face: { src: string }): Promise<void> {
+        if (face.src === "bad") return Promise.reject(new Error("no such file"));
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      }
+    }
+    const root = new Flex({});
+    root.add(new Konva.Text({ text: "one", fontFamily: "Half" }));
+    const { comp } = mount(root);
+    await new Own({
+      family: "Half",
+      faces: [{ src: "bad" }, { src: "good", weight: 700 }],
+    }).load();
+    comp.setFrame(5);
+    finish();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(reruns(comp, root, () => {})).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it("shows the whole text once its typewriter is removed", () => {
+    for (const gone of [undefined, null, false]) {
+      const text = new Text({ text: LONG, fontSize: 20, typewriter: { step: 0.5, cursor: true } });
+      const root = new Flex({ width: 300 });
+      root.add(text);
+      const { comp } = mount(root);
+      const clipped = () =>
+        text.getChildren().some((c) => c instanceof Konva.Group && c.clipFunc() !== undefined);
+      expect(clipped()).toBe(true);
+      text.setAttr("typewriter", gone);
+      comp.setFrame(10);
+      expect(clipped()).toBe(false);
+    }
+  });
+
+  it("types from the start again in a clip that left and came back", () => {
+    const text = new Text({ text: LONG, fontSize: 20, typewriter: { step: 1 } });
+    const root = new Flex({ width: 300 });
+    root.add(text);
+    const clip = new Clip({ from: 5, durationInFrames: 10 });
+    clip.add(root);
+    const { comp } = mount(clip);
+    const shown = (frame: number) => {
+      comp.setFrame(frame);
+      return dump(text);
+    };
+    const [first, later] = [shown(5), shown(12)];
+    expect(first).not.toBe(later);
+    comp.setFrame(20);
+    text.width();
+    expect(shown(5)).toBe(first);
+    comp.setFrame(20);
+    expect(shown(12)).toBe(later);
+  });
+
+  it("lays out again after an error while reading what it depends on", () => {
+    let broken = false;
+    class Fragile extends Circle {
+      override getSelfRect() {
+        if (broken) throw new Error("once");
+        return super.getSelfRect();
+      }
+    }
+    const root = new Flex({ gap: 0 });
+    const last = new Fragile({ radius: 5 });
+    root.add(new Rect({ width: 20, height: 20 }), last);
+    const { comp } = mount(root);
+    const before = last.x();
+    root.setAttr("gap", 50);
+    broken = true;
+    expect(() => comp.setFrame(5)).toThrow("once");
+    broken = false;
+    comp.setFrame(6);
+    expect(last.x()).toBe(before + 50);
+  });
+
   it("sees a typewriter without a reserved height reveal another line", () => {
     const text = new Text({
       text: LONG,
@@ -523,5 +604,51 @@ describe("a node that doesn't say what it measures from", () => {
     placed = 0;
     comp.setFrame(9);
     expect(placed).toBe(1);
+  });
+
+  it("keeps a node that adjusts the box it is handed where it put itself", () => {
+    const nudge = (b: LayoutBox) => {
+      b.left += 10;
+      b.width += 1;
+    };
+    class NudgedRect extends Rect {
+      override _kmPlace(b: LayoutBox): void {
+        nudge(b);
+        super._kmPlace(b);
+      }
+    }
+    class NudgedText extends Text {
+      override _kmPlace(b: LayoutBox): void {
+        nudge(b);
+        super._kmPlace(b);
+      }
+    }
+    class NudgedBlock extends Block {
+      override _kmPlace(b: LayoutBox): void {
+        nudge(b);
+        super._kmPlace(b);
+      }
+    }
+    class NudgedAgain extends Rect implements KMLayoutNode {
+      _kmPlaceAgain(b: LayoutBox): void {
+        nudge(b);
+        super._kmPlace(b);
+      }
+    }
+    const size = { width: 30, height: 20 };
+    for (const node of [
+      new NudgedRect(size),
+      new NudgedText({ ...size, text: "one" }),
+      new NudgedBlock(size),
+      new NudgedAgain(size),
+    ]) {
+      const root = new Flex({});
+      root.add(node);
+      const { comp } = mount(root);
+      for (const frame of [3, 4, 5]) {
+        comp.setFrame(frame);
+        expect(node.x()).toBe(10);
+      }
+    }
   });
 });

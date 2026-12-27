@@ -4,15 +4,16 @@
  */
 let version = 1;
 
-/** What we use of `document.fonts`. Not every TypeScript version types its `size`. */
+/** What we use of `document.fonts`. Not every TypeScript version types all of it. */
 interface PageFonts {
-  readonly size: number;
+  forEach(visit: (face: { status: string }) => void): void;
   addEventListener?(type: "loadingdone", listener: () => void): void;
 }
 
 /** The page's font set, once we listen to it. */
 let watched: PageFonts | null = null;
-let faces = 0;
+/** Each face in it and its status, one after the other, as last seen. */
+const seen: unknown[] = [];
 
 export function bumpFontVersion(): void {
   version += 1;
@@ -25,10 +26,29 @@ export function fontVersion(): number {
     watched = fonts;
     fonts.addEventListener?.("loadingdone", bumpFontVersion);
   }
-  // A face added already loaded, or taken away, fires no event.
-  if (fonts.size !== faces) {
-    faces = fonts.size;
-    version += 1;
-  }
+  if (facesChanged(fonts)) version += 1;
   return version;
+}
+
+/**
+ * Whether a face came, went or loaded since the last call. The event isn't
+ * enough: it comes a moment after the face can be drawn with, and a face added
+ * already loaded, or taken away, fires none.
+ */
+function facesChanged(fonts: PageFonts): boolean {
+  let changed = false;
+  let at = 0;
+  const see = (value: unknown): void => {
+    if (seen[at] !== value) changed = true;
+    seen[at++] = value;
+  };
+  fonts.forEach((face) => {
+    see(face);
+    see(face.status);
+  });
+  if (seen.length !== at) {
+    seen.length = at;
+    changed = true;
+  }
+  return changed;
 }

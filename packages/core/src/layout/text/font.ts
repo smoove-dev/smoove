@@ -131,11 +131,13 @@ export class Font extends Konva.Group {
    */
   load(): Promise<void> {
     if (this._loadPromise) return this._loadPromise;
-    this._loadPromise = Promise.all(this.faces.map((f) => this.loadFace(f)))
+    this._loadPromise = Promise.all(
+      // Each on its own: one face failing must not hide that another loaded.
+      // `loadFace` may be overridden, so don't count on `loadFontFace` saying so.
+      this.faces.map((f) => this.loadFace(f).finally(bumpFontVersion)),
+    )
       .then(() => {
         this._loaded = true;
-        // `loadFace` may be overridden, so don't count on `loadFontFace` saying so.
-        bumpFontVersion();
       })
       .catch((err: unknown) => {
         console.error(`[smoove] Font "${this.family}" load failed:`, err);

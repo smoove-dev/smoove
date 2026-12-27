@@ -1,6 +1,7 @@
 ---
 "@smoove/core": patch
 "@smoove/media": patch
+"@smoove/renderer": patch
 ---
 
 `Flex` and `Block` skip their layout on frames where nothing it depends on changed. Text is no longer measured again while a slide holds still, fades, scales, moves as a whole or types itself out. Compositions come out the same, and there is nothing to turn on.
