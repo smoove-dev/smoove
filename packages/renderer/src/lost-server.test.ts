@@ -176,6 +176,16 @@ describe.concurrent("media on a server that is gone", () => {
     expect(server.requests).toBe(2);
   });
 
+  it("keeps the address of a broken redirect out of the error", async ({ onTestFinished }) => {
+    const server = await serve(clip, onTestFinished);
+    server.redirect = "http://[bad?sig=SECRET";
+    const frame = renderStill(makeComp(video(server.url)), { frame: 0 });
+    const err = await frame.catch((e: unknown) => e);
+    expect(inspect(err)).toContain(`can't read ${server.url}: fetch failed (Invalid URL)`);
+    expect(inspect(err)).not.toContain("SECRET");
+    expect(server.requests).toBe(1);
+  });
+
   // Not with a damaged file: the FFmpeg decoder then also rejects where nobody can catch it.
   it("names the file when reading it fails for another reason", async () => {
     const media = new MediaInput(clip);
@@ -187,7 +197,7 @@ describe.concurrent("media on a server that is gone", () => {
   });
 
   it.for([
-    ["a blocked port", "http://127.0.0.1:9/media", "bad port"],
+    ["a blocked port", "http://127.0.0.1:9/media", /: fetch failed \(bad port\)$/],
     ["a URL that isn't valid", "http://a b/media?sig=1", "isn't valid"],
     ["a password in the URL", "http://user:pass@127.0.0.1/media", "username or password"],
   ])("fails at once on %s", async ([, src, reason]) => {

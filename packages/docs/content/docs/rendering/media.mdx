@@ -184,6 +184,9 @@ When `load()` rejects, the frame that shows the video throws that error, and the
 next one makes a new source and loads again. When `seek()` rejects, the frame that
 asked for it throws.
 
+Return a new source from the factory on every call. A source that was dropped is
+destroyed, and it can't load again.
+
 ## Shader transitions
 
 The geometric [transitions](/docs/transitions) (`fade`, `slide`, `wipe`, and the

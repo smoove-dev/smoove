@@ -9,6 +9,8 @@ export type FlakyServer = {
   requests: number;
   /** Go away (drop every connection), or answer every request with an HTTP status. */
   fail: "drop" | number | null;
+  /** Send every request to this address instead. */
+  redirect: string | null;
   /** Drop each connection after this many bytes. The next one works again. */
   dropEvery: number;
   /** Answer range requests. When off, every answer starts at byte 0. */
@@ -32,6 +34,9 @@ export async function flakyServer(file: string): Promise<FlakyServer> {
     res.on("error", () => {});
     if (state.fail === "drop") return void req.socket.destroy();
     if (state.fail !== null) return void res.writeHead(state.fail).end();
+    if (state.redirect !== null) {
+      return void res.writeHead(302, { Location: state.redirect }).end();
+    }
     const range = state.ranges ? /(\d+)-/.exec(req.headers.range ?? "") : null;
     const start = Number(range?.[1] ?? 0);
     const headers: Record<string, string | number> = { "Content-Length": size - start };
@@ -57,6 +62,7 @@ export async function flakyServer(file: string): Promise<FlakyServer> {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/media`,
     requests: 0,
     fail: null,
+    redirect: null,
     dropEvery: Number.POSITIVE_INFINITY,
     ranges: true,
     failAfter(bytes, status) {

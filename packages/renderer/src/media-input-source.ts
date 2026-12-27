@@ -116,8 +116,10 @@ export class MediaInput {
     const response = await fetch(...args).catch((error: unknown) => {
       // Network errors have a code. Without one, `fetch` refused the request itself.
       const cause = error instanceof Error ? error.cause : undefined;
-      const refused = cause instanceof Error && !("code" in cause);
-      throw refused ? new FinalError(explain(error), { cause: error }) : error;
+      const code = (cause as { code?: string } | undefined)?.code;
+      const refused = cause instanceof Error && (!code || code === "ERR_INVALID_URL");
+      // Without the cause: for a redirect to a broken URL, it holds that whole URL.
+      throw refused ? new FinalError(explain(error)) : error;
     });
     if (!response.ok) {
       // Mediabunny would throw this one itself, also when nothing can catch it.
