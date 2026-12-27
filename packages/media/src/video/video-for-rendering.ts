@@ -4,21 +4,30 @@ import { getMediaTime, type VideoDriver, type VideoDriverContext } from "./drive
  * Deterministic, gated frame production — Remotion's `VideoForRendering`. Never
  * plays in realtime: each tick seeks the source to the exact media time and
  * holds a `delayRender` handle so `Composition.renderFrame()` waits for the
- * decoded frame before the canvas is captured. When the video failed to load,
- * `renderFrame()` rejects.
+ * decoded frame before the canvas is captured. When the video failed to load, or
+ * the seek fails, `renderFrame()` rejects.
  */
 export class RenderingVideoDriver implements VideoDriver {
   private _lastMediaTime = Number.NaN;
+  /** The seek to `_lastMediaTime`, while it runs. */
+  private _running: Promise<void> | null = null;
 
   constructor(private readonly ctx: VideoDriverContext) {}
 
   tick(localFrame: number): void {
-    const { source, comp } = this.ctx;
+    const { source } = this.ctx;
     const mediaTime = getMediaTime(localFrame, this.ctx.timing);
-    // Already decoded this exact frame and the source is live — just redraw.
-    if (source.isReady && mediaTime === this._lastMediaTime) {
-      this.ctx.redraw();
-      return;
+    if (mediaTime === this._lastMediaTime) {
+      // Still on its way: this frame has to wait for it too, and fail with it.
+      if (this._running) {
+        this._hold(this._running, mediaTime);
+        return;
+      }
+      // Already decoded this exact frame and the source is live — just redraw.
+      if (source.isReady) {
+        this.ctx.redraw();
+        return;
+      }
     }
     this._lastMediaTime = mediaTime;
 
@@ -26,20 +35,29 @@ export class RenderingVideoDriver implements VideoDriver {
     // `load()` fired in the constructor may still be in flight), then seek to
     // the exact media time. Holding the handle across both steps is what keeps
     // `renderFrame()` from capturing a blank frame before the video is ready.
+    const running = this._waitReady()
+      .then(() => source.seek(mediaTime))
+      .then(() => this.ctx.redraw())
+      .catch((err: unknown) => {
+        // The source still shows another frame, so a second try has to seek again.
+        if (this._running === running) this._lastMediaTime = Number.NaN;
+        throw err;
+      })
+      .finally(() => {
+        if (this._running === running) this._running = null;
+      });
+    this._running = running;
+    this._hold(running, mediaTime);
+  }
+
+  /** Keep `renderFrame()` waiting for a seek, and fail it when the seek fails. */
+  private _hold(seek: Promise<void>, mediaTime: number): void {
+    const { comp } = this.ctx;
     const handle = comp.delayRender(`seek video -> ${mediaTime.toFixed(4)}s`);
-    this._waitReady()
-      .then(() =>
-        source
-          .seek(mediaTime)
-          .then(() => this.ctx.redraw())
-          .catch((err: unknown) => {
-            console.error("[smoove] video seek failed during render:", err);
-          }),
-      )
-      .then(
-        () => comp.continueRender(handle),
-        (err: unknown) => comp._kmFailRender(handle, err),
-      );
+    seek.then(
+      () => comp.continueRender(handle),
+      (err: unknown) => comp._kmFailRender(handle, err),
+    );
   }
 
   /** Resolves when the source can be drawn, and rejects when it failed to load. */
@@ -60,6 +78,7 @@ export class RenderingVideoDriver implements VideoDriver {
 
   deactivate(): void {
     this._lastMediaTime = Number.NaN;
+    this._running = null;
   }
 
   dispose(): void {}

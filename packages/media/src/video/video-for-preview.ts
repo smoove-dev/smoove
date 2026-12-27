@@ -64,6 +64,7 @@ export class PreviewVideoDriver implements VideoDriver {
     void source
       .seek(expected)
       .then(() => this.ctx.redraw())
+      .catch((err: unknown) => console.error("[smoove] video seek failed:", err))
       .finally(() => this.release(handle));
   }
 
