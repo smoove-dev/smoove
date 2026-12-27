@@ -103,6 +103,13 @@ Leaf only — configure the flexily node's size (explicit `px`/`%`, or intrinsic
 from `getSelfRect()`).
 </Prop>
 
+<Prop name="KMLayoutNode._kmLayoutInputs" sig="(note) → void">
+Leaf only, optional. Call `note(value)` with everything your `_kmMeasure` reads
+besides the node's declared size and flex attrs. Layout is skipped on frames
+where nothing it reads changed, and this is how it knows about your node.
+Without it, the layout your node sits in runs on every frame.
+</Prop>
+
 <Prop name="KMLayoutNode._kmPlace" sig="(box) → void">
 Write the computed `{ left, top, width, height }` back onto the node (position
 origin-corrected; containers also restyle).

@@ -30,6 +30,7 @@ import {
   setTextMeasure,
 } from "./engine.js";
 import { type HeldPercents, holdPercents, layoutWithPercents } from "./percent.js";
+import { layoutRecord, placeAgain, readInputs, takesPart } from "./record.js";
 import type { EdgeValue, FlexChildProps, FlexConfig, FlexProps, SizeValue } from "./types.js";
 
 const FLEX_KEYS = [
@@ -122,6 +123,9 @@ export class Flex extends Sized(Konva.Group) implements KMLayoutNode {
  * a `NaN` width. A right-to-left container is laid out as its mirror image
  * instead. Its left and right edges trade places going in ({@link flowEdges}),
  * and {@link writeBack} flips its children's x coming out.
+ *
+ * When nothing it reads changed since the last time, it only puts the boxes
+ * back. See {@link LayoutRecord}.
  */
 export function layoutRoot(group: Konva.Group & SizedApi): void {
   enterLayout();
@@ -130,6 +134,19 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
     const h = rootSize(group, declaredHeight(group), "height");
 
     const rtl = resolveDirection(group) === "rtl";
+    const record = layoutRecord(group);
+    const changed = record.update((r) => readInputs(r, group, w, h, rtl));
+    if (!changed && record.boxes) {
+      group._kmBoxWidth(record.width);
+      group._kmBoxHeight(record.height);
+      for (const { konva, box } of record.boxes) place(konva, box, true);
+      markLaidOut(group);
+      return;
+    }
+    // Stays null if anything below throws, so a half-done layout is never reused.
+    record.boxes = null;
+    record.version += 1;
+
     const root = FlexilyNode.create();
     applyContainerProps(root, group.attrs as FlexProps, rtl);
     if (w !== undefined) root.setWidth(w);
@@ -144,9 +161,11 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
 
     layoutWithPercents(pairs, () => root.calculateLayout(w, h, DIRECTION_LTR));
 
-    group._kmBoxWidth(root.getComputedWidth());
-    group._kmBoxHeight(root.getComputedHeight());
-    writeBack(pairs);
+    record.width = root.getComputedWidth();
+    record.height = root.getComputedHeight();
+    group._kmBoxWidth(record.width);
+    group._kmBoxHeight(record.height);
+    record.boxes = writeBack(pairs);
     root.freeRecursive();
   } finally {
     exitLayout();
@@ -200,7 +219,7 @@ export function buildChildren(
   // Skip the Block's own paint (background, border) and any hidden child (display:none semantics —
   // an invisible node takes no layout space, so staggered/toggled children don't
   // leave gaps).
-  const laidOut = children.filter((c) => !c.attrs.__blockChrome && c.visible() !== false);
+  const laidOut = children.filter(takesPart);
   const parentIsColumn = (parent.attrs.flexDirection ?? "row").startsWith("column");
   const mirrored = mirrorHuggingReverse(parent.flex, parent.attrs, laidOut.length);
   laidOut.forEach((child, i) => {
@@ -334,8 +353,9 @@ function fixNaNCross(
     : { left: Number.isNaN(left) ? pos : left, top: Number.isNaN(top) ? 0 : top };
 }
 
-export function writeBack(pairs: Pair[]): void {
-  for (const pair of pairs) {
+/** Place every node, and return the box each one got. */
+export function writeBack(pairs: Pair[]): { konva: Konva.Node; box: LayoutBox }[] {
+  return pairs.map((pair) => {
     const { konva, flex } = pair;
     const width = flex.getComputedWidth();
     const height = flex.getComputedHeight();
@@ -344,26 +364,33 @@ export function writeBack(pairs: Pair[]): void {
     const left = pair.parent.rtl
       ? pair.parent.flex.getComputedWidth() - placed.left - width
       : placed.left;
+    const box = { left, top, width, height };
+    place(konva, box, false);
+    return { konva, box };
+  });
+}
 
-    if (isKMLayoutNode(konva)) {
-      // Wrapper handles its own position/size/restyle (origin-corrected per shape).
-      konva._kmPlace({ left, top, width, height });
-      continue;
-    }
+/** Write a computed box onto `konva`. `again`: the same box as last time. */
+function place(konva: Konva.Node, box: LayoutBox, again: boolean): void {
+  if (isKMLayoutNode(konva)) {
+    // Wrapper handles its own position/size/restyle (origin-corrected per shape).
+    if (again) placeAgain(konva, box);
+    else konva._kmPlace(box);
+    return;
+  }
 
-    // Raw Konva fallback. Origin-correct via getSelfRect so centered-origin
-    // shapes (e.g. a bare Konva.Circle) land their bounding box at the slot;
-    // top-left-origin nodes have selfRect.x === 0, so this is a no-op for them.
-    // Containers (a plain Group) have no self rect: their origin is the slot.
-    const r = konva instanceof Konva.Shape ? konva.getSelfRect() : { x: 0, y: 0 };
-    konva.x(left - r.x);
-    konva.y(top - r.y);
-    if (konva instanceof Konva.Text) {
-      if (konva.attrs.wrap === undefined) konva.wrap("word");
-      konva.width(width);
-    } else {
-      konva.width(width);
-      konva.height(height);
-    }
+  // Raw Konva fallback. Origin-correct via getSelfRect so centered-origin
+  // shapes (e.g. a bare Konva.Circle) land their bounding box at the slot;
+  // top-left-origin nodes have selfRect.x === 0, so this is a no-op for them.
+  // Containers (a plain Group) have no self rect: their origin is the slot.
+  const r = konva instanceof Konva.Shape ? konva.getSelfRect() : { x: 0, y: 0 };
+  konva.x(box.left - r.x);
+  konva.y(box.top - r.y);
+  if (konva instanceof Konva.Text) {
+    if (konva.attrs.wrap === undefined) konva.wrap("word");
+    konva.width(box.width);
+  } else {
+    konva.width(box.width);
+    konva.height(box.height);
   }
 }

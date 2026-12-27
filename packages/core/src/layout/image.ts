@@ -220,6 +220,12 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
     });
   }
 
+  /** @internal — {@link KMLayoutNode}: the bitmap's size is all it measures from. */
+  _kmLayoutInputs(note: (value: unknown) => void): void {
+    note(this._source?.naturalWidth);
+    note(this._source?.naturalHeight);
+  }
+
   /** @internal — {@link KMLayoutNode}: write the computed box back + re-fit the bitmap. */
   _kmPlace(box: LayoutBox): void {
     this.x(box.left);

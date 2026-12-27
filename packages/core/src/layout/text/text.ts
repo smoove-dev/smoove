@@ -153,6 +153,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   private _localFrame = 0;
   private _geo: Geometry | null = null;
   private _inLayout = false;
+  /** The box and position {@link _kmPlace} ended with, until anything lays the glyphs out again. */
+  private _placed: { box: LayoutBox; x: number; y: number } | null = null;
   /** {@link highlightKey} of the highlights last painted, to skip unchanged frames. */
   private _hlKey = "";
 
@@ -423,6 +425,37 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     setTextWrapperMeasure(node, this, ctx.parentIsColumn);
   }
 
+  /** @internal — {@link KMLayoutNode}: everything {@link _measureForFlex} and placing read. */
+  _kmLayoutInputs(note: (value: unknown) => void): void {
+    const text = this._text;
+    note(this._fullText);
+    note(text.fontSize());
+    note(text.fontFamily());
+    note(text.fontStyle());
+    note(text.fontVariant());
+    note(text.lineHeight());
+    note(text.letterSpacing());
+    note(text.padding());
+    note(text.wrap());
+    note(text.attrs.align);
+    note(this._resolveDirection());
+    const { attrs } = this;
+    note(attrs.wrap);
+    note(attrs.align);
+    note(attrs.maxWidth);
+    note(attrs.maxHeight);
+    note(attrs.maxLines);
+    note(attrs.trimBy);
+    note(attrs.ellipsis);
+    const fit = attrs.fitText as FitConfig | undefined;
+    note(fit?.min);
+    note(fit?.max);
+    note(fit?.step);
+    // The reveal only changes the size when it doesn't reserve its height.
+    const tw = attrs.typewriter as TypewriterConfig | undefined;
+    note(tw && !(tw.reserveHeight ?? true) ? this._revealCount(this._localFrame) : null);
+  }
+
   /** @internal — {@link KMLayoutNode}: write the computed box back + re-layout glyphs. */
   _kmPlace(box: LayoutBox): void {
     this.x(box.left);
@@ -433,6 +466,18 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     // In a column with no width the slot is 0 wide and the text hugs instead.
     const own = this.attrs.width as number;
     if (own > box.width) this.x(box.left + startInSlot(this, box.width, own));
+    this._placed = { box, x: this.x(), y: this.y() };
+  }
+
+  /** @internal — {@link KMLayoutNode}: leave the glyphs alone if they are as placed. */
+  _kmPlaceAgain(box: LayoutBox): void {
+    const at = this._placed;
+    if (at?.box === box && this._kmPlace === Text.prototype._kmPlace) {
+      this.x(at.x);
+      this.y(at.y);
+      return;
+    }
+    this._kmPlace(box);
   }
 
   /** Measure this node's stage-space bounds — see {@link measureNode}. */
@@ -545,6 +590,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   }
 
   private _relayout(): void {
+    this._placed = null;
     this._text.direction(this._resolveDirection());
     // The laid-out box, read raw: a flushing `width()` here would start a
     // layout from inside one.

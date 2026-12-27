@@ -2,6 +2,7 @@ import Konva from "konva";
 import { type Composition, getComposition } from "../../engine/composition.js";
 import { type FontFaceDescriptor, loadFontFace } from "../../engine/runtime-defaults.js";
 import { FONT_MARK, TICK_MARK } from "../../markers.js";
+import { bumpFontVersion } from "./font-version.js";
 
 /** CSS font-style keyword. */
 export type FontStyleName = "normal" | "italic" | "oblique";
@@ -133,6 +134,8 @@ export class Font extends Konva.Group {
     this._loadPromise = Promise.all(this.faces.map((f) => this.loadFace(f)))
       .then(() => {
         this._loaded = true;
+        // `loadFace` may be overridden, so don't count on `loadFontFace` saying so.
+        bumpFontVersion();
       })
       .catch((err: unknown) => {
         console.error(`[smoove] Font "${this.family}" load failed:`, err);
