@@ -249,6 +249,31 @@ describe("Text whose box is not the width it wraps at", () => {
     expect(next.y()).toBeGreaterThanOrEqual(bottom);
   });
 
+  it("keeps a maxWidth Text in its box when align is set later", () => {
+    const comp = new Composition({
+      id: "late-align",
+      fps: 30,
+      durationInFrames: 2,
+      width: 600,
+      height: 60,
+    });
+    const seq = new Sequence();
+    comp.add(seq);
+    const row = new Flex({ width: 600 });
+    const text = new Text({ text: "hello", fontSize: 30, maxWidth: 400, fill: "#ffffff" });
+    row.add(text);
+    seq.add(row);
+    text.setAttr("align", "right");
+    comp.setFrame(1);
+    const ctx = comp.captureCanvas().getContext("2d") as CanvasRenderingContext2D;
+    const { data } = ctx.getImageData(0, 0, 600, 60);
+    const inked: number[] = [];
+    for (let i = 3; i < data.length; i += 4)
+      if ((data[i] ?? 0) > 1) inked.push(((i - 3) / 4) % 600);
+    expect(inked.length).toBeGreaterThan(0);
+    expect(Math.max(...inked)).toBeLessThanOrEqual(text.width());
+  });
+
   it("keeps a growing maxWidth Text at the start of its slot", () => {
     const grow = { maxWidth: 100, flexGrow: 1 };
     expect(place("rtl", grow).right).toBeCloseTo(600, 0);
