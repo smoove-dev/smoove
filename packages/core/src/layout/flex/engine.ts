@@ -249,19 +249,18 @@ export function setTextWrapperMeasure(
   });
 }
 
-export function setImageMeasure(node: FlexilyNode, image: Konva.Image): void {
+/** The size of a raw `Konva.Image`'s bitmap, 0 while it has none. */
+export function imageSize(image: Konva.Image): { width: number; height: number } {
   const src = image.image() as HTMLImageElement | HTMLCanvasElement | undefined;
-  let w = 0;
-  let h = 0;
-  if (src && "naturalWidth" in src) {
-    w = src.naturalWidth;
-    h = src.naturalHeight;
-  } else if (src) {
-    w = src.width;
-    h = src.height;
-  }
-  if (w > 0 && h > 0) {
-    node.setMeasureFunc(() => ({ width: w, height: h }));
+  if (!src) return { width: 0, height: 0 };
+  if ("naturalWidth" in src) return { width: src.naturalWidth, height: src.naturalHeight };
+  return { width: src.width, height: src.height };
+}
+
+export function setImageMeasure(node: FlexilyNode, image: Konva.Image): void {
+  const { width, height } = imageSize(image);
+  if (width > 0 && height > 0) {
+    node.setMeasureFunc(() => ({ width, height }));
   }
 }
 

@@ -5,6 +5,15 @@ import type { TextDirection } from "./text/types.js";
 /** A computed layout rectangle, in the parent's local coordinate space. */
 export type LayoutBox = { left: number; top: number; width: number; height: number };
 
+export function sameBox(a: LayoutBox, b: LayoutBox): boolean {
+  return (
+    Object.is(a.left, b.left) &&
+    Object.is(a.top, b.top) &&
+    Object.is(a.width, b.width) &&
+    Object.is(a.height, b.height)
+  );
+}
+
 /** Context handed to {@link KMLayoutNode._kmMeasure}. */
 export type MeasureContext = { parentIsColumn: boolean };
 
@@ -50,8 +59,25 @@ export interface KMLayoutNode {
    * have no natural size left to report on the next frame.
    */
   _kmMeasureNatural?(flexNode: FlexilyNode): void;
-  /** Write the computed box back onto the Konva node (+ internal relayout). */
+  /**
+   * Leaf-only: call `note` with each value {@link _kmMeasure} and
+   * {@link _kmMeasureNatural} depend on, in a fixed order. When none of them
+   * changed, layout skips the leaf. `note` compares by identity, so pass what an
+   * array or object holds, not the array. The declared width and height and the
+   * flex attrs (`flexGrow`, `margin`, …) are read already. A leaf without this,
+   * or one whose subclass overrides only the measuring, is laid out every frame.
+   */
+  _kmLayoutInputs?(note: (value: unknown) => void): void;
+  /**
+   * Write the computed box back onto the Konva node (+ internal relayout). The
+   * box is the node's own copy, so changing it is fine.
+   */
   _kmPlace(box: LayoutBox): void;
+  /**
+   * Same as {@link _kmPlace}, with the same box and inputs as last time, for a
+   * node whose placing is slow. Without it, {@link _kmPlace} runs.
+   */
+  _kmPlaceAgain?(box: LayoutBox): void;
   /** Container-only: lay self out as a standalone flex root (called by Sequence). */
   _kmComputeLayout?(): void;
   /** Text-like leaves: per-rendered-line geometry for `measure()`. */

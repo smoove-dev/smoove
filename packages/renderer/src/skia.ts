@@ -4,7 +4,9 @@
 // reference. Importing this module installs the backend; it must run before any
 // Konva canvas is created (i.e. before constructing a Composition).
 import "konva/skia-backend";
+import { bumpFontVersion } from "@smoove/core";
 import { Context } from "konva/lib/Context.js";
+import { FontLibrary } from "skia-canvas";
 
 type RawContext = CanvasRenderingContext2D & { reset?(): void };
 
@@ -39,6 +41,31 @@ function patchFullClear(): void {
 }
 
 patchFullClear();
+
+let fontsPatched = false;
+
+/**
+ * Tell core when skia's fonts change, so layouts measure their text again.
+ * Patched here because an app may call `FontLibrary` itself.
+ */
+function patchFontLibrary(): void {
+  if (fontsPatched) return;
+  fontsPatched = true;
+  const library = FontLibrary as unknown as Record<string, (...args: unknown[]) => unknown>;
+  for (const name of ["use", "reset"]) {
+    const change = library[name];
+    if (!change) continue;
+    library[name] = function (this: unknown, ...args: unknown[]) {
+      try {
+        return change.apply(this, args);
+      } finally {
+        bumpFontVersion();
+      }
+    };
+  }
+}
+
+patchFontLibrary();
 
 /**
  * Ensure the konva skia backend is installed. The install happens as a side

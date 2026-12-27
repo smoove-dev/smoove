@@ -5,8 +5,9 @@ description: Lay shapes out in rows and columns with flexbox props, and let the 
 
 `Flex` is a Konva group that arranges its children with flexbox. You write the
 same props you know from CSS, the engine measures and places every child, and it
-recomputes the whole layout on every tick. Animate a gap or a size and the
-layout follows, with no manual `x`/`y` math.
+checks the layout on every tick and recomputes it when something it reads has
+changed. Animate a gap or a size and the layout follows, with no manual `x`/`y`
+math.
 
 ```ts
 import { Flex, Rect } from "@smoove/core";
@@ -139,8 +140,8 @@ The default is `"ltr"`. You can change the direction from an updater with
 
 ## Reflow every tick
 
-The engine rebuilds the layout each frame, so layout is just another thing you
-animate. Drive a container prop or a child size from the frame and the children
+The engine checks the layout each frame and recomputes it when something it reads
+has changed, so layout is just another thing you animate. Drive a container prop or a child size from the frame and the children
 move themselves.
 
 <Demo name="flex-reflow" label="gap and one child's flexGrow, animated straight from the frame" />

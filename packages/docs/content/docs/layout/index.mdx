@@ -17,8 +17,8 @@ the layout recomputes and everything stays aligned.
 
 ## Reflow every tick
 
-`Sequence._apply` runs the layout on every top-level `Flex` or `Block` child
-each frame. Layout is not a one-time setup step; it is part of the animation
+`Sequence._apply` checks the layout of every top-level `Flex` or `Block` child
+each frame, and recomputes it when something it reads has changed. Layout is not a one-time setup step; it is part of the animation
 loop. Drive a gap, a padding, or a child's size from the frame and the siblings
 move themselves to make room.
 
@@ -37,7 +37,7 @@ does at frame N.
 ## The two building blocks
 
 - [Flex](/docs/layout/flex): a group that arranges its children in rows and
-  columns with flexbox props, and reflows every tick.
+  columns with flexbox props, and reflows when something it reads changes.
 - [Block](/docs/layout/block): a `Flex` that also paints a background, border,
   corner radius, and shadow. The box you reach for when a group of children needs
   to look like a card or a panel.

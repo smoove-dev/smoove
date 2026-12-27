@@ -17,8 +17,9 @@ from `@smoove/core`. smoove is the primary API surface.
 
 `Flex` and `Block` are flexbox containers (Konva groups). A `Block` is a `Flex`
 that also paints a background, border, shadow, and corner radius. When a
-container sits inside a `Sequence`, its layout recomputes every frame — so
-animating `width`, `gap`, or child sizes reflows everything for free.
+container sits inside a `Sequence`, its layout is checked every frame and
+recomputed when something it reads has changed. Animate `width`, `gap`, or a
+child's size and everything reflows.
 
 ```ts
 import { Flex, Block, Rect, Circle, Text } from "@smoove/core";
@@ -101,6 +102,15 @@ A container (`Flex`/`Block`) has its children laid out and recursed into; a leaf
 <Prop name="KMLayoutNode._kmMeasure" sig="(flexNode, ctx) → void">
 Leaf only — configure the flexily node's size (explicit `px`/`%`, or intrinsic
 from `getSelfRect()`).
+</Prop>
+
+<Prop name="KMLayoutNode._kmLayoutInputs" sig="(note) → void">
+Leaf only, optional. Call `note(value)` with everything your `_kmMeasure` reads
+besides the node's declared size and flex attrs. Layout is skipped on frames
+where nothing it reads changed, and this is how it knows about your node.
+Values are compared by identity, so pass what an array or object holds, not the
+array: an array edited in place looks unchanged.
+Without it, the layout your node sits in runs on every frame.
 </Prop>
 
 <Prop name="KMLayoutNode._kmPlace" sig="(box) → void">

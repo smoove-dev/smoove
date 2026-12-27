@@ -224,6 +224,9 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
     applySize(node, declaredWidth(this), declaredHeight(this));
   }
 
+  /** @internal — {@link KMLayoutNode}: it measures from its declared size alone. */
+  _kmLayoutInputs(): void {}
+
   /** @internal — {@link KMLayoutNode}: write the computed box back + re-fit the frame. */
   _kmPlace(box: LayoutBox): void {
     this.x(box.left);

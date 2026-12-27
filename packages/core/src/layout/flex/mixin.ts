@@ -117,6 +117,12 @@ export function FlexShape<N extends Konva.Shape, C extends LeafConfig = LeafConf
     _kmMeasure(node: FlexilyNode): void {
       leafMeasure(this, node);
     }
+    _kmLayoutInputs(note: (value: unknown) => void): void {
+      if (declaredWidth(this) !== undefined || declaredHeight(this) !== undefined) return;
+      const r = this.getSelfRect();
+      note(r.width);
+      note(r.height);
+    }
     _kmPlace(box: LayoutBox): void {
       leafPlace(this, box);
     }

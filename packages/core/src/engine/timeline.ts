@@ -1,6 +1,7 @@
 import type Konva from "konva";
 import { withDerivedWrites } from "../effects/dirty.js";
 import { isIndependentLayoutRoot, type KMLayoutNode } from "../layout/contract.js";
+import { shareFontCheck } from "../layout/text/font-version.js";
 import { MEDIA_MARK, TICK_MARK, TIMELINE_MARK } from "../markers.js";
 import { getComposition } from "./composition.js";
 import { type FrameAnchor, Marker, type MarkerSource, type ScenePlacement } from "./marker.js";
@@ -384,7 +385,9 @@ export function TimelineMixin<TBase extends TimelineBase>(
       // invalidates its cached effect data on every frame.
       withDerivedWrites(() => {
         // Read after updaters and ticks: either may have added a layout.
-        for (const r of this._kmLayoutRoots()) r._kmComputeLayout();
+        shareFontCheck(() => {
+          for (const r of this._kmLayoutRoots()) r._kmComputeLayout();
+        });
       });
     }
 

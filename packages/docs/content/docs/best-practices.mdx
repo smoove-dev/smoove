@@ -190,9 +190,9 @@ the consumer (e.g. pnpm's single version, or a bundler `dedupe`).
 
 ## Let layout reflow; don't hand-position structure
 
-Use `Flex`/`Block` and animate `gap`, size, or `padding`; the engine recomputes
-layout each tick so children follow. Save manual `x`/`y` math for one-off motion,
-not for structure.
+Use `Flex`/`Block` and animate `gap`, size, or `padding`; the engine checks
+the layout each tick and recomputes it when something changed, so children
+follow. Save manual `x`/`y` math for one-off motion, not for structure.
 
 **Why:** hand-positioned layout drifts out of sync the moment content or sizes
 change. Layout that reflows stays correct for free.

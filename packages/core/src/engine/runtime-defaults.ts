@@ -7,6 +7,7 @@
  * a factory is registered the defaults throw with guidance.
  */
 
+import { bumpFontVersion } from "../layout/text/font-version.js";
 import type { AudioSource, AudioSourceFactory } from "../media/audio/audio-source.js";
 import type { VideoSource, VideoSourceFactory } from "../media/video/video-source.js";
 
@@ -148,7 +149,7 @@ export function loadFontFace(family: string, face: FontFaceDescriptor): Promise<
   const key = `${family}|${face.weight}|${face.style}|${face.src}`;
   let p = fontCache.get(key);
   if (!p) {
-    p = fontLoader(family, face);
+    p = fontLoader(family, face).then(bumpFontVersion);
     fontCache.set(key, p);
   }
   return p;

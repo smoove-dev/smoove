@@ -218,6 +218,8 @@ export {
   type FontFaceRef,
   type FontStyleName,
 } from "./layout/text/font.js";
+// @internal: @smoove/renderer calls it when skia's own font list changes.
+export { bumpFontVersion } from "./layout/text/font-version.js";
 export { Text } from "./layout/text/text.js";
 export type {
   FitConfig,

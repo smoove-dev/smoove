@@ -72,11 +72,16 @@ consumers never deep-import; internal moves just need the barrel repointed.
   real `konva` version. Aim: an app imports the whole drawing vocabulary from core, not
   `Konva.*`.
 - **Layout is built in.** Wrappers use flexily (synchronous JS flexbox; no
-  WASM/async init). `Sequence._apply` recomputes layout on any top-level `Flex`
-  or `Block` child each tick, so animated sizes/gaps reflow without user wiring.
+  WASM/async init). `Sequence._apply` asks every layout root for its layout each
+  tick, so animated sizes/gaps reflow without user wiring. A root skips the work
+  when no value its last layout read has changed (`layout/flex/record.ts`). If
+  layout starts to read something new, `readInputs` or the leaf's
+  `_kmLayoutInputs` must read it too, or the layout goes stale;
+  `layout-fuzz.test.ts` compares against always laying out (`LAYOUT_FUZZ=500`
+  for a longer run).
 - **Layout dispatch is an open contract**, not an `instanceof` switch. Nodes
   implement `KMLayoutNode` (`layout/contract.ts`: `_kmRole`, `_kmMeasure?`,
-  `_kmPlace`, `_kmComputeLayout?`); `flex.ts`/`sequence.ts` dispatch via
+  `_kmLayoutInputs?`, `_kmPlace`, `_kmComputeLayout?`); `flex.ts`/`sequence.ts` dispatch via
   `isKMLayoutNode`/`isKMLayoutRoot`. Wrap a new node type by implementing the
   contract instead of editing the engine. Shape wrappers use `getSelfRect()` for
   intrinsic size + origin-corrected placement; their config translator must
@@ -115,6 +120,7 @@ consumers never deep-import; internal moves just need the barrel repointed.
 | `pnpm build` | Build all `packages/*` |
 | `pnpm test` | Run every package's unit tests, and fail if any fail (needs `pnpm build` first; CI runs it) |
 | `pnpm --filter @smoove/core test` | Unit tests for one package (swap the package name) |
+| `node packages/core/bench/layout.mjs` | Time layout per frame; takes the path of a second core build to compare with (needs `pnpm build` first) |
 | `pnpm check` | Biome lint + format check |
 | `pnpm format` | Biome auto-format |
 | `pnpm --filter @smoove/studio dev` | tsc watch for one package (swap the package name) |

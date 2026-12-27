@@ -123,7 +123,8 @@ sequence that's in range, in this order:
    (and from `comp.props.get()`, if the scene is parametrized).
 2. **Nested timelines and media tick**: any [`Clip`](/docs/clips) in range runs
    its own updaters, and `Video`/`Audio` nodes sync to the frame.
-3. **Layout**: `Flex`/`Block` roots recompute, so animated sizes/gaps reflow.
+3. **Layout**: `Flex`/`Block` roots recompute if anything they read changed, so
+   animated sizes/gaps reflow.
 4. **Draw**: a `draw()` on the frame a sequence becomes active, `batchDraw()`
    after.
 
