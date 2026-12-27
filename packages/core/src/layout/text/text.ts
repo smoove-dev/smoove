@@ -45,32 +45,41 @@ function konvaFontStyle(weight: string, style: string): string {
  * face and clips (the recurring "Comfortaa → Rote" bug). In the browser we
  * actively request the face via `document.fonts.load(shorthand)`, which resolves
  * once the matching faces have loaded (and resolves harmlessly for a missing or
- * system font — it never rejects on an unknown family). Returns `null` off the
- * browser (server rendering registers faces up front, so measurement is already
- * correct) or if the shorthand can't be built.
+ * system font — it never rejects on an unknown family). It gets the text too: a
+ * family split by `unicode-range` (Google Fonts) loads only the files covering
+ * that text, or a space without it. Returns `null` off the browser (server
+ * rendering registers faces up front, so measurement is already correct), when
+ * those files are already loaded, or if the shorthand can't be built.
  */
 function whenFontFamilyReady(
   fontStyle: string,
   fontSize: number,
   fontFamily: string,
+  text: string,
 ): Promise<unknown> | null {
   const fonts = (globalThis as { document?: { fonts?: FontFaceSet } }).document?.fonts;
   if (!fonts?.load) return null;
   // A valid CSS `font` shorthand: `<style/weight> <size>px <family>`.
   const shorthand = `${fontStyle || "normal"} ${fontSize || 16}px ${fontFamily}`;
   try {
-    return fonts.load(shorthand);
+    if (fonts.check(shorthand, text)) return null;
+    return fonts.load(shorthand, text);
   } catch {
     return null;
   }
 }
 
-/** Whether a bare `fontFamily` has a loaded face, or null off the browser. */
-function fontFamilyLoaded(fontStyle: string, fontSize: number, fontFamily: string): boolean | null {
+/** Whether a bare `fontFamily` has the faces `text` needs loaded, or null off the browser. */
+function fontFamilyLoaded(
+  fontStyle: string,
+  fontSize: number,
+  fontFamily: string,
+  text: string,
+): boolean | null {
   const fonts = (globalThis as { document?: { fonts?: FontFaceSet } }).document?.fonts;
   if (!fonts?.check) return null;
   try {
-    return fonts.check(`${fontStyle || "normal"} ${fontSize || 16}px ${fontFamily}`);
+    return fonts.check(`${fontStyle || "normal"} ${fontSize || 16}px ${fontFamily}`, text);
   } catch {
     return null;
   }
@@ -125,6 +134,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   private _resolvedFontSize: number;
   /** The face from a declarative `font`, or null for a bare `fontFamily`. */
   private _fontRef: FontFaceRef | null;
+  /** Characters already requested for a bare `fontFamily` — see {@link _loadFontFamily}. */
+  private readonly _requestedChars = new Set<string>();
   private _localFrame = 0;
   private _geo: Geometry | null = null;
   private _inLayout = false;
@@ -215,11 +226,29 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     // can't, so we probe `document.fonts` for it (browser only, best-effort).
     if (fontRef && !fontRef.isLoaded) {
       fontRef.whenReady().then(() => this._remeasure());
-    } else if (!fontRef && config.fontFamily) {
-      whenFontFamilyReady(this._text.fontStyle(), this._text.fontSize(), config.fontFamily)?.then(
-        () => this._remeasure(),
-      );
+    } else {
+      this._loadFontFamily();
     }
+  }
+
+  /**
+   * Request the files a bare `fontFamily` needs for the current text, and
+   * re-measure when they land. Each character is requested at most once, so a
+   * counter or a hand-typed reveal doesn't ask again every frame. A late or
+   * failed request is harmless: `_remeasure` reads the current text.
+   */
+  private _loadFontFamily(): void {
+    if (this._fontRef || this._fullChars.every((c) => this._requestedChars.has(c))) return;
+    const ready = whenFontFamilyReady(
+      this._text.fontStyle(),
+      this._text.fontSize(),
+      this._text.fontFamily(),
+      this._fullText,
+    );
+    if (!ready) return;
+    for (const c of this._fullChars) this._requestedChars.add(c);
+    const remeasure = () => this._remeasure();
+    ready.then(remeasure, remeasure);
   }
 
   /**
@@ -239,6 +268,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     this._wordEnds = wordEnds;
     this._charWord = charWord;
     this._layoutText();
+    this._loadFontFamily();
     return this;
   }
 
@@ -311,6 +341,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
             this._text.fontStyle(),
             this._text.fontSize(),
             this._text.fontFamily(),
+            this._fullText,
           ),
         };
     return {
