@@ -158,7 +158,8 @@ new Text({
 Highlight indices count characters in the string as you wrote it, from the
 first one you read. You never work out where a word lands on screen.
 
-- `direction` describes the text as a whole. The default is `"ltr"`, and a
+- `direction` describes the text as a whole. Without one, a `Text` takes the
+  direction of the `Flex` or `Block` it is in, and `"ltr"` if none is set. A
   Hebrew or Arabic word inside left-to-right text needs no setting at all.
 - With no `align`, right-to-left lines start at the right side of the box.
   `align: "left"` and `align: "right"` always mean those sides, in both
@@ -172,8 +173,8 @@ first one you read. You never work out where a word lands on screen.
 - `letterSpacing` skips Arabic letters, because a gap would break the joins
   between them. Hebrew letters are spaced as usual.
 
-`direction` belongs to each `Text`. It does not reverse the order of children
-in a `Flex` or `Block`.
+To lay out a whole scene from the right, set `direction` on its container
+instead. See [Right-to-left layouts](/docs/layout/flex#right-to-left-layouts).
 
 ## Fitting text to a box
 

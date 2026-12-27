@@ -1,7 +1,12 @@
 import { DIRECTION_LTR, UNIT_PERCENT, UNIT_POINT } from "flexily/classic";
 import Konva from "konva";
 import { findClip, findComposition, findSequence } from "../../engine/ancestry.js";
-import { isKMLayoutNode, type KMLayoutNode, type LayoutBox } from "../contract.js";
+import {
+  isKMLayoutNode,
+  type KMLayoutNode,
+  type LayoutBox,
+  resolveDirection,
+} from "../contract.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
 import {
   declaredHeight,
@@ -18,7 +23,7 @@ import {
   applyMainAxis,
   applySize,
   FlexilyNode,
-  normalizeEdges,
+  flowEdges,
   parseSize,
   setImageMeasure,
   setTextMeasure,
@@ -26,6 +31,7 @@ import {
 import type { EdgeValue, FlexChildProps, FlexConfig, FlexProps, SizeValue } from "./types.js";
 
 const FLEX_KEYS = [
+  "direction",
   "flexDirection",
   "justifyContent",
   "alignItems",
@@ -66,6 +72,7 @@ export class Flex extends Sized(Konva.Group) implements KMLayoutNode {
   constructor(config: FlexConfig) {
     super(pickKonvaConfig(config));
     this.setAttrs({
+      direction: config.direction,
       flexDirection: config.flexDirection,
       justifyContent: config.justifyContent,
       alignItems: config.alignItems,
@@ -108,6 +115,11 @@ export class Flex extends Sized(Konva.Group) implements KMLayoutNode {
  *
  * The root's own size is always written back, so `width()` on a hugging root
  * reports what it hugged to.
+ *
+ * flexily always runs left to right: its right-to-left mode gives a hugging row
+ * a `NaN` width. A right-to-left container is laid out as its mirror image
+ * instead. Its left and right edges trade places going in ({@link flowEdges}),
+ * and {@link writeBack} flips its children's x coming out.
  */
 export function layoutRoot(group: Konva.Group & SizedApi): void {
   enterLayout();
@@ -115,15 +127,17 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
     const w = rootSize(group, declaredWidth(group), "width");
     const h = rootSize(group, declaredHeight(group), "height");
 
+    const rtl = resolveDirection(group) === "rtl";
     const root = FlexilyNode.create();
-    applyContainerProps(root, group.attrs as FlexProps);
+    applyContainerProps(root, group.attrs as FlexProps, rtl);
     if (w > 0) root.setWidth(w);
     if (h > 0) root.setHeight(h);
 
     const pairs: Pair[] = [];
-    buildChildren(group.getChildren(), root, pairs, group.attrs.flexDirection ?? "row", {
+    buildChildren(group.getChildren(), pairs, {
       flex: root,
       attrs: group.attrs as FlexProps,
+      rtl,
     });
 
     root.calculateLayout(w > 0 ? w : undefined, h > 0 ? h : undefined, DIRECTION_LTR);
@@ -141,13 +155,14 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
 type Pair = {
   konva: Konva.Node;
   flex: ReturnType<typeof FlexilyNode.create>;
-  /** The containing flex node + its Konva attrs — used by the NaN-cross guard. */
-  parent: ParentRef | null;
+  /** The containing flex node, its Konva attrs, and its direction. */
+  parent: ParentRef;
 };
 
 type ParentRef = {
   flex: ReturnType<typeof FlexilyNode.create>;
   attrs: FlexProps & { borderSize?: EdgeValue };
+  rtl: boolean;
 };
 
 /**
@@ -172,34 +187,31 @@ function rootSize(
 
 export function buildChildren(
   children: readonly Konva.Node[],
-  parentFlex: ReturnType<typeof FlexilyNode.create>,
   pairs: Pair[],
-  parentDirection = "row",
-  parent: ParentRef | null = null,
+  parent: ParentRef,
 ): void {
   // Skip the Block's own paint (background, border) and any hidden child (display:none semantics —
   // an invisible node takes no layout space, so staggered/toggled children don't
   // leave gaps).
   const laidOut = children.filter((c) => !c.attrs.__blockChrome && c.visible() !== false);
-  const parentIsColumn = parentDirection.startsWith("column");
-  const mirrored = mirrorHuggingReverse(parentFlex, parent?.attrs, laidOut.length);
+  const parentIsColumn = (parent.attrs.flexDirection ?? "row").startsWith("column");
+  const mirrored = mirrorHuggingReverse(parent.flex, parent.attrs, laidOut.length);
   laidOut.forEach((child, i) => {
     const node = FlexilyNode.create();
-    applyChildProps(node, child.attrs as FlexChildProps);
+    applyChildProps(node, child.attrs as FlexChildProps, parent.rtl);
 
     if (isKMLayoutNode(child)) {
       // smoove wrapper: it self-describes its layout via the contract.
       if (child._kmRole === "container") {
         const props = child.attrs as FlexProps;
-        applyContainerProps(node, props);
+        const rtl = props.direction ? props.direction === "rtl" : parent.rtl;
+        applyContainerProps(node, props, rtl);
         applySize(node, declaredWidth(child), declaredHeight(child));
-        buildChildren(
-          (child as unknown as Konva.Container).getChildren(),
-          node,
-          pairs,
-          props.flexDirection ?? "row",
-          { flex: node, attrs: props },
-        );
+        buildChildren((child as unknown as Konva.Container).getChildren(), pairs, {
+          flex: node,
+          attrs: props,
+          rtl,
+        });
       } else {
         child._kmMeasure?.(node, { parentIsColumn });
       }
@@ -223,7 +235,7 @@ export function buildChildren(
     }
 
     pairs.push({ konva: child, flex: node, parent });
-    parentFlex.insertChild(node, mirrored ? 0 : i);
+    parent.flex.insertChild(node, mirrored ? 0 : i);
   });
 }
 
@@ -233,13 +245,9 @@ export function buildChildren(
  * an end it doesn't know yet. Lay it out forwards instead, with `justifyContent`
  * flipped. Returns whether the caller must insert the children in reverse.
  */
-function mirrorHuggingReverse(
-  node: FlexilyNode,
-  props: FlexProps | undefined,
-  childCount: number,
-): boolean {
-  const column = props?.flexDirection === "column-reverse";
-  if (!props || (!column && props.flexDirection !== "row-reverse")) return false;
+function mirrorHuggingReverse(node: FlexilyNode, props: FlexProps, childCount: number): boolean {
+  const column = props.flexDirection === "column-reverse";
+  if (!column && props.flexDirection !== "row-reverse") return false;
   const { unit } = column ? node.getHeight() : node.getWidth();
   if (unit === UNIT_POINT || unit === UNIT_PERCENT) return false;
 
@@ -273,15 +281,12 @@ function fixNaNCross(
   height: number,
 ): { left: number; top: number } {
   if (!Number.isNaN(left) && !Number.isNaN(top)) return { left, top };
-  const parent = pair.parent;
-  if (!parent) {
-    return { left: Number.isNaN(left) ? 0 : left, top: Number.isNaN(top) ? 0 : top };
-  }
+  const { parent } = pair;
   const isRow = !(parent.attrs.flexDirection ?? "row").startsWith("column");
-  const pad = normalizeEdges(parent.attrs.padding);
-  const border = normalizeEdges(parent.attrs.borderSize);
+  const pad = flowEdges(parent.attrs.padding, parent.rtl);
+  const border = flowEdges(parent.attrs.borderSize, parent.rtl);
   const childAttrs = pair.konva.attrs as FlexChildProps;
-  const margin = normalizeEdges(childAttrs.margin);
+  const margin = flowEdges(childAttrs.margin, parent.rtl);
   const align =
     childAttrs.alignSelf && childAttrs.alignSelf !== "auto"
       ? childAttrs.alignSelf
@@ -322,13 +327,11 @@ export function writeBack(pairs: Pair[]): void {
     const { konva, flex } = pair;
     const width = flex.getComputedWidth();
     const height = flex.getComputedHeight();
-    const { left, top } = fixNaNCross(
-      pair,
-      flex.getComputedLeft(),
-      flex.getComputedTop(),
-      width,
-      height,
-    );
+    const placed = fixNaNCross(pair, flex.getComputedLeft(), flex.getComputedTop(), width, height);
+    const { top } = placed;
+    const left = pair.parent.rtl
+      ? pair.parent.flex.getComputedWidth() - placed.left - width
+      : placed.left;
 
     if (isKMLayoutNode(konva)) {
       // Wrapper handles its own position/size/restyle (origin-corrected per shape).

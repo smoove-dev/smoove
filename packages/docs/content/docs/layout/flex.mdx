@@ -46,6 +46,9 @@ Set these on the `Flex` itself to control how its children are arranged.
 them up on the cross axis. To spread children across the row you need room to
 spread into, so give the container a `width` (or `height` in a column).
 
+There is one more container prop, `direction`, for
+[right-to-left layouts](#right-to-left-layouts).
+
 ## Child props
 
 Set these on the children to control how each one sizes and aligns inside the
@@ -82,6 +85,33 @@ A child with no explicit size lays out at its intrinsic size (a shape's
 `getSelfRect`, a text node's measured box). Percentage sizes and the flex child
 props are the part raw `Konva.*` nodes can't express, which is the main reason to
 reach for the core wrappers. See [Best practices](/docs/best-practices).
+
+## Right-to-left layouts
+
+Set `direction` to `"rtl"` on the outermost container of a scene in Hebrew,
+Arabic or another right-to-left language. The whole layout starts from the
+right. This row puts the icon at the right edge and the label to its left:
+
+```ts
+const row = new Flex({ width: 600, direction: "rtl", alignItems: "center", gap: 16 });
+row.add(new Rect({ width: 40, height: 40, fill: "#4ea1ff" }));
+row.add(new Text({ text: "שלום world!", fontSize: 32 }));
+```
+
+Add children in reading order, the first one first. The label needs no
+`direction` of its own.
+
+- Every `Flex`, `Block` and [Text](/docs/typography/text#right-to-left-text)
+  inside inherits the direction, also through a plain `Group`. A node that sets
+  its own `direction` uses that one, and so does everything inside it.
+- A row starts at the right. A `"row-reverse"` starts at the left.
+- In a column, `"flex-start"` is the right side and `"flex-end"` is the left.
+- Names with left or right in them keep their side: `padding.left`, a margin, a
+  border and a corner radius stay where they are.
+- `x` on the outermost container is still the position of its left edge.
+
+The default is `"ltr"`. You can change the direction from an updater with
+`setAttr("direction", "rtl")`, and the layout follows on the same frame.
 
 ## Reflow every tick
 

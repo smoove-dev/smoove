@@ -134,6 +134,9 @@ running in the package) before the change is visible in the app.
   wrapping and right-to-left, which classic gets wrong, but it narrows text in
   rows that hug their height (`layout/flexily-entry.test.ts`) and drops
   `flexGrow` shares between unsized images. Don't swap the entry.
+- Right-to-left layout never reaches flexily, whose own mode computes `NaN` for a
+  hugging row. `layout/flex/flex.ts` lays the mirror image out left to right:
+  `flowEdges` swaps left and right going in, `writeBack` flips x coming out.
 - The renderer registers Mediabunny with hardware off, because FFmpeg's GPU probe
   segfaults on x64 Linux without drivers, and wraps node-av's `findEncoder` so
   H.264 means libx264 (`renderer/src/software-h264.ts`); on arm64 Linux it is

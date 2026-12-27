@@ -1,5 +1,6 @@
 import type { Node as FlexilyNode } from "flexily/classic";
 import type Konva from "konva";
+import type { TextDirection } from "./text/types.js";
 
 /** A computed layout rectangle, in the parent's local coordinate space. */
 export type LayoutBox = { left: number; top: number; width: number; height: number };
@@ -63,6 +64,18 @@ export function isKMLayoutRoot(
 
 function isKMContainer(n: Konva.Node | null): boolean {
   return n !== null && isKMLayoutNode(n) && n._kmRole === "container";
+}
+
+/**
+ * The direction `node` lays out in: its own `direction`, else the nearest
+ * Flex/Block's above it that sets one, at any depth and behind plain groups.
+ */
+export function resolveDirection(node: Konva.Node): TextDirection {
+  for (let cur: Konva.Node | null = node; cur; cur = cur.getParent()) {
+    const own = cur === node || isKMContainer(cur) ? cur.attrs.direction : undefined;
+    if (own === "rtl" || own === "ltr") return own;
+  }
+  return "ltr";
 }
 
 /**

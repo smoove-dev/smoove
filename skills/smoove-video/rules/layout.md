@@ -90,6 +90,23 @@ center | flex-end | stretch`), `margin` — all only meaningful on a
 `Rect`/`Circle`/`Star`), so import from core rather than `Konva.*` for
 anything that needs to sit inside a `Flex`/`Block`.
 
+## Right-to-left layouts
+
+For a scene in Hebrew, Arabic or another right-to-left language, set
+`direction: "rtl"` once, on the outermost `Flex` or `Block`:
+
+```ts
+const card = new Block({ width: 800, direction: "rtl", padding: 32, gap: 20 });
+card.add(icon, label); // reading order: the icon lands at the right
+```
+
+- Everything inside inherits it, `Text` included. A node's own `direction` wins.
+- Add children in reading order. Don't reverse them, and don't use
+  `row-reverse` to fake it: under `"rtl"` that starts at the left.
+- In a column, `flex-start` is the right side and `flex-end` the left.
+- `padding.left`, margins, borders and corner radii keep their side, so mirror an
+  accent border yourself. `x` on the root is still its left edge.
+
 ## Animating layout — let it reflow, don't hand-position structure
 
 Once you've chosen a layout (see "When to use Flex" above), mutate flex

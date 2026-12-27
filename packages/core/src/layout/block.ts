@@ -46,6 +46,7 @@ export type BlockConfig = Omit<Konva.GroupConfig, "width" | "height"> &
   };
 
 const BLOCK_KEYS = [
+  "direction",
   "flexDirection",
   "justifyContent",
   "alignItems",
@@ -118,6 +119,7 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
     super.add(this._border);
 
     this.setAttrs({
+      direction: config.direction,
       flexDirection: config.flexDirection,
       justifyContent: config.justifyContent,
       alignItems: config.alignItems,

@@ -2,7 +2,13 @@ import Konva from "konva";
 import { stringToArray } from "konva/lib/shapes/Text.js";
 import { findClip, findComposition, findSequence } from "../../engine/ancestry.js";
 import { TICK_MARK } from "../../markers.js";
-import type { KMLayoutNode, LayoutBox, LocalMeasuredLine, MeasureContext } from "../contract.js";
+import {
+  type KMLayoutNode,
+  type LayoutBox,
+  type LocalMeasuredLine,
+  type MeasureContext,
+  resolveDirection,
+} from "../contract.js";
 import { applySize, type FlexilyNode, parseSize, setTextWrapperMeasure } from "../flex/engine.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
 import { declaredHeight, declaredWidth, Sized } from "../size.js";
@@ -426,6 +432,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
 
   /** @internal — {@link KMLayoutNode}: per-rendered-line geometry for `measure()`. */
   _kmMeasureLines(): LocalMeasuredLine[] {
+    this._syncDirection();
     const geo = this._geo;
     if (!geo) return [];
     const blOff = baselineOffset(this._text, geo.lineH);
@@ -472,12 +479,17 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     };
   }
 
-  /**
-   * The direction to lay out in. Read on every layout, so whatever this
-   * resolves from can change between frames.
-   */
+  /** The direction to lay out in: its own, else the nearest container's. */
   private _resolveDirection(): TextDirection {
-    return (this.attrs.direction as TextDirection | undefined) ?? "ltr";
+    return resolveDirection(this);
+  }
+
+  /**
+   * Catch up with a container whose direction changed. A Text placed by a layout
+   * is laid out again anyway, but one behind a plain `Group` isn't.
+   */
+  private _syncDirection(): void {
+    if (this._text.direction() !== this._resolveDirection()) this._remeasure();
   }
 
   /**
@@ -593,6 +605,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   /** @internal Called by Sequence each frame. */
   _kmTick(localFrame: number): void {
     this._localFrame = localFrame;
+    this._syncDirection();
     if (this.attrs.typewriter) {
       this._layoutText();
       return;
