@@ -5,6 +5,7 @@ import {
   isKMLayoutNode,
   type KMLayoutNode,
   type LayoutBox,
+  ownDirection,
   resolveDirection,
 } from "../contract.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
@@ -131,8 +132,8 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
     const rtl = resolveDirection(group) === "rtl";
     const root = FlexilyNode.create();
     applyContainerProps(root, group.attrs as FlexProps, rtl);
-    if (w > 0) root.setWidth(w);
-    if (h > 0) root.setHeight(h);
+    if (w !== undefined) root.setWidth(w);
+    if (h !== undefined) root.setHeight(h);
 
     const pairs: Pair[] = [];
     buildChildren(group.getChildren(), pairs, {
@@ -141,9 +142,7 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
       rtl,
     });
 
-    layoutWithPercents(pairs, () =>
-      root.calculateLayout(w > 0 ? w : undefined, h > 0 ? h : undefined, DIRECTION_LTR),
-    );
+    layoutWithPercents(pairs, () => root.calculateLayout(w, h, DIRECTION_LTR));
 
     group._kmBoxWidth(root.getComputedWidth());
     group._kmBoxHeight(root.getComputedHeight());
@@ -172,22 +171,25 @@ type ParentRef = {
 
 /**
  * A root's size in px. A root has no flex parent, so `%` resolves against the
- * composition — `width: "100%"` fills the frame. No size means hug: return 0
- * (not the node's current Konva size), since falling back to the last-computed
- * size would pin a hugging root to its first-tick size.
+ * composition — `width: "100%"` fills the frame. No size means hug: return
+ * `undefined` (not the node's current Konva size), since falling back to the last-computed
+ * size would pin a hugging root to its first-tick size. An explicit 0 is a size,
+ * and so is a negative one, held at 0.
  */
 function rootSize(
   group: Konva.Group,
   size: SizeValue | undefined,
   axis: "width" | "height",
-): number {
+): number | undefined {
   const parsed = parseSize(size);
-  if (parsed?.kind === "px") return parsed.value;
-  if (parsed?.kind === "pct") {
+  if (!parsed) return undefined;
+  let px = parsed.value;
+  if (parsed.kind === "pct") {
     const comp = findComposition(group);
-    return comp ? (comp[axis]() * parsed.value) / 100 : 0;
+    if (!comp) return undefined;
+    px *= comp[axis]() / 100;
   }
-  return 0;
+  return Number.isNaN(px) ? undefined : Math.max(0, px);
 }
 
 export function buildChildren(
@@ -211,7 +213,8 @@ export function buildChildren(
       // smoove wrapper: it self-describes its layout via the contract.
       if (child._kmRole === "container") {
         const props = child.attrs as FlexProps;
-        const rtl = props.direction ? props.direction === "rtl" : parent.rtl;
+        const own = ownDirection(child);
+        const rtl = own ? own === "rtl" : parent.rtl;
         applyContainerProps(node, props, rtl);
         applySize(node, declaredWidth(child), declaredHeight(child));
         held = holdPercents(node, declaredWidth(child), declaredHeight(child));

@@ -7,7 +7,8 @@ change, and getting it merged. Repo layout and engineering conventions live in
 ## Setup
 
 You need Node 22+ and pnpm 10. `corepack enable` picks the right pnpm from the
-`packageManager` field.
+`packageManager` field. Use Node 22 to run the tests: the WebGL ones need a
+native package with no prebuilt binary for newer versions.
 
 ```bash
 git clone https://github.com/smoove-dev/smoove.git
@@ -21,6 +22,7 @@ pnpm build
 | `pnpm dev` | Studio reference app |
 | `pnpm dev:docs` | Docs site at http://localhost:5176 |
 | `pnpm build` | Build all packages |
+| `pnpm test` | Run every package's unit tests (needs `pnpm build` first) |
 | `pnpm check` | Biome lint + format check |
 | `pnpm format` | Biome auto-format |
 
@@ -34,7 +36,7 @@ package) to see the change.
    `chore/...`.
 2. Make the change. Follow the conventions in AGENTS.md.
 3. If you touched a published package, add a changeset (next section).
-4. Run `pnpm check` and `pnpm build` locally.
+4. Run `pnpm check`, `pnpm build` and `pnpm test` locally.
 5. Open a PR against `main`. PRs are squash merged, so the PR title becomes
    the commit message. Make it descriptive.
 
@@ -69,7 +71,8 @@ maintainer can apply the `no-changeset` label.
 
 Every PR runs:
 
-- **build**: `pnpm build` across all packages
+- **build**: `pnpm build` across all packages, a browser smoke test, then
+  `pnpm test` on Node 22
 - **check**: Biome lint + format
 - **changeset**: fails when a published package changed with no changeset
 - **smoke-templates**: scaffolds and builds the create-smoove templates,

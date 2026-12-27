@@ -228,8 +228,14 @@ describe("blur type lens", () => {
     // radius — so nothing subtle is being waved through here.
     expect(Math.abs(mean(axes) - mean(diagonals))).toBeLessThan(2);
 
+    // A disc squashed along one axis averages out above, so compare the axes too.
+    const [right, down, left, up] = axes as [number, number, number, number];
+    expect(Math.abs(mean([right, left]) - mean([down, up]))).toBeLessThan(2);
+
+    // The dither lands a little differently per GL driver: the spread is 5px on
+    // a Mac and 6px on Mesa's software renderer. Still well under a chamfer's 11.
     const all = [...axes, ...diagonals];
-    expect(Math.max(...all) - Math.min(...all)).toBeLessThan(6);
+    expect(Math.max(...all) - Math.min(...all)).toBeLessThan(8);
   });
 
   it("stops at the disc's edge and paints no rectangle at the region boundary", () => {

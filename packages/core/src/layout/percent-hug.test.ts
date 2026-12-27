@@ -1,7 +1,8 @@
 import Konva from "konva";
 import { describe, expect, it, vi } from "vitest";
-import { Block } from "./block.js";
-import type { FlexConfig } from "./flex/types.js";
+import { Composition } from "../engine/composition.js";
+import { Sequence } from "../engine/sequence.js";
+import { Block, type BlockConfig } from "./block.js";
 import { Image } from "./image.js";
 import { Rect } from "./shapes.js";
 import { Text } from "./text/text.js";
@@ -14,7 +15,7 @@ type Box = [x: number, y: number, width: number, height: number];
 
 const rect = (width: number, height: number) => new Rect({ width, height });
 
-function block(config: FlexConfig, ...children: Konva.Node[]): Block {
+function block(config: BlockConfig, ...children: Konva.Node[]): Block {
   const b = new Block(config);
   for (const child of children) b.add(child as Konva.Shape);
   return b;
@@ -177,6 +178,72 @@ describe("right to left", () => {
     expect([row.width(), outer.x(), outer.width()]).toEqual([180, 90, 90]);
     expect([inner.x(), inner.width()]).toEqual([45, 45]);
   });
+});
+
+describe("right to left, in an item that grows", () => {
+  it("runs from the right wherever the percentage sits", () => {
+    const [first, icon, second] = [
+      rect(0, 10).width("50%"),
+      rect(30, 30),
+      rect(0, 10).width("20%"),
+    ];
+    const item = block({ flexGrow: 1, padding: [0, 10, 0, 40] }, first, icon, second);
+    const side = rect(80, 80);
+    const row = block({ direction: "rtl", width: 600, gap: 20 }, side, item);
+    row.computeLayout();
+    expect([side.x(), item.x(), item.width()]).toEqual([520, 0, 500]);
+    expect([first, icon, second].map((n) => [n.x(), n.width()])).toEqual([
+      [265, 225],
+      [235, 30],
+      [145, 90],
+    ]);
+  });
+});
+
+describe('in a Block with overflow: "hidden"', () => {
+  function draw(config: BlockConfig, ...children: Konva.Node[]) {
+    const comp = new Composition({
+      id: "percent-overflow",
+      width: 200,
+      height: 100,
+      fps: 30,
+      durationInFrames: 1,
+    });
+    const seq = new Sequence();
+    comp.add(seq);
+    const row = block({ x: 50, overflow: "hidden", ...config }, ...children);
+    seq.add(row);
+    comp.setFrame(0);
+    const ctx = comp.captureCanvas().getContext("2d") as CanvasRenderingContext2D;
+    const painted = (x: number) => ctx.getImageData(x, 20, 1, 1).data[3] === 255;
+    return { row, painted };
+  }
+
+  it.each(["ltr", "rtl"] as const)("clips at the width it hugs to (%s)", (direction) => {
+    const wide = new Block({ width: "150%", height: 40, background: "#ff0000" });
+    wide.add(rect(80, 10));
+    const { row, painted } = draw({ direction }, wide, rect(20, 40));
+    expect(row.width()).toBe(100);
+    expect(box(wide)).toEqual([direction === "rtl" ? -50 : 0, 0, 150, 40]);
+    // The box spans 50 to 150 on the canvas.
+    expect([45, 55, 145, 155].map(painted)).toEqual([false, true, true, false]);
+  });
+
+  it("sizes a percentage inside the border and padding", () => {
+    const half = rect(0, 10).width("50%");
+    const row = block({ overflow: "hidden", borderSize: 3, padding: 7 }, half);
+    row.add(rect(60, 60));
+    expect([row.width(), half.x(), half.width()]).toEqual([80, 10, 30]);
+  });
+});
+
+it("resolves against a root 0 wide instead of hugging", () => {
+  const half = block({ width: "50%", height: 40 }, rect(100, 10));
+  const grown = block({ flexGrow: 1 }, rect(0, 10).width("50%"), rect(5, 5));
+  const root = block({ width: 0 }, half, grown);
+  root.computeLayout();
+  expect([root.width(), half.width()]).toEqual([0, 0]);
+  expect(box(grown).every(Number.isFinite)).toBe(true);
 });
 
 describe("leaves with a percentage size in a hugging container", () => {

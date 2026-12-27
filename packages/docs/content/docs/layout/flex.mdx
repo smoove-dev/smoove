@@ -122,6 +122,12 @@ Add children in reading order, the first one first. The label needs no
 - Names with left or right in them keep their side: `padding.left`, a margin, a
   border and a corner radius stay where they are.
 - `x` on the outermost container is still the position of its left edge.
+- A plain `Group` or a `Clip` needs a `width` here. Without one it counts as 0
+  wide, and its content is drawn past the right edge.
+- Give a column a `width` when it holds `Text`, in either direction. Without one
+  the text counts as 0 wide, so the next item can land on top of it. In a
+  right-to-left column the text also runs left from the column's right edge. On
+  the outermost column, that can put it to the left of the column's `x`.
 
 The default is `"ltr"`. You can change the direction from an updater with
 `setAttr("direction", "rtl")`, and the layout follows on the same frame.

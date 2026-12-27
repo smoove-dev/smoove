@@ -3,17 +3,20 @@ import { stringToArray } from "konva/lib/shapes/Text.js";
 import { findClip, findComposition, findSequence } from "../../engine/ancestry.js";
 import { TICK_MARK } from "../../markers.js";
 import {
+  isKMContainer,
   type KMLayoutNode,
   type LayoutBox,
   type LocalMeasuredLine,
   type MeasureContext,
   resolveDirection,
+  startInSlot,
 } from "../contract.js";
 import { applySize, type FlexilyNode, parseSize, setTextWrapperMeasure } from "../flex/engine.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
 import { declaredHeight, declaredWidth, Sized } from "../size.js";
 import { caretEdge, coveredSpans } from "./bidi.js";
 import { Font, type FontFaceRef } from "./font.js";
+import { cssFontFamily } from "./font-family.js";
 import {
   alignOffset,
   buildWordIndex,
@@ -50,6 +53,11 @@ function konvaFontStyle(weight: string, style: string): string {
   return parts.length > 0 ? parts.join(" ") : "normal";
 }
 
+/** The CSS `font` shorthand for `document.fonts`: `<style/weight> <size>px <family>`. */
+function fontShorthand(fontStyle: string, fontSize: number, fontFamily: string): string {
+  return `${fontStyle || "normal"} ${fontSize || 16}px ${cssFontFamily(fontFamily)}`;
+}
+
 /**
  * Best-effort readiness for a bare `fontFamily` string. Canvas text does not
  * trigger `@font-face` loading, so an unsized `Text` measures against a fallback
@@ -70,8 +78,7 @@ function whenFontFamilyReady(
 ): Promise<unknown> | null {
   const fonts = (globalThis as { document?: { fonts?: FontFaceSet } }).document?.fonts;
   if (!fonts?.load) return null;
-  // A valid CSS `font` shorthand: `<style/weight> <size>px <family>`.
-  const shorthand = `${fontStyle || "normal"} ${fontSize || 16}px ${fontFamily}`;
+  const shorthand = fontShorthand(fontStyle, fontSize, fontFamily);
   try {
     if (fonts.check(shorthand, text)) return null;
     return fonts.load(shorthand, text);
@@ -90,7 +97,7 @@ function fontFamilyLoaded(
   const fonts = (globalThis as { document?: { fonts?: FontFaceSet } }).document?.fonts;
   if (!fonts?.check) return null;
   try {
-    return fonts.check(`${fontStyle || "normal"} ${fontSize || 16}px ${fontFamily}`, text);
+    return fonts.check(fontShorthand(fontStyle, fontSize, fontFamily), text);
   } catch {
     return null;
   }
@@ -423,6 +430,9 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     this._kmBoxWidth(box.width);
     this._kmBoxHeight(box.height);
     this._layoutText();
+    // In a column with no width the slot is 0 wide and the text hugs instead.
+    const own = this.attrs.width as number;
+    if (own > box.width) this.x(box.left + startInSlot(this, box.width, own));
   }
 
   /** Measure this node's stage-space bounds — see {@link measureNode}. */
@@ -551,9 +561,20 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
 
     const m = this._measure(boxW === BIG ? BIG : boxW);
     const pad = this._text.padding() ?? 0;
-    const finalW = boxW === BIG ? m.longest + pad * 2 : boxW;
+    const natural = m.longest + pad * 2;
+    const finalW = boxW === BIG ? natural : boxW;
     this._text.width(finalW);
-    this._text.position({ x: 0, y: 0 });
+    let x = 0;
+    // `maxWidth` is where the text wraps, not how wide a layout made its box,
+    // which can even be 0. Move the text to line it up there. Wrapping it at the
+    // box's width instead would break Arabic words: cut short, one can get wider.
+    const slotted = Number.isFinite(this.attrs.width) && isKMContainer(this.getParent());
+    if (slotted && declaredWidth(this) === undefined && this.attrs.maxWidth !== undefined) {
+      const area = Math.min(finalW, Math.max(current, natural));
+      const align = (this.attrs.align as TextAlign) ?? this._text.resolvedAlign();
+      x = startInSlot(this, current, area) + alignOffset(align, area, finalW, this._isRtl());
+    }
+    this._text.position({ x, y: 0 });
 
     // Recompute the geometry of the full text for overlays + reveal clipping.
     this._geo = this._buildGeometry();
@@ -832,9 +853,9 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     };
   }
 
-  /** Left offset of a line within the text area (matches how it is drawn). */
+  /** Left offset of a line, less the padding (matches how it is drawn). */
   private _lineOffset(geo: Geometry, line: LineRange): number {
-    return alignOffset(geo.align, geo.textAreaW, line.width, this._isRtl());
+    return this._text.x() + alignOffset(geo.align, geo.textAreaW, line.width, this._isRtl());
   }
 
   private _isRtl(): boolean {
@@ -955,6 +976,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     g.clipFunc(clip);
     g.add(
       new LineText({
+        x: this._text.x(),
         text,
         fontSize: this._text.fontSize(),
         fontFamily: this._text.fontFamily(),
@@ -1066,7 +1088,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
         li = i;
       }
     }
-    if (!r) return { x: geo.pad, y: geo.pad };
+    if (!r) return { x: this._text.x() + geo.pad, y: geo.pad };
     const localEnd = Math.min(idx, r.end);
     const base = geo.pad + this._lineOffset(geo, r);
     const y = geo.pad + li * geo.lineH;

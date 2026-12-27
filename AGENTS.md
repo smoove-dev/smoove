@@ -100,8 +100,11 @@ consumers never deep-import; internal moves just need the barrel repointed.
   through its `types` field.
 - **Biome** for lint + format (`pnpm check`, `pnpm format`). Config is at the
   repo root; there is no per-package Biome config.
-- **No tests yet.** Add Vitest per-package when there's logic worth testing.
-  Don't scaffold it preemptively.
+- **Tests are Vitest, per package**, next to the code as `src/**/*.test.ts`.
+  The exception is core's layout suite in `packages/core/conformance`, so don't
+  limit core's Vitest config to `src`.
+  `pnpm test` runs every package that has a `test` script, and CI runs it on
+  Node 22. Don't scaffold Vitest in a package before it has logic worth testing.
 
 ## Common commands
 
@@ -110,6 +113,8 @@ consumers never deep-import; internal moves just need the barrel repointed.
 | `pnpm dev` | Studio reference app (Vite + React Router) |
 | `pnpm dev:docs` | Fumadocs docs site at http://localhost:5176 |
 | `pnpm build` | Build all `packages/*` |
+| `pnpm test` | Run every package's unit tests, and fail if any fail (needs `pnpm build` first; CI runs it) |
+| `pnpm --filter @smoove/core test` | Unit tests for one package (swap the package name) |
 | `pnpm check` | Biome lint + format check |
 | `pnpm format` | Biome auto-format |
 | `pnpm --filter @smoove/studio dev` | tsc watch for one package (swap the package name) |
@@ -123,6 +128,13 @@ running in the package) before the change is visible in the app.
 
 ## Gotchas
 
+- The tests need native binaries: `skia-canvas` everywhere, and `gl` for the
+  renderer's WebGL effects. A missing `skia.node` or "headless-gl is unavailable"
+  means an install script didn't run. `gl` has prebuilt binaries up to Node 22, so
+  use Node 22. On Linux without a display, run `xvfb-run -a pnpm test`.
+- Packages allowed to run install scripts are listed in `pnpm-workspace.yaml`
+  only. A `pnpm.onlyBuiltDependencies` in the root `package.json` replaces that
+  list, which left `skia-canvas` without its binary.
 - Vite and workspace symlinks resolve `@smoove/*` automatically, so no
   `resolve.alias` is needed. Don't add one.
 - The kitchen-sink `tsconfig.json` uses `noEmit: true` and `composite: false`;

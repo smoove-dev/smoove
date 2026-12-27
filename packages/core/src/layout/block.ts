@@ -1,12 +1,24 @@
 import Konva from "konva";
+import type { HitCanvas, SceneCanvas } from "konva/lib/Canvas.js";
 import { findClip, findComposition, findSequence } from "../engine/ancestry.js";
 import type { KMLayoutNode, LayoutBox } from "./contract.js";
-import { clampCorners, normalizeCorners, roundRectPath } from "./corners.js";
+import {
+  clampCorners,
+  insetCorners,
+  insetRoundRectPath,
+  normalizeCorners,
+  roundRectPath,
+} from "./corners.js";
 import { normalizeEdges } from "./flex/engine.js";
 import { layoutRoot } from "./flex/flex.js";
 import type { EdgeValue, FlexChildProps, FlexProps, SizeInput } from "./flex/types.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "./measure.js";
 import { Sized } from "./size.js";
+
+type DrawCanvas = SceneCanvas | HitCanvas;
+type Matrix = [number, number, number, number, number, number];
+type ClientRectConfig = NonNullable<Parameters<Konva.Group["getClientRect"]>[0]>;
+type ClientRect = ReturnType<Konva.Group["getClientRect"]>;
 
 export type EdgeColor =
   | string
@@ -32,6 +44,9 @@ export type ShadowProps = {
   opacity?: number;
 };
 
+/** Whether children may paint outside the Block, as CSS `overflow` does. */
+export type Overflow = "visible" | "hidden";
+
 export type BlockConfig = Omit<Konva.GroupConfig, "width" | "height"> &
   FlexProps &
   FlexChildProps & {
@@ -43,6 +58,12 @@ export type BlockConfig = Omit<Konva.GroupConfig, "width" | "height"> &
     shadow?: ShadowProps;
     background?: BackgroundValue;
     cornerRadius?: number | number[];
+    /**
+     * `"hidden"` clips children to the box inside the border, corners included.
+     * The Block's own background, border and shadow are not clipped.
+     * Default `"visible"`.
+     */
+    overflow?: Overflow;
   };
 
 const BLOCK_KEYS = [
@@ -62,6 +83,7 @@ const BLOCK_KEYS = [
   "borderStyle",
   "shadow",
   "background",
+  "overflow",
 ] as const;
 
 function pickKonvaConfig(config: BlockConfig): Konva.GroupConfig {
@@ -70,6 +92,28 @@ function pickKonvaConfig(config: BlockConfig): Konva.GroupConfig {
   // width/height pass through untouched: `Sized` reads `%`/`"auto"` off them.
   out.cornerRadius = undefined;
   return out as Konva.GroupConfig;
+}
+
+/**
+ * The Block's border, which also starts the `overflow` clip. It is always the
+ * child right below the content, so a clip set once it has drawn covers the
+ * content and nothing else. Konva draws every child, visible or not, so this
+ * runs without a border too.
+ */
+class BorderShape extends Konva.Shape {
+  _afterDraw?: (canvas: DrawCanvas, top?: Konva.Node) => void;
+
+  override drawScene(can?: SceneCanvas, top?: Konva.Node, buffer?: SceneCanvas): this {
+    super.drawScene(can, top, buffer);
+    if (can) this._afterDraw?.(can, top);
+    return this;
+  }
+
+  override drawHit(can?: HitCanvas, top?: Konva.Node, skipDragCheck?: boolean): this {
+    super.drawHit(can, top, skipDragCheck);
+    if (can) this._afterDraw?.(can, top);
+    return this;
+  }
 }
 
 export class Block extends Sized(Konva.Group) implements KMLayoutNode {
@@ -94,7 +138,7 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
    * Border painter, uniform or per-edge — `_bg` never strokes. Hidden while
    * the Block has no border.
    */
-  private readonly _border: Konva.Shape;
+  private readonly _border: BorderShape;
 
   constructor(config: BlockConfig) {
     super(pickKonvaConfig(config));
@@ -106,14 +150,16 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
       height: 0,
       listening: false,
       cornerRadius: config.cornerRadius,
+      sceneFunc: (ctx) => this._drawBackground(ctx),
     });
     this._bg.setAttr("__blockChrome", true);
     super.add(this._bg);
 
-    this._border = new Konva.Shape({
+    this._border = new BorderShape({
       listening: false,
       sceneFunc: (ctx) => this._drawBorder(ctx),
     });
+    this._border._afterDraw = (canvas, top) => this._clipContent(canvas, top);
     this._border.setAttr("__blockChrome", true);
     this._border.visible(false);
     super.add(this._border);
@@ -136,6 +182,7 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
       shadow: config.shadow,
       background: config.background,
       cornerRadius: config.cornerRadius,
+      overflow: config.overflow,
     });
 
     this.on("widthChange heightChange", () => this._layoutBackground());
@@ -172,6 +219,95 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
     return measureNode(this, opts);
   }
 
+  /**
+   * As Konva's, except that `overflow: "hidden"` leaves out what the children
+   * paint past the box, so an effect on the Block is sized to what shows.
+   */
+  override getClientRect(config: ClientRectConfig = {}): ClientRect {
+    if (!this._hidesOverflow()) return super.getClientRect(config);
+    // `_bg` only takes a new size from layout, and reading a size runs any due.
+    this.width();
+    const { skipTransform, relativeTo, ...skips } = config;
+    // The background covers the whole box and carries the shadow.
+    const own = this._bg.getClientRect({ ...skips, relativeTo: this });
+    return skipTransform ? own : this._transformedRect(own, relativeTo);
+  }
+
+  /**
+   * As Konva's, less the background and border: the copy's constructor made its
+   * own, and copies of this Block's would paint over them.
+   */
+  override clone(attrs?: Partial<BlockConfig>): this {
+    const copy = Konva.Node.prototype.clone.call(this, attrs) as this;
+    for (const child of this._content()) copy.add(child.clone());
+    return copy;
+  }
+
+  /** The children you added: everything but the background and border. */
+  private _content(): Konva.Node[] {
+    return this.getChildren().filter((c) => !c.attrs.__blockChrome);
+  }
+
+  /** As Konva's, but the background and border stay: the Block still paints and clips. */
+  override removeChildren(): this {
+    for (const child of this._content()) child.remove();
+    return this;
+  }
+
+  /** As Konva's, but the background and border stay: the Block still paints and clips. */
+  override destroyChildren(): this {
+    for (const child of this._content()) child.destroy();
+    return this;
+  }
+
+  override destroy(): this {
+    super.destroy();
+    this._bg.destroy();
+    this._border.destroy();
+    return this;
+  }
+
+  private _hidesOverflow(): boolean {
+    return this.attrs.overflow === "hidden";
+  }
+
+  /** @internal Konva's child loop, scoped so `_clipContent`'s clip ends with it. */
+  override _drawChildren(
+    method: string,
+    canvas: DrawCanvas,
+    top?: Konva.Node,
+    buffer?: SceneCanvas,
+  ): void {
+    if (!this._hidesOverflow()) {
+      super._drawChildren(method, canvas, top, buffer);
+      return;
+    }
+    const ctx = canvas.getContext();
+    ctx.save();
+    super._drawChildren(method, canvas, top, buffer);
+    ctx.restore();
+  }
+
+  /**
+   * Clip what draws next to the padding box: inside the border, each corner
+   * narrowed by the border beside it. A `clipFunc` on the Block would cut off
+   * its shadow too, and take the slot of the user's own.
+   */
+  private _clipContent(canvas: DrawCanvas, top?: Konva.Node): void {
+    if (!this._hidesOverflow()) return;
+    const ctx = canvas.getContext();
+    const w = this.width();
+    const h = this.height();
+    const radius = clampCorners(normalizeCorners(this.attrs.cornerRadius ?? 0), w, h);
+    const edges = normalizeEdges(this.attrs.borderSize) ?? [0, 0, 0, 0];
+    const transform = this.getAbsoluteTransform(top);
+    ctx.transform(...(transform.getMatrix() as Matrix));
+    ctx.beginPath();
+    insetRoundRectPath(ctx, w, h, radius, edges);
+    ctx.clip();
+    ctx.transform(...(transform.copy().invert().getMatrix() as Matrix));
+  }
+
   /** @internal */
   _layoutBackground(): void {
     // The laid-out box, read raw: this runs from size setters and layout
@@ -205,6 +341,24 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
   }
 
   /**
+   * Konva's own rounded rect, except on a Block that hides its overflow. Konva
+   * caps each corner at half the box where CSS doesn't, which would leave the
+   * background showing outside the clip and the border.
+   */
+  private _drawBackground(ctx: Konva.Context): void {
+    if (!this._hidesOverflow()) {
+      this._bg._sceneFunc(ctx);
+      return;
+    }
+    const w = this._bg.width();
+    const h = this._bg.height();
+    const radius = clampCorners(normalizeCorners(this.attrs.cornerRadius ?? 0), w, h);
+    ctx.beginPath();
+    insetRoundRectPath(ctx, w, h, radius, [0, 0, 0, 0]);
+    ctx.fillStrokeShape(this._bg);
+  }
+
+  /**
    * @internal Paint the border inside the box, the way CSS does.
    *
    * A uniform border is one stroked rounded rect, inset by half its width so
@@ -212,6 +366,10 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
    * path also keeps dashes working. Edges that differ in width or colour are
    * painted instead as the four CSS trapezoids, joined along the line from each
    * outer corner to its inner corner and clipped to the rounded silhouette.
+   *
+   * A Block that hides its overflow goes through `_drawFittedBorder` instead:
+   * these corners are close to CSS's but not on the clip's curve, and content
+   * cut to that curve would leave a sliver of background beside them.
    */
   private _drawBorder(ctx: Konva.Context): void {
     const w = this.width();
@@ -221,6 +379,10 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
     const [top = 0, right = 0, bottom = 0, left = 0] = edges;
     const colors = normalizeEdgeColors(this.attrs.borderColor as EdgeColor | undefined);
     const radius = clampCorners(normalizeCorners(this.attrs.cornerRadius ?? 0), w, h);
+    if (this._hidesOverflow()) {
+      this._drawFittedBorder(ctx, w, h, radius, edges, colors);
+      return;
+    }
     const uniform =
       top === right &&
       right === bottom &&
@@ -308,6 +470,82 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
         colors[3] ?? "#000",
       );
     }
+    ctx.restore();
+  }
+
+  /** The border as CSS shapes it: the ring between the box and `_clipContent`'s outline. */
+  private _drawFittedBorder(
+    ctx: Konva.Context,
+    w: number,
+    h: number,
+    radius: number[],
+    edges: [number, number, number, number],
+    colors: [string, string, string, string],
+  ): void {
+    const [top, right, bottom, left] = edges;
+    const painted = colors.filter((_, i) => (edges[i] ?? 0) > 0);
+    const oneColor = painted.every((c) => c === painted[0]);
+    ctx.save();
+    ctx.beginPath();
+    if (this.attrs.borderStyle === "dashed" && oneColor && edges.every((e) => e === top)) {
+      insetRoundRectPath(ctx, w, h, radius, [top / 2, top / 2, top / 2, top / 2]);
+      ctx.setAttr("strokeStyle", colors[0]);
+      ctx.setAttr("lineWidth", top);
+      ctx.setLineDash([Math.max(2, top * 2), Math.max(2, top * 1.5)]);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    insetRoundRectPath(ctx, w, h, radius, [0, 0, 0, 0]);
+    insetRoundRectPath(ctx, w, h, radius, edges);
+    ctx.clip("evenodd");
+    if (oneColor) {
+      ctx.setAttr("fillStyle", painted[0]);
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+      return;
+    }
+    // Each edge runs from its outer corners, through the padding corners, to
+    // where that mitre line meets the inner curve.
+    const corners = insetCorners(w, h, radius, edges);
+    const mitre = (corner: number, x: number, y: number): [number, number] => {
+      const [rx, ry] = corners[corner] ?? [0, 0];
+      if (rx <= 0 || (x <= 0 && y <= 0)) return [x, y];
+      const u = x / rx;
+      const v = y / ry;
+      const reach = 1 + (u + v - Math.sqrt(2 * u * v)) / (u * u + v * v);
+      return [x * reach, y * reach];
+    };
+    const [tl, tr, br, bl] = [
+      mitre(0, left, top),
+      mitre(1, right, top),
+      mitre(2, right, bottom),
+      mitre(3, left, bottom),
+    ] as const;
+    const outer: [number, number][] = [
+      [0, 0],
+      [w, 0],
+      [w, h],
+      [0, h],
+    ];
+    const inner: [number, number][] = [
+      tl,
+      [w - tr[0], tr[1]],
+      [w - br[0], h - br[1]],
+      [bl[0], h - bl[1]],
+    ];
+    colors.forEach((color, i) => {
+      if ((edges[i] ?? 0) <= 0) return;
+      const next = (i + 1) % 4;
+      ctx.beginPath();
+      ctx.moveTo(...(outer[i] as [number, number]));
+      ctx.lineTo(...(outer[next] as [number, number]));
+      ctx.lineTo(...(inner[next] as [number, number]));
+      ctx.lineTo(...(inner[i] as [number, number]));
+      ctx.closePath();
+      ctx.setAttr("fillStyle", color);
+      ctx.fill();
+    });
     ctx.restore();
   }
 

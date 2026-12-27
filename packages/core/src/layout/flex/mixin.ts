@@ -6,7 +6,7 @@ import {
   findComposition,
   findSequence,
 } from "../../engine/ancestry.js";
-import type { KMLayoutNode, LayoutBox } from "../contract.js";
+import { type KMLayoutNode, type LayoutBox, startInSlot } from "../contract.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
 import { declaredHeight, declaredWidth, Sized, type SizedApi } from "../size.js";
 import { applySize } from "./engine.js";
@@ -82,7 +82,8 @@ export function leafPlace(shape: Konva.Shape, box: LayoutBox): void {
   (shape as Konva.Shape & SizedApi)._kmBoxWidth(box.width);
   (shape as Konva.Shape & SizedApi)._kmBoxHeight(box.height);
   const r = shape.getSelfRect();
-  shape.x(box.left - r.x);
+  // A circle in a wide slot keeps its height as its size, so it can be narrower.
+  shape.x(box.left + startInSlot(shape, box.width, r.width) - r.x);
   shape.y(box.top - r.y);
 }
 

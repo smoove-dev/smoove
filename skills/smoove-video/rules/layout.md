@@ -82,6 +82,20 @@ background: {
 `[top, right, bottom, left]` / `{top, right, bottom, left}`, same shape as
 `padding`/`margin`.
 
+A `Block` doesn't clip its children by default, so a photo or a zooming video
+pokes out past rounded corners. Set `overflow: "hidden"` to cut children to the
+box, inside the border:
+
+```ts
+const frame = new Block({ width: 400, height: 300, cornerRadius: 24, overflow: "hidden" });
+frame.add(photo); // scale photo from an updater and it stays inside the corners
+```
+
+The Block's own shadow and border stay whole (`shadow` needs a `background` to
+show, with or without `overflow`), so don't build this with
+`clipFunc`, which cuts them too. Layout and `measure()` ignore `overflow`: a
+clipped child still measures at its full size.
+
 ## Child props (on Flex/Block children, and on shape/Image/Text wrappers)
 
 `flexGrow`, `flexShrink`, `flexBasis`, `alignSelf` (`auto | flex-start |
@@ -212,10 +226,16 @@ seek. Add the layout straight to the `Sequence`/`Clip` (a `Clip` is a
 `Group`, so put the transform on the clip), or call `measure(row)` at the end
 of the owning updater.
 
-**A width-less nested container doesn't hug `Text`.** Text straight in a
-`Flex` sizes itself. One level deeper, a `Flex`/`Block` with no `width`
-measures 0 wide as a column (siblings land on top of the text) and squeezes
-the text as a row (glyphs clip). Give nested containers an explicit `width`.
+**A column with no `width` doesn't hug `Text`, at any level.** It counts its
+`Text` as 0 wide: a `Block` column's background is too narrow, and siblings of
+a nested column land on top of the text. Give every column that holds `Text` a
+`width`. Under `"rtl"` the text runs left from the column's right edge. In a
+top-level column with only `Text` that edge is its own `x`, so at `x: 0` the
+text is off screen. A row with no `width` does hug its `Text`.
+
+**A plain `Group` or `Clip` with no size counts as 0 wide.** Its content is
+drawn to the right of its `x`, so under `"rtl"` it lands past the right edge.
+Give a `Group` or `Clip` inside a `Flex`/`Block` a `width` and `height`.
 
 **Auto-width `Text` can keep its fallback-font width in the browser.** The
 comp is built before webfonts load, the label measures against the fallback
