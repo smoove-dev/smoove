@@ -101,6 +101,8 @@ consumers never deep-import; internal moves just need the barrel repointed.
 - **Biome** for lint + format (`pnpm check`, `pnpm format`). Config is at the
   repo root; there is no per-package Biome config.
 - **Tests are Vitest, per package**, next to the code as `src/**/*.test.ts`.
+  The exception is core's layout suite in `packages/core/conformance`, so don't
+  limit core's Vitest config to `src`.
   `pnpm test` runs every package that has a `test` script, and CI runs it on
   Node 22. Don't scaffold Vitest in a package before it has logic worth testing.
 
