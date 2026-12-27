@@ -1,4 +1,4 @@
-import { DIRECTION_LTR } from "flexily/classic";
+import { DIRECTION_LTR, UNIT_PERCENT, UNIT_POINT } from "flexily/classic";
 import Konva from "konva";
 import { findClip, findComposition, findSequence } from "../../engine/ancestry.js";
 import { isKMLayoutNode, type KMLayoutNode, type LayoutBox } from "../contract.js";
@@ -15,6 +15,7 @@ import {
 import {
   applyChildProps,
   applyContainerProps,
+  applyMainAxis,
   applySize,
   FlexilyNode,
   normalizeEdges,
@@ -22,7 +23,7 @@ import {
   setImageMeasure,
   setTextMeasure,
 } from "./engine.js";
-import type { FlexChildProps, FlexConfig, FlexProps, SizeValue } from "./types.js";
+import type { EdgeValue, FlexChildProps, FlexConfig, FlexProps, SizeValue } from "./types.js";
 
 const FLEX_KEYS = [
   "flexDirection",
@@ -146,7 +147,7 @@ type Pair = {
 
 type ParentRef = {
   flex: ReturnType<typeof FlexilyNode.create>;
-  attrs: FlexProps;
+  attrs: FlexProps & { borderSize?: EdgeValue };
 };
 
 /**
@@ -181,6 +182,7 @@ export function buildChildren(
   // leave gaps).
   const laidOut = children.filter((c) => !c.attrs.__blockChrome && c.visible() !== false);
   const parentIsColumn = parentDirection.startsWith("column");
+  const mirrored = mirrorHuggingReverse(parentFlex, parent?.attrs, laidOut.length);
   laidOut.forEach((child, i) => {
     const node = FlexilyNode.create();
     applyChildProps(node, child.attrs as FlexChildProps);
@@ -221,8 +223,33 @@ export function buildChildren(
     }
 
     pairs.push({ konva: child, flex: node, parent });
-    parentFlex.insertChild(node, i);
+    parentFlex.insertChild(node, mirrored ? 0 : i);
   });
+}
+
+/**
+ * flexily workaround: a `row-reverse`/`column-reverse` container with no main
+ * size of its own computes `NaN`, because flexily places its children back from
+ * an end it doesn't know yet. Lay it out forwards instead, with `justifyContent`
+ * flipped. Returns whether the caller must insert the children in reverse.
+ */
+function mirrorHuggingReverse(
+  node: FlexilyNode,
+  props: FlexProps | undefined,
+  childCount: number,
+): boolean {
+  const column = props?.flexDirection === "column-reverse";
+  if (!props || (!column && props.flexDirection !== "row-reverse")) return false;
+  const { unit } = column ? node.getHeight() : node.getWidth();
+  if (unit === UNIT_POINT || unit === UNIT_PERCENT) return false;
+
+  let justifyContent = props.justifyContent ?? "flex-start";
+  if (justifyContent === "flex-start") justifyContent = "flex-end";
+  else if (justifyContent === "flex-end") justifyContent = "flex-start";
+  // One child has nothing to be spaced from, so it sits at the start: the far end.
+  else if (justifyContent === "space-between" && childCount < 2) justifyContent = "flex-end";
+  applyMainAxis(node, column ? "column" : "row", justifyContent);
+  return true;
 }
 
 /** A numeric edge value, else 0 (percent/undefined edges don't offset the guard). */
@@ -252,6 +279,7 @@ function fixNaNCross(
   }
   const isRow = !(parent.attrs.flexDirection ?? "row").startsWith("column");
   const pad = normalizeEdges(parent.attrs.padding);
+  const border = normalizeEdges(parent.attrs.borderSize);
   const childAttrs = pair.konva.attrs as FlexChildProps;
   const margin = normalizeEdges(childAttrs.margin);
   const align =
@@ -262,16 +290,16 @@ function fixNaNCross(
   const cross = isRow
     ? {
         size: parent.flex.getComputedHeight(),
-        padStart: edgeNum(pad?.[0]),
-        padEnd: edgeNum(pad?.[2]),
+        padStart: edgeNum(pad?.[0]) + edgeNum(border?.[0]),
+        padEnd: edgeNum(pad?.[2]) + edgeNum(border?.[2]),
         mStart: edgeNum(margin?.[0]),
         mEnd: edgeNum(margin?.[2]),
         child: height,
       }
     : {
         size: parent.flex.getComputedWidth(),
-        padStart: edgeNum(pad?.[3]),
-        padEnd: edgeNum(pad?.[1]),
+        padStart: edgeNum(pad?.[3]) + edgeNum(border?.[3]),
+        padEnd: edgeNum(pad?.[1]) + edgeNum(border?.[1]),
         mStart: edgeNum(margin?.[3]),
         mEnd: edgeNum(margin?.[1]),
         child: width,
