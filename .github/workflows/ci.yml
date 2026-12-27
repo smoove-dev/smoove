@@ -19,13 +19,17 @@ jobs:
           node-version: 22
           cache: pnpm
       # headless-gl (renderer's `gl` dep) compiles from source when no
-      # prebuilt binary matches the runner's Node ABI
-      - name: Install headless-gl build deps
-        run: sudo apt-get update && sudo apt-get install -y libxi-dev libglu1-mesa-dev libglew-dev pkg-config
+      # prebuilt binary matches the runner's Node ABI, and needs a display to
+      # open a WebGL context
+      - name: Install headless-gl deps
+        run: sudo apt-get update && sudo apt-get install -y libxi-dev libglu1-mesa-dev libglew-dev pkg-config xvfb
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       # A plain Vite app must bundle and run @smoove/core with no setup.
       - run: node scripts/smoke-browser.mjs
+      # Here and not in a job of its own, because the tests import built packages
+      - name: Run the unit tests
+        run: xvfb-run -a pnpm test
 
   slim-render:
     # FFmpeg picks its encoder by CPU, so each one renders on its own hardware.
