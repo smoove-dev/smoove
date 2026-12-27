@@ -571,7 +571,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     const slotted = Number.isFinite(this.attrs.width) && isKMContainer(this.getParent());
     if (slotted && declaredWidth(this) === undefined && this.attrs.maxWidth !== undefined) {
       const area = Math.min(finalW, Math.max(current, natural));
-      const align = (this.attrs.align as TextAlign) ?? this._text.resolvedAlign();
+      // The glyphs' own align: one set on this node later never reaches them.
+      const align = this._text.resolvedAlign();
       x = startInSlot(this, current, area) + alignOffset(align, area, finalW, this._isRtl());
     }
     this._text.position({ x, y: 0 });
