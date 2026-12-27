@@ -1,5 +1,16 @@
 # @smoove/core
 
+## 0.5.5
+
+### Patch Changes
+
+- [#75](https://github.com/smoove-dev/smoove/pull/75) [`a21b0fc`](https://github.com/smoove-dev/smoove/commit/a21b0fc6a2a6647521b26a674f784c520d0aa31c) Thanks [@shemi](https://github.com/shemi)! - A `Text` with a bare `fontFamily` now loads the font files its own letters need. Google Fonts splits a family into one file per alphabet, and `Text` only asked for the file that covers a space, so Hebrew or Cyrillic could be measured against a fallback font and keep the wrong width. `setText()` asks again when it brings in new letters, and the text re-measures once they load.
+
+  ```ts
+  const title = new Text({ text: "Hello", fontFamily: "Heebo", fontSize: 80 });
+  title.setText("שלום");
+  ```
+
 ## 0.5.4
 
 ### Patch Changes
