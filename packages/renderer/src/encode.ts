@@ -11,6 +11,7 @@ import {
   VideoSampleSource,
   WebMOutputFormat,
 } from "mediabunny";
+import { preferX264 } from "./software-h264.js";
 import type { QualityConfig } from "./types.js";
 
 /** Output PCM format the audio mixer produces and the encoder consumes. */
@@ -42,6 +43,7 @@ export class MediabunnyEncoder {
   private readonly _output: Output;
   private readonly _video: VideoSampleSource;
   private readonly _audio: AudioSampleSource | null;
+  private readonly _codec: "avc" | "vp9";
   private readonly _width: number;
   private readonly _height: number;
 
@@ -64,8 +66,8 @@ export class MediabunnyEncoder {
 
     this._output = new Output({ format, target });
 
-    const videoCodec = opts.format === "webm" ? "vp9" : "avc";
-    this._video = new VideoSampleSource({ codec: videoCodec, bitrate: opts.quality.videoBitrate });
+    this._codec = opts.format === "webm" ? "vp9" : "avc";
+    this._video = new VideoSampleSource({ codec: this._codec, bitrate: opts.quality.videoBitrate });
     this._output.addVideoTrack(this._video, { frameRate: opts.fps });
 
     if (opts.hasAudio) {
@@ -80,8 +82,9 @@ export class MediabunnyEncoder {
     }
   }
 
-  start(): Promise<void> {
-    return this._output.start();
+  async start(): Promise<void> {
+    if (this._codec === "avc") await preferX264();
+    await this._output.start();
   }
 
   /** Add one RGBA frame (`width*height*4` bytes) at `timestamp` seconds. */

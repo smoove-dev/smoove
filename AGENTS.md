@@ -114,6 +114,7 @@ consumers never deep-import; internal moves just need the barrel repointed.
 | `pnpm format` | Biome auto-format |
 | `pnpm --filter @smoove/studio dev` | tsc watch for one package (swap the package name) |
 | `node scripts/smoke-browser.mjs` | Pack core, build it into a config-free Vite 6, 7 and 8 app, and run each in headless Chrome (needs `pnpm build` first; CI runs it) |
+| `node scripts/smoke-slim.mjs` | Pack the renderer, render an MP4 in `node:22-slim` and `node:26-slim`, and decode it back (needs `pnpm build` first and Docker; CI runs it on x64 and arm64) |
 | `./scripts/smoke-create.sh` | Scaffold + install + build every create-smoove template (slow) |
 
 The `kitchen-sink` app imports each package's **built** entry (not source), so
@@ -129,5 +130,9 @@ running in the package) before the change is visible in the app.
 - `flexily` is pinned exactly in core. Below 0.8.1 it imports `node:module` and
   breaks browser bundles; from 0.8.3 it rounds measured text to whole pixels and
   re-wraps labels (`layout/hug-text.test.ts`). Don't loosen the range.
+- The renderer registers Mediabunny with hardware off, because FFmpeg's GPU probe
+  segfaults on x64 Linux without drivers, and wraps node-av's `findEncoder` so
+  H.264 means libx264 (`renderer/src/software-h264.ts`); on arm64 Linux it is
+  otherwise a Rockchip encoder.
 - If you change package public API, update `doc/README.md` so the target API
   example stays accurate.
