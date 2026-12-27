@@ -15,12 +15,12 @@ you describe the structure once (a row, a column, gaps, padding) and let the
 engine measure and place the children. When a size, a count, or a gap changes,
 the layout recomputes and everything stays aligned.
 
-## Reflow every tick
+## Reflow when something changes
 
 `Sequence._apply` checks the layout of every top-level `Flex` or `Block` child
-each frame, and recomputes it when something it reads has changed. Layout is not a one-time setup step; it is part of the animation
-loop. Drive a gap, a padding, or a child's size from the frame and the siblings
-move themselves to make room.
+each frame, and recomputes it when something it reads has changed. Layout is not a
+one-time setup step; it is part of the animation loop. Drive a gap, a padding, or a
+child's size from the frame and the siblings move themselves to make room.
 
 ```ts
 seq.register((frame) => {

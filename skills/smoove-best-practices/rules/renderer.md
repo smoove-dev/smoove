@@ -3,7 +3,10 @@
 Headless, Node-only video renderer. Walks the frame clock the same way the
 player does, rasterizes each frame with skia-canvas, and encodes with
 Mediabunny in one in-process pass — **no ffmpeg binary.** A failed
-render leaves an existing output file as it was.
+render leaves an existing output file as it was, with two exceptions: the
+folder isn't writable, so the video is written straight into the file, or the
+finished video has to be copied into the file (a single file mounted into a
+container, or a file with a group you aren't in) and that copy is cut short.
 
 ## Register the backend BEFORE building the composition
 

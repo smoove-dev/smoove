@@ -322,6 +322,21 @@ describe("a change that moves the layout", () => {
     expect(font.isLoaded).toBe(true);
   });
 
+  it("takes a Font as loaded when the default loader returns nothing", async () => {
+    setDefaultFontLoader((() => {}) as never);
+    try {
+      const root = new Flex({});
+      root.add(new Konva.Text({ text: "one", fontFamily: "Quiet" }));
+      const { comp } = mount(root);
+      const font = new Font({ family: "Quiet", faces: [{ src: "quiet.woff2" }] });
+      await font.load();
+      expect(font.isLoaded).toBe(true);
+      expect(reruns(comp, root, () => {})).toBe(true);
+    } finally {
+      setDefaultFontLoader(() => Promise.resolve());
+    }
+  });
+
   it("looks through the page's fonts once for all the roots of a sequence", () => {
     const faces = new Set([{ status: "loaded" }]);
     const walk = vi.spyOn(faces, "forEach");

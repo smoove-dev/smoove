@@ -186,6 +186,38 @@ describe.concurrent("media on a server that is gone", () => {
     expect(server.requests).toBe(1);
   });
 
+  it.for([
+    // [src, what the error calls it]
+    [" https://host/a.mp4?sig=SECRET", " https://host/a.mp4"],
+    [" https://host/my clip.mp4?sig=SECRET", " https://host/my clip.mp4"],
+    ["//host/a.mp4?sig=SECRET", "//host/a.mp4"],
+    ["//host/a.mp4#SECRET", "//host/a.mp4"],
+    ["rtsp://user:SECRET@cam/a.mp4", "rtsp://...cam/a.mp4"],
+    ["rtsp://user:SEC@RET@cam/a.mp4", "rtsp://...cam/a.mp4"],
+    ["http://a b/media.mp4?sig=SECRET", "http://a b/media.mp4"],
+    ["http://user:SECRET@a b/media.mp4", "http://...a b/media.mp4"],
+    ["http://user:SECRET/more@host/media.mp4", "http://...host/media.mp4"],
+    ["http://user:SECRET pass@[bad/media.mp4", "http://...[bad/media.mp4"],
+    // It could be the end of a password or of a signature, so neither side is safe.
+    ["http://user:SECRET?more@host/media.mp4", "http://..."],
+    ["http://a b/media.mp4?sig=more@SECRET", "http://..."],
+  ] as const)("names %j without its secrets", async ([src, name]) => {
+    const err = await renderStill(makeComp(video(src)), { frame: 0 }).catch((e: unknown) => e);
+    expect((err as Error).message).toContain(`can't read ${name}: `);
+    expect(inspect(err)).not.toMatch(/SEC|RET|more/);
+  });
+
+  it.for([
+    "/tmp/what?/me@home #1.mp4",
+    "a@b?.mp4",
+    "C:\\clips\\me@home.mp4",
+    "file:///clips/me@home.mp4",
+  ])("shows the whole local path %s", (src) => {
+    const media = new MediaInput(src);
+    expect(media.name).toBe(src);
+    media.dispose();
+  });
+
   // Not with a damaged file: the FFmpeg decoder then also rejects where nobody can catch it.
   it("names the file when reading it fails for another reason", async () => {
     const media = new MediaInput(clip);

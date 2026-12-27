@@ -52,3 +52,38 @@ it("moves when a loaded face is added, removed or swapped for another", () => {
   ).toBe(true);
   expect(moves(() => {})).toBe(false);
 });
+
+it.each([
+  ["weight", "900"],
+  ["style", "italic"],
+  ["unicodeRange", "U+0-7F"],
+  ["family", "Other"],
+])("moves when the %s of a loaded face is edited in place", (key, value) => {
+  const face = {
+    status: "loaded",
+    family: "Inter",
+    weight: "400",
+    style: "normal",
+    unicodeRange: "U+0-10FFFF",
+  };
+  page({ status: "loaded" }, face);
+  expect(moves(() => Object.assign(face, { [key]: value }))).toBe(true);
+  expect(moves(() => {})).toBe(false);
+});
+
+it("reads nothing but the status of a face that isn't loaded", () => {
+  // Most of a page's thousand faces are like this, and this runs on every frame.
+  const read = vi.fn();
+  const face = new Proxy(
+    { status: "unloaded" },
+    {
+      get: (of, key) => {
+        read(key);
+        return of.status;
+      },
+    },
+  );
+  page(face);
+  expect(moves(() => {})).toBe(false);
+  expect(new Set(read.mock.calls.flat())).toEqual(new Set(["status"]));
+});

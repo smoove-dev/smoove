@@ -12,7 +12,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { open, rename } from "node:fs/promises";
+import { open, rename, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -22,10 +22,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderComposition } from "./index.js";
 import { makeComp, writeWav } from "./test/media-fixtures.js";
 
-// The real `rename`, which a test can make fail.
+// The real functions, which a test can make fail or change.
 vi.mock("node:fs/promises", async (importActual) => {
   const actual = await importActual<typeof import("node:fs/promises")>();
-  return { ...actual, rename: vi.fn(actual.rename) };
+  return { ...actual, rename: vi.fn(actual.rename), stat: vi.fn(actual.stat) };
 });
 
 vi.mock("node:stream/promises", async (importActual) => {
@@ -249,6 +249,69 @@ it("says that the old file may be damaged when the copy into place fails", async
     /may now hold only part of the video.*whole video is at ".+\.tmp"/,
   );
 });
+
+it.runIf(permissionsApply)(
+  "doesn't call the old file damaged when it never got opened",
+  async () => {
+    const render = renderComposition(makeComp(), {
+      output,
+      onProgress: ({ frame }) => {
+        if (frame !== 5) return;
+        chmodSync(output, 0o444);
+        chmodSync(dir, 0o555);
+      },
+    });
+    const err: Error = await render.then(
+      () => expect.unreachable(),
+      (e) => e,
+    );
+    chmodSync(dir, 0o755);
+    expect(readFileSync(output, "utf8")).toBe("the old export");
+    expect(err.message).toMatch(
+      /couldn't be moved to ".+out\.mp4"\. The whole video is at ".+\.tmp"/,
+    );
+    expect(err.message).not.toContain("only part");
+  },
+);
+
+/** A group this user isn't in, on a file they own. */
+async function foreignGroup(): Promise<void> {
+  const info = await stat(output);
+  vi.mocked(stat).mockResolvedValueOnce(Object.assign(info, { gid: 54321 }));
+}
+
+it.runIf(permissionsApply)("writes into the old file when its group would be lost", async () => {
+  await foreignGroup();
+  const { ino } = statSync(output);
+  await renderComposition(makeComp(), { output });
+  // The same file, so it kept its group, owner and permissions.
+  expect(statSync(output).ino).toBe(ino);
+  await expectVideo(output);
+  expect(readdirSync(dir)).toEqual(["out.mp4"]);
+});
+
+it.runIf(permissionsApply)(
+  "moves the video when it can't be written into the old file",
+  async () => {
+    await foreignGroup();
+    vi.mocked(pipeline).mockRejectedValueOnce(new Error("ENOSPC"));
+    await renderComposition(makeComp(), { output });
+    await expectVideo(output);
+    expect(readdirSync(dir)).toEqual(["out.mp4"]);
+  },
+);
+
+it.runIf(permissionsApply)(
+  "says so when the old file is damaged and can't be replaced",
+  async () => {
+    await foreignGroup();
+    vi.mocked(pipeline).mockRejectedValueOnce(new Error("ENOSPC"));
+    failRename("EIO");
+    await expect(renderComposition(makeComp(), { output })).rejects.toThrow(
+      /may now hold only part of the video.*whole video is at ".+\.tmp"/,
+    );
+  },
+);
 
 it("doesn't point to a finished video that is gone", async () => {
   const folder = join(dir, "exports");

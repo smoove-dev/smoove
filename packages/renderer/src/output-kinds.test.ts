@@ -16,7 +16,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { open, rename } from "node:fs/promises";
+import { open, rename, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Composition } from "@smoove/core";
@@ -28,7 +28,7 @@ import { makeComp } from "./test/media-fixtures.js";
 
 vi.mock("node:fs/promises", async (importActual) => {
   const actual = await importActual<typeof import("node:fs/promises")>();
-  return { ...actual, rename: vi.fn(actual.rename) };
+  return { ...actual, rename: vi.fn(actual.rename), stat: vi.fn(actual.stat) };
 });
 vi.mock("./media-server.js", async (importActual) => {
   const actual = await importActual<typeof import("./media-server.js")>();
@@ -74,7 +74,7 @@ interface Kind {
   name: string;
   when?: boolean;
   /** Set it up. Returns the `output` option. */
-  setup(): string;
+  setup(): string | Promise<string>;
   /** Where the video goes, relative to the folder. None for a device. */
   file?: string;
   /** Written directly, so a failure while writing damages the old file, as it always did. */
@@ -158,6 +158,18 @@ const kinds: Kind[] = [
       vi.mocked(rename).mockRejectedValue(busy);
       cleanup.push(() => vi.mocked(rename).mockReset());
       return join(dir, "old.mp4");
+    },
+    file: "old.mp4",
+  },
+  {
+    name: "a file with a group that this user isn't in",
+    when: permissionsApply,
+    setup: async () => {
+      const output = join(dir, "old.mp4");
+      const info = await stat(output);
+      vi.mocked(stat).mockResolvedValueOnce(Object.assign(info, { gid: 54321 }));
+      cleanup.push(() => vi.mocked(stat).mockReset());
+      return output;
     },
     file: "old.mp4",
   },
@@ -252,7 +264,7 @@ async function breakWrites(result: () => Promise<unknown>): Promise<void> {
 
 describe.each(kinds.filter((kind) => kind.when !== false))("$name", (kind) => {
   it("holds the video after a successful render, and nothing else changed", async () => {
-    const output = kind.setup();
+    const output = await kind.setup();
     const before = snapshot();
     await render(output);
     const after = snapshot();
@@ -271,7 +283,7 @@ describe.each(kinds.filter((kind) => kind.when !== false))("$name", (kind) => {
   });
 
   it.each(failures)("is as it was when %s", async (_, end) => {
-    const output = kind.setup();
+    const output = await kind.setup();
     const before = snapshot();
     await expect(end(output)).rejects.toThrow();
     // Give a file that is still being opened the time to show up.
@@ -283,7 +295,7 @@ describe.each(kinds.filter((kind) => kind.when !== false))("$name", (kind) => {
     ["the disk is full", () => Promise.reject(new Error("ENOSPC"))],
     ["the disk stores nothing", () => Promise.resolve({ bytesWritten: 0 })],
   ])("changes no other file when %s", { timeout: 2000 }, async (_, result) => {
-    const output = kind.setup();
+    const output = await kind.setup();
     const before = snapshot();
     await breakWrites(result);
     await expect(render(output)).rejects.toThrow();

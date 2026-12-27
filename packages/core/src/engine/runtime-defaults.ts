@@ -149,7 +149,8 @@ export function loadFontFace(family: string, face: FontFaceDescriptor): Promise<
   const key = `${family}|${face.weight}|${face.style}|${face.src}`;
   let p = fontCache.get(key);
   if (!p) {
-    p = fontLoader(family, face).then(bumpFontVersion);
+    // Plain JavaScript may return nothing.
+    p = Promise.resolve(fontLoader(family, face)).then(bumpFontVersion);
     fontCache.set(key, p);
   }
   return p;

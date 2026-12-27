@@ -6,13 +6,15 @@ let version = 1;
 
 /** What we use of `document.fonts`. Not every TypeScript version types all of it. */
 interface PageFonts {
-  forEach(visit: (face: { status: string }) => void): void;
+  forEach(visit: (face: PageFace) => void): void;
   addEventListener?(type: "loadingdone", listener: () => void): void;
 }
 
+type PageFace = Pick<FontFace, "status" | "family" | "weight" | "style" | "unicodeRange">;
+
 /** The page's font set, once we listen to it. */
 let watched: PageFonts | null = null;
-/** Each face in it and its status, one after the other, as last seen. */
+/** What {@link facesChanged} read of each face in it, one after the other, as last seen. */
 const seen: unknown[] = [];
 /** The layout pass running now, and whether it has been through the faces. */
 let pass: { checked: boolean } | null = null;
@@ -50,9 +52,9 @@ export function shareFontCheck(layouts: () => void): void {
 }
 
 /**
- * Whether a face came, went or loaded since the last call. The event isn't
- * enough: it comes a moment after the face can be drawn with, and a face added
- * already loaded, or taken away, fires none.
+ * Whether a face came, went, loaded or was edited since the last call. The event
+ * isn't enough: it comes a moment after the face can be drawn with, and a face
+ * added already loaded, taken away or edited fires none.
  */
 function facesChanged(fonts: PageFonts): boolean {
   let changed = false;
@@ -63,7 +65,15 @@ function facesChanged(fonts: PageFonts): boolean {
   };
   fonts.forEach((face) => {
     see(face);
-    see(face.status);
+    const { status } = face;
+    see(status);
+    // Most of a page's thousand faces never load, and reading these takes time.
+    // An edit that makes text use such a face loads it, which shows in its status.
+    if (status === "unloaded") return;
+    see(face.family);
+    see(face.weight);
+    see(face.style);
+    see(face.unicodeRange);
   });
   if (seen.length !== at) {
     seen.length = at;

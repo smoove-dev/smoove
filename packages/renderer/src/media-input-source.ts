@@ -27,8 +27,11 @@ export class MediaInput {
   /** The source for error messages, without passwords or signatures. */
   readonly name: string;
 
+  private readonly _src: string;
+
   constructor(src: string) {
-    this.name = isUrl(src) ? withoutQuery(src) : src;
+    this._src = src;
+    this.name = isUrl(src) && URL.canParse(src) ? withoutQuery(src) : withoutSecretParts(src);
     this.input = new Input({ formats: ALL_FORMATS, source: this._makeSource(src) });
   }
 
@@ -55,7 +58,8 @@ export class MediaInput {
 
   private _readError(error: unknown): Error {
     const reason = explain(error);
-    const safe = withoutSecrets(reason);
+    // The system repeats the path it couldn't open, and a source may be taken for one.
+    const safe = withoutSecrets(reason.replaceAll(this._src, this.name));
     // A log prints the cause too, so leave out one that repeats a secret.
     const options = safe === reason ? { cause: error } : undefined;
     return new Error(`[smoove] can't read ${this.name}: ${safe}`, options);
@@ -198,6 +202,24 @@ function withoutQuery(url: string): string {
   if (!URL.canParse(url)) return "a URL that isn't valid";
   const { origin, pathname } = new URL(url);
   return origin + pathname;
+}
+
+/**
+ * What {@link withoutQuery} does, for a source that can't be parsed or that isn't
+ * for `fetch`, such as `//host/a.mp4` or `rtsp://host/a.mp4`. Leaves the rest as
+ * it was written, so a typo stays visible. Local paths and `file://` URLs stay whole.
+ */
+function withoutSecretParts(src: string): string {
+  // At least two letters: `C://` is a drive.
+  const start = /^\s*(?:(?!file:)[a-z][a-z\d+.-]+:)?\/\//i.exec(src)?.[0];
+  if (start === undefined) return src;
+  const rest = src.slice(start.length);
+  const login = rest.lastIndexOf("@") + 1;
+  const query = rest.search(/[?#]/);
+  const end = query === -1 ? rest.length : query;
+  // The `@` can end a password with a `?` in it, or be part of the query.
+  if (login > end) return `${start}...`;
+  return start + (login ? "..." : "") + rest.slice(login, end);
 }
 
 function hasCredentials(url: string): boolean {

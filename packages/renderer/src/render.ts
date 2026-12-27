@@ -96,8 +96,9 @@ export async function* renderFrames(
 
 /**
  * Core render: rasterize each frame, feed it to a single Mediabunny
- * {@link MediabunnyEncoder}, then mix + add audio and finalize — one pass, no
- * intermediate files, no child processes. `target` is an open file or a stream.
+ * {@link MediabunnyEncoder}, then mix + add audio and finalize, in one pass and
+ * with no child processes. `target` is an open file or a stream. The caller moves
+ * a finished file into place.
  */
 async function runRender(
   comp: Composition,
@@ -200,6 +201,11 @@ async function feedAudio(
 /**
  * Render frames + audio to a muxed video file. The file appears at `output` once
  * it's complete: a render that fails or is aborted leaves an existing file as it was.
+ *
+ * It can still damage the existing file in two cases: when it has to write straight
+ * into it because the folder isn't writable, and when copying the finished video into
+ * it goes wrong. It copies when the file can't be replaced, such as a single file
+ * mounted into a container, or when replacing it would change its group.
  */
 export async function renderComposition(
   comp: Composition,

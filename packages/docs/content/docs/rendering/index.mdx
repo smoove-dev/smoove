@@ -153,6 +153,11 @@ Two cases can still damage the old file:
   finished video is then copied into it. If the copy fails, the error says where the whole
   video is.
 
+The finished video is also copied when you aren't in the existing file's group, because
+replacing the file would change the group. If that copy fails, the video is moved
+into place after all, and the file gets one of your groups. Only a process killed during
+the copy leaves the file incomplete.
+
 ## A single frame
 
 `renderStill` renders one frame and returns its image buffer. Pass `output` to

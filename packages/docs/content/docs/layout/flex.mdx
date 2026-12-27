@@ -1,6 +1,6 @@
 ---
 title: Flex
-description: Lay shapes out in rows and columns with flexbox props, and let the layout reflow on every frame.
+description: Lay shapes out in rows and columns with flexbox props, and let the layout follow your animation.
 ---
 
 `Flex` is a Konva group that arranges its children with flexbox. You write the
@@ -138,11 +138,11 @@ Add children in reading order, the first one first. The label needs no
 The default is `"ltr"`. You can change the direction from an updater with
 `setAttr("direction", "rtl")`, and the layout follows on the same frame.
 
-## Reflow every tick
+## Reflow when something changes
 
 The engine checks the layout each frame and recomputes it when something it reads
-has changed, so layout is just another thing you animate. Drive a container prop or a child size from the frame and the children
-move themselves.
+has changed, so layout is just another thing you animate. Drive a container prop or
+a child size from the frame and the children move themselves.
 
 <Demo name="flex-reflow" label="gap and one child's flexGrow, animated straight from the frame" />
 
