@@ -91,8 +91,8 @@ content sets the container's height. That happens when a row stretches the
 container, or when the container sits in a column that has a height.
 
 An item with `flexGrow` in a container that has a size works the other way
-around. A percentage across the item, such as the width of a `Text` in a growing
-column, is a share of the size the item grows to, so the text wraps there.
+around. A percentage inside it is a share of the size the item grows to, so a
+`Text` with `width: "100%"` wraps in the space there is.
 
 A child with no explicit size lays out at its intrinsic size (a shape's
 `getSelfRect`, a text node's measured box). Percentage sizes and the flex child

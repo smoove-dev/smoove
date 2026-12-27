@@ -257,6 +257,55 @@ describe("an item that grows in a sized row", () => {
     expect(words.measure().lines.length).toBeGreaterThan(1);
   });
 
+  it("wraps percentage-sized text in a row that grows", () => {
+    const words = text().width("100%");
+    const item = block({ flexGrow: 1 }, words);
+    const row = block({ width: 600, gap: 20 }, rect(80, 80), item);
+    row.computeLayout();
+    expect([item.x(), item.width(), words.width()]).toEqual([100, 500, 500]);
+    expect(words.measure().lines.length).toBeGreaterThan(1);
+  });
+
+  it("does so wherever the percentage sits in the row", () => {
+    const [first, second] = [text().width("50%"), text().width("50%")];
+    const icon = rect(30, 30);
+    const item = block({ flexGrow: 1, padding: [0, 10, 0, 40] }, first, icon, second);
+    const row = block({ width: 600, gap: 20 }, rect(80, 80), item);
+    row.computeLayout();
+    expect(item.width()).toBe(500);
+    expect([first, icon, second].map((n) => [n.x(), n.width()])).toEqual([
+      [40, 225],
+      [265, 30],
+      [295, 225],
+    ]);
+  });
+
+  it("wraps in a row inside a column that grows", () => {
+    const words = text().width("80%");
+    const icon = rect(30, 30);
+    const line = block({ alignSelf: "stretch" }, words, icon);
+    const item = block({ flexDirection: "column", flexGrow: 1 }, line);
+    const row = block({ width: 600 }, rect(100, 80), item);
+    row.computeLayout();
+    expect([item.width(), line.width(), words.width(), icon.x()]).toEqual([500, 500, 400, 400]);
+  });
+
+  it("shares the space between growing rows in fractions", () => {
+    const items = [0, 1, 2].map(() => block({ flexGrow: 1 }, rect(0, 10).width("100%")));
+    const row = block({ width: 500 }, ...items);
+    row.computeLayout();
+    expect(items.map((n) => n.x())).toEqual([0, 167, 333]);
+  });
+
+  it("keeps a full-height child inside a column that grows", () => {
+    const tall = block({ width: 50, height: "100%" }, rect(50, 900));
+    const caption = rect(50, 20);
+    const body = block({ flexDirection: "column", flexGrow: 1 }, tall, caption);
+    const page = block({ flexDirection: "column", width: 300, height: 400 }, rect(300, 80), body);
+    page.computeLayout();
+    expect([body.y(), body.height(), tall.height(), caption.y()]).toEqual([80, 320, 320, 320]);
+  });
+
   it("wraps in an item that grows inside another one", () => {
     const words = text().width("100%");
     const inner = block({ flexDirection: "column", flexGrow: 1 }, words);

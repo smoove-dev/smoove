@@ -24,6 +24,11 @@ import type { SizeValue } from "./types.js";
  *
  * Widths always resolve that way. A height does only when something other than
  * its content decides the container's height; otherwise it stays `auto`.
+ *
+ * An item that grows in a sized container is not hugging. A percentage in it is
+ * a share of the size it grows to, and counts for nothing before that. That is
+ * not CSS, which starts the item at the size of its content, but it lets text
+ * wrap in the space there is. See {@link repairGrowing}.
  */
 
 type Axis = "width" | "height";
@@ -62,25 +67,16 @@ function isSized(node: FlexilyNode, axis: Axis): boolean {
   return isStretched(node, parent) && isSized(parent, axis);
 }
 
-/** Whether `node` fills a share of a container that has a size, by growing or stretching. */
+/**
+ * Whether `node` ends up with a size that doesn't come from its content: its
+ * own, or a share of a sized container that it grows or stretches into.
+ */
 function fillsSized(node: FlexilyNode, axis: Axis): boolean {
   if (isSized(node, axis)) return true;
   const parent = node.getParent();
   if (!parent) return false;
   const fills = isMainAxis(parent, axis) ? node.getFlexGrow() > 0 : isStretched(node, parent);
   return fills && fillsSized(parent, axis);
-}
-
-/**
- * Whether flexily resolves a percentage in `container` by itself. In one that
- * grows it does so across the container only, where the percentage counts for
- * nothing until the container has grown. That is not CSS, which counts the
- * content first, but it lets text wrap in the space there is. Along the
- * container it would be `NaN`.
- */
-function resolvesPercent(container: FlexilyNode, axis: Axis): boolean {
-  if (isSized(container, axis)) return true;
-  return !isMainAxis(container, axis) && fillsSized(container, axis);
 }
 
 /**
@@ -99,7 +95,7 @@ function hasDefiniteHeight(node: FlexilyNode): boolean {
 function hold(node: FlexilyNode, axis: Axis, held: HeldPercents): void {
   const parent = node.getParent();
   const { unit, value } = sizeOf(node, axis);
-  if (!parent || unit !== UNIT_PERCENT || resolvesPercent(parent, axis)) return;
+  if (!parent || unit !== UNIT_PERCENT || fillsSized(parent, axis)) return;
   held[axis] = value;
   if (axis === "width") node.setWidthAuto();
   else node.setHeightAuto();
@@ -172,6 +168,54 @@ function hasAncestorIn(node: FlexilyNode, set: ReadonlySet<FlexilyNode>): boolea
   return false;
 }
 
+/**
+ * An item that grows starts from the size of its content, and flexily gets
+ * `NaN` for that when a percentage along the item comes before other children.
+ * Where the last layout has such a `NaN`, measure the growing items with the
+ * percentage at 0, hand flexily the result as their `flexBasis`, and lay out
+ * again. Any other layout is right already and stays as it is.
+ */
+function repairGrowing(items: readonly Item[], axis: Axis, layout: () => void): void {
+  const broken = items.some(({ flex }) =>
+    Number.isNaN(axis === "width" ? flex.getComputedWidth() : flex.getComputedHeight()),
+  );
+  if (!broken) return;
+
+  const percents = new Map<FlexilyNode, number>();
+  const growing = new Map<FlexilyNode, { grow: number; shrink: number }>();
+  for (const { flex } of items) {
+    const parent = flex.getParent() as FlexilyNode;
+    const { unit, value } = sizeOf(flex, axis);
+    if (unit !== UNIT_PERCENT || !isMainAxis(parent, axis)) continue;
+    if (isSized(parent, axis) || !fillsSized(parent, axis)) continue;
+    percents.set(flex, value);
+    for (let node = parent; !isSized(node, axis); node = node.getParent() as FlexilyNode) {
+      if (!isMainAxis(node.getParent() as FlexilyNode, axis)) continue;
+      const basis = node.getFlexBasis().unit;
+      if (basis === UNIT_POINT || basis === UNIT_PERCENT) continue;
+      growing.set(node, { grow: node.getFlexGrow(), shrink: node.getFlexShrink() });
+    }
+  }
+  if (growing.size === 0) return;
+
+  for (const flex of percents.keys()) {
+    if (axis === "width") flex.setWidth(0);
+    else flex.setHeight(0);
+  }
+  for (const node of growing.keys()) {
+    node.setFlexGrow(0);
+    node.setFlexShrink(0);
+  }
+  layout();
+  for (const [node, { grow, shrink }] of growing) {
+    node.setFlexBasis(axis === "width" ? node.getComputedWidth() : node.getComputedHeight());
+    node.setFlexGrow(grow);
+    node.setFlexShrink(shrink);
+  }
+  for (const [flex, value] of percents) setPercent(flex, axis, value);
+  layout();
+}
+
 /** Put the held percentages of one axis back, outermost containers first. */
 function resolveAxis(items: readonly Item[], axis: Axis, layout: () => void): void {
   let waiting = items.filter((item) => item.held[axis] !== undefined);
@@ -212,6 +256,8 @@ function holdFilledText(items: readonly Item[]): void {
 export function layoutWithPercents(items: readonly Item[], layout: () => void): void {
   holdFilledText(items);
   layout();
+  repairGrowing(items, "width", layout);
   resolveAxis(items, "width", layout);
+  repairGrowing(items, "height", layout);
   resolveAxis(items, "height", layout);
 }
