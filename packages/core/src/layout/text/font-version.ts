@@ -4,8 +4,14 @@
  */
 let version = 1;
 
+/** What we use of `document.fonts`. Not every TypeScript version types its `size`. */
+interface PageFonts {
+  readonly size: number;
+  addEventListener?(type: "loadingdone", listener: () => void): void;
+}
+
 /** The page's font set, once we listen to it. */
-let watched: FontFaceSet | null = null;
+let watched: PageFonts | null = null;
 let faces = 0;
 
 export function bumpFontVersion(): void {
@@ -13,7 +19,7 @@ export function bumpFontVersion(): void {
 }
 
 export function fontVersion(): number {
-  const fonts = (globalThis as { document?: { fonts?: FontFaceSet } }).document?.fonts;
+  const fonts = (globalThis as unknown as { document?: { fonts?: PageFonts } }).document?.fonts;
   if (!fonts) return version;
   if (fonts !== watched) {
     watched = fonts;
