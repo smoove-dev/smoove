@@ -147,11 +147,15 @@ describe("Text quotes the family names CSS can't read bare", () => {
     ["a word that starts with a digit", "Source Sans 3", '"Source Sans 3"'],
     ["a single word that starts with a digit", "8bit", '"8bit"'],
     ["one such name in a list", "Inter, Source Sans 3, serif", 'Inter, "Source Sans 3", serif'],
-    ["extra spaces", "  Source  Sans 3 ,serif ", '"Source Sans 3", serif'],
+    ["spaces around names", "  Source Sans 3 ,serif ", '"Source Sans 3", serif'],
+    ["two spaces inside a name", "My  Font", '"My  Font"'],
+    ["a line break inside a name", "Source\n  Sans 3", '"Source Sans 3"'],
     ["other characters CSS rejects", "M+ Rounded", '"M+ Rounded"'],
     ["a plain list", "Open Sans, sans-serif", '"Open Sans", sans-serif'],
     ["generic names", "system-ui, -apple-system, serif", "system-ui, -apple-system, serif"],
     ["names outside ASCII", "游ゴシック", "游ゴシック"],
+    ["reserved CSS words", "Default, revert-layer, serif", '"Default", "revert-layer", serif'],
+    ["apostrophes in names", "Kid's Font, Bob's Font", `"Kid's Font", "Bob's Font"`],
     ["double quotes", '"Source Sans 3", serif', '"Source Sans 3", serif'],
     ["single quotes", "'Source Sans 3', serif", "'Source Sans 3', serif"],
     ["a comma inside quotes", "'Sans, 3', Exo 2", `'Sans, 3', "Exo 2"`],
@@ -187,6 +191,15 @@ describe("Konva measures and draws with the same quotes", () => {
     vi.spyOn(font, "load").mockResolvedValue();
     const label = new Text({ text: "Hello", font, fontSize: 40 });
     expect(new Set(canvasFonts(label))).toEqual(new Set(['700 normal 40px "8bit"']));
+  });
+
+  it("finds a font registered under a name with two spaces", () => {
+    FontLibrary.use("Spaced  Lora", [LORA]);
+    FontLibrary.use("SpacedReference", [LORA]);
+    const width = (fontFamily: string) =>
+      new Text({ text: "Hello wide World", fontFamily, fontSize: 40 }).width();
+    expect(width("SpacedReference")).not.toBeCloseTo(width("Not Registered"), 0);
+    expect(width("Spaced  Lora")).toBeCloseTo(width("SpacedReference"), 3);
   });
 
   it("for a TextPath", () => {
