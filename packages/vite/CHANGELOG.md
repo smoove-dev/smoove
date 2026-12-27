@@ -1,5 +1,12 @@
 # @smoove/vite
 
+## 0.5.6
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @smoove/agent@0.5.6
+
 ## 0.5.5
 
 ### Patch Changes

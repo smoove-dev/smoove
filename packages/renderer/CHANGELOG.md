@@ -1,5 +1,27 @@
 # @smoove/renderer
 
+## 0.5.6
+
+### Patch Changes
+
+- [#77](https://github.com/smoove-dev/smoove/pull/77) [`cbb33eb`](https://github.com/smoove-dev/smoove/commit/cbb33eb5da2c3068cf906ac1c5de49b82cfd0262) Thanks [@shemi](https://github.com/shemi)! - MP4 export works in slim Linux containers with no GPU, on arm64 and x64. It used to stop with `Encoder 'h264_rkmpp' cannot be used for quantizer-based encoding` on arm64, and crash the process on x64.
+
+  The renderer no longer looks for a GPU unless you ask it to, and H.264 is encoded with libx264. This applies on every machine, so a Mac that used to encode with its GPU now uses the CPU. To go back, turn hardware on in the first setup call:
+
+  ```ts
+  import { setupServerRendering } from "@smoove/renderer";
+
+  setupServerRendering({ hardwareAcceleration: true });
+  ```
+
+  With a quality preset, current Mediabunny versions only encode on NVIDIA GPUs. For any other GPU, also pass a number as `quality.videoBitrate`.
+
+  Make the setup call in place of `import "@smoove/renderer/register"`, which sets up with the defaults.
+
+- Updated dependencies [[`104ba9e`](https://github.com/smoove-dev/smoove/commit/104ba9ec058277ab1cd89ae25483b92d92dd9cb4), [`cd6be85`](https://github.com/smoove-dev/smoove/commit/cd6be8544f1b0286a39803b43704bfed9e7cd437)]:
+  - @smoove/core@0.5.6
+  - @smoove/transitions@0.5.6
+
 ## 0.5.5
 
 ### Patch Changes

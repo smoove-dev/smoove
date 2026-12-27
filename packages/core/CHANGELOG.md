@@ -1,5 +1,28 @@
 # @smoove/core
 
+## 0.5.6
+
+### Patch Changes
+
+- [#80](https://github.com/smoove-dev/smoove/pull/80) [`104ba9e`](https://github.com/smoove-dev/smoove/commit/104ba9ec058277ab1cd89ae25483b92d92dd9cb4) Thanks [@shemi](https://github.com/shemi)! - Three layout fixes for `Flex` and `Block`:
+
+  - A short `Text` in a row stays on one line. Its width could be rounded down to a pixel less than it needed, which pushed the last word onto a second line. Boxes that hug a label can come out one pixel wider.
+  - A `row-reverse` or `column-reverse` container with no size of its own hugs its children. Its width or height used to be `NaN`.
+  - `alignItems: "flex-end"` in a `Block` that hugs its height accounts for `borderSize`. The child used to sit too low by the width of the border.
+
+  ```ts
+  const row = new Flex({ flexDirection: "row-reverse", gap: 10 });
+  row.add(new Text({ text: "Hello world", fontSize: 16 }));
+  ```
+
+- [#76](https://github.com/smoove-dev/smoove/pull/76) [`cd6be85`](https://github.com/smoove-dev/smoove/commit/cd6be8544f1b0286a39803b43704bfed9e7cd437) Thanks [@shemi](https://github.com/shemi)! - `Text` takes a `direction`. Set it to `"rtl"` and a line that mixes Hebrew or Arabic with English puts its words in the right order, starts at the right side of its box, and types itself out in reading order.
+
+  ```ts
+  new Text({ text: "שלום world", direction: "rtl", width: 600, fontSize: 40 });
+  ```
+
+  Highlights, the typewriter and its cursor now land on the right letters in any text with Hebrew or Arabic in it, with or without `direction`. `letterSpacing` no longer reverses Hebrew or pulls joined Arabic letters apart. Text that only reads left to right renders as before.
+
 ## 0.5.5
 
 ### Patch Changes
