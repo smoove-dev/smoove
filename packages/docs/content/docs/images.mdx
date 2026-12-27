@@ -99,7 +99,8 @@ holding the image is on screen:
 - Exporting a frame in the browser fails. `comp.captureCanvas()` still returns a
   canvas, but calling `toDataURL()`, `toBlob()` or `getImageData()` on it throws
   a `SecurityError`. Studio snapshots and the contrast check stop with a message
-  that names the cause.
+  that names the cause. An area you mark in the studio still reaches your agent,
+  with a placeholder where the picture of the frame would be.
 
 Playback keeps going in every case. If you control the host, adding the header
 is the better fix. Serving the file from your own origin also works.

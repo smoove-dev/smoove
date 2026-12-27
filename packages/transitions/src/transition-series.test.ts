@@ -244,6 +244,36 @@ describe("TransitionSeries — Tier B (GL) on a tainted canvas", () => {
     expect(layerB.opacity()).toBe(1);
   });
 
+  /** The alpha a layer's own canvas shows right now, before any queued redraw. */
+  function paintedAlpha(layer: Konva.Layer): number | undefined {
+    const canvas = layer.getNativeCanvasElement();
+    const x = Math.floor(canvas.width / 2);
+    return canvas.getContext("2d")?.getImageData(x, x, 1, 1).data[3];
+  }
+
+  it("never paints the incoming scene at full opacity on the overlap's first frame", () => {
+    // A Sequence draws synchronously when it activates, before the overlay sets
+    // the fade's opacity, and the redraw waits for the next animation frame.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setCompositorFactory(() => throwingCompositor("SecurityError"));
+    const { comp, layerB } = buildSeries(makeComp(), zoomBlur);
+    comp.setFrame(49);
+    comp.setFrame(50);
+    expect(layerB.opacity()).toBe(0);
+    expect(paintedAlpha(layerB)).toBe(0);
+  });
+
+  it("paints both scenes at the fade's opacity when seeking into the overlap", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setCompositorFactory(() => throwingCompositor("SecurityError"));
+    const { comp, layerA, layerB } = buildSeries(makeComp(), zoomBlur);
+    comp.setFrame(200);
+    comp.setFrame(55);
+    expect(paintedAlpha(layerA)).toBeCloseTo(255 * layerA.opacity(), -1);
+    expect(paintedAlpha(layerB)).toBeCloseTo(255 * layerB.opacity(), -1);
+    expect(layerB.opacity()).toBeLessThan(1);
+  });
+
   it("lets any other error through", () => {
     setCompositorFactory(() => throwingCompositor("Error"));
     const { comp } = buildSeries(makeComp(), zoomBlur);

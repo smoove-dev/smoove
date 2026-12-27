@@ -51,6 +51,11 @@ export function scaleCanvas(
   return out;
 }
 
+/** The browser refused to export a canvas that a cross-origin image has tainted. */
+export class TaintedCanvasError extends Error {
+  override name = "TaintedCanvasError";
+}
+
 /**
  * Encode as PNG. Synchronous on purpose: Chrome runs `toBlob` in idle time, and
  * a busy studio tab has none, so `toBlob` sat about a second on its fallback
@@ -62,7 +67,7 @@ export function encodePng(canvas: HTMLCanvasElement): Blob {
     url = canvas.toDataURL("image/png");
   } catch (err) {
     if ((err as Error | undefined)?.name !== "SecurityError") throw err;
-    throw new Error(
+    throw new TaintedCanvasError(
       "The browser won't export this frame: it draws a cross-origin image that taints the " +
         "canvas, such as an Image with crossOrigin: null. Serve the image with an " +
         "Access-Control-Allow-Origin header and leave crossOrigin unset.",
@@ -75,7 +80,7 @@ export function encodePng(canvas: HTMLCanvasElement): Blob {
   return new Blob([bytes], { type: "image/png" });
 }
 
-function makeCanvas(width: number, height: number): HTMLCanvasElement {
+export function makeCanvas(width: number, height: number): HTMLCanvasElement {
   const c = document.createElement("canvas");
   c.width = width;
   c.height = height;

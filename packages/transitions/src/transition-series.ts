@@ -410,6 +410,11 @@ export class TransitionSeries implements SequenceProvider, MarkerSource {
               const fallback = fade();
               fallback.enter?.(seq, p, dims);
               fallback.exit?.(outgoingSeq, p, dims);
+              // A Sequence draws synchronously when it activates, which was
+              // before the lines above set its opacity. Redraw now, or it shows
+              // at full opacity until the next animation frame.
+              outgoingSeq.drawScene();
+              seq.drawScene();
               return;
             }
             image.image(out);

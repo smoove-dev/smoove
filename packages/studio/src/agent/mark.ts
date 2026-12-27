@@ -11,7 +11,13 @@ import { type Composition, measure } from "@smoove/core";
 import { dropFillers, sourceOf, typeOf } from "@smoove/core/testing";
 import type Konva from "konva";
 import { beatAt, beatsOf } from "./beats.js";
-import { captureFrames, encodePng, scaleCanvas } from "./capture.js";
+import {
+  captureFrames,
+  encodePng,
+  makeCanvas,
+  scaleCanvas,
+  TaintedCanvasError,
+} from "./capture.js";
 
 /** The tag the smoove Vite plugin puts on a node in development. */
 type Tagged = Konva.Node & { _smooveSource?: { file: string; line: number; column: number } };
@@ -180,11 +186,40 @@ export async function buildMark(
     nodes,
     ...(closest && nodes.length > 0 ? { closest: true } : {}),
   };
-  const png = encodePng(image);
+  let png: Blob;
+  try {
+    png = encodePng(image);
+  } catch (err) {
+    // The nodes are what the agent needs most, so send them without the picture.
+    // Dropping the mark would leave an earlier one standing as the current one.
+    if (!(err instanceof TaintedCanvasError)) throw err;
+    const blank = placeholder(width, height);
+    strokeRect(blank, rect, width / compW);
+    png = encodePng(blank);
+  }
   console.debug(
     `[smoove] mark built in ${Math.round(performance.now() - started)} ms (${nodes.length} nodes)`,
   );
   return { mark, png };
+}
+
+/** A stand-in for a frame the browser won't export, saying why it's blank. */
+function placeholder(width: number, height: number): HTMLCanvasElement {
+  const canvas = makeCanvas(width, height);
+  const g = canvas.getContext("2d");
+  if (!g) return canvas;
+  g.fillStyle = "#16161a";
+  g.fillRect(0, 0, width, height);
+  const size = Math.max(8, Math.round(width / 32));
+  g.font = `${size}px sans-serif`;
+  g.fillStyle = "#e8e8ec";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  const lines = ["No picture of this frame:", "a cross-origin image taints the canvas."];
+  lines.forEach((line, i) => {
+    g.fillText(line, width / 2, height / 2 + (i - 0.5) * size * 1.4, width * 0.94);
+  });
+  return canvas;
 }
 
 /** A bright outline over a thin dark one, so it reads on any frame. */
