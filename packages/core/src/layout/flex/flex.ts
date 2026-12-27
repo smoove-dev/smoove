@@ -5,6 +5,7 @@ import {
   isKMLayoutNode,
   type KMLayoutNode,
   type LayoutBox,
+  ownDirection,
   resolveDirection,
 } from "../contract.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
@@ -204,7 +205,8 @@ export function buildChildren(
       // smoove wrapper: it self-describes its layout via the contract.
       if (child._kmRole === "container") {
         const props = child.attrs as FlexProps;
-        const rtl = props.direction ? props.direction === "rtl" : parent.rtl;
+        const own = ownDirection(child);
+        const rtl = own ? own === "rtl" : parent.rtl;
         applyContainerProps(node, props, rtl);
         applySize(node, declaredWidth(child), declaredHeight(child));
         buildChildren((child as unknown as Konva.Container).getChildren(), pairs, {

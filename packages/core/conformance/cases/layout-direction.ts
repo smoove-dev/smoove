@@ -93,6 +93,30 @@ export const layoutDirectionCases: LayoutCase[] = [
     },
   },
   {
+    id: "layout-direction-text-box",
+    group: "Layout direction",
+    title: "Text with a maxWidth, and in a column with no width",
+    note: "The title sits against the icon in a hugging column. The paragraph wraps at its maxWidth and lines up on the right of its box.",
+    build: (root) => {
+      root.setAttrs({ flexDirection: "column", direction: "rtl", gap: 20 });
+      const row = new Flex({ gap: 10 });
+      const column = new Flex({ flexDirection: "column" });
+      column.add(new Text({ name: "title", text: "כותרת ראשית", fontSize: 30, fill: "#ffffff" }));
+      row.add(box("icon", 40, "#4ea1ff"), column);
+      root.add(
+        row,
+        new Text({ name: "body", text: "שלום עולם", fontSize: 30, maxWidth: 100, fill: "#ffffff" }),
+      );
+    },
+    expect: (p) => {
+      const title = p.box(".title");
+      expect(title.x + title.width).toBeCloseTo(430, 0);
+      const lines = measure(p.node(".body")).lines ?? [];
+      expect(lines).toHaveLength(2);
+      for (const line of lines) expect(line.x + line.width).toBeCloseTo(480, 0);
+    },
+  },
+  {
     id: "layout-direction-runtime",
     group: "Layout direction",
     title: "direction changes between frames",

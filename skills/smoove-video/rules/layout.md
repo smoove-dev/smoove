@@ -216,6 +216,12 @@ of the owning updater.
 `Flex` sizes itself. One level deeper, a `Flex`/`Block` with no `width`
 measures 0 wide as a column (siblings land on top of the text) and squeezes
 the text as a row (glyphs clip). Give nested containers an explicit `width`.
+Under `"rtl"` it is the mirror image: the text runs left from the column's
+right edge, over whatever comes next.
+
+**A plain `Group` or `Clip` with no size counts as 0 wide.** Its content is
+drawn to the right of its `x`, so under `"rtl"` it lands past the right edge.
+Give a `Group` or `Clip` inside a `Flex`/`Block` a `width` and `height`.
 
 **Auto-width `Text` can keep its fallback-font width in the browser.** The
 comp is built before webfonts load, the label measures against the fallback

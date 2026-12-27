@@ -62,8 +62,14 @@ export function isKMLayoutRoot(
   return typeof (n as Partial<KMLayoutNode>)._kmComputeLayout === "function";
 }
 
-function isKMContainer(n: Konva.Node | null): boolean {
+export function isKMContainer(n: Konva.Node | null): boolean {
   return n !== null && isKMLayoutNode(n) && n._kmRole === "container";
+}
+
+/** The `direction` a node sets itself. Anything but the two known values is unset. */
+export function ownDirection(node: Konva.Node): TextDirection | undefined {
+  const own = node.attrs.direction;
+  return own === "rtl" || own === "ltr" ? own : undefined;
 }
 
 /**
@@ -72,10 +78,20 @@ function isKMContainer(n: Konva.Node | null): boolean {
  */
 export function resolveDirection(node: Konva.Node): TextDirection {
   for (let cur: Konva.Node | null = node; cur; cur = cur.getParent()) {
-    const own = cur === node || isKMContainer(cur) ? cur.attrs.direction : undefined;
-    if (own === "rtl" || own === "ltr") return own;
+    const own = cur === node || isKMContainer(cur) ? ownDirection(cur) : undefined;
+    if (own) return own;
   }
   return "ltr";
+}
+
+/**
+ * Where content `width` wide starts in a slot `slot` wide that a Flex/Block
+ * gave `node`: at the slot's start, which is its right side when the container
+ * runs right to left. Negative when the content is wider than the slot.
+ */
+export function startInSlot(node: Konva.Node, slot: number, width: number): number {
+  const parent = node.getParent();
+  return parent && isKMContainer(parent) && resolveDirection(parent) === "rtl" ? slot - width : 0;
 }
 
 /**

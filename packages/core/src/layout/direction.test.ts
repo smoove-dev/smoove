@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   Block,
+  Circle,
   Composition,
   Flex,
   Group,
@@ -185,6 +186,134 @@ describe("inheriting the direction", () => {
     expect(inside("rtl", "ltr")).toBe(0);
     expect(inside("ltr", "rtl")).toBe(inside("rtl"));
   });
+});
+
+describe("Text whose box is not the width it wraps at", () => {
+  const words = "שלום עולם";
+
+  /** A Text's box, and the outer edges of its painted lines, in px from the root's left. */
+  function painted(text: Text) {
+    const x = text.x();
+    const lines = text._kmMeasureLines();
+    return {
+      box: [x, x + text.width()] as const,
+      left: x + Math.min(...lines.map((l) => l.rect.left)),
+      right: x + Math.max(...lines.map((l) => l.rect.left + l.rect.width)),
+      lines: lines.length,
+    };
+  }
+
+  function place(direction: TextDirection, config: object, flexDirection: FlexDirection = "row") {
+    const root = new Flex({ width: 600, direction, flexDirection });
+    const text = new Text({ text: words, fontSize: 30, ...config });
+    root.add(text);
+    root.computeLayout();
+    return painted(text);
+  }
+
+  it.each<[TextDirection, object]>([
+    ["rtl", {}],
+    ["rtl", { align: "left" }],
+    ["rtl", { align: "center" }],
+    ["ltr", { align: "right" }],
+    ["ltr", { align: "center" }],
+    ["ltr", { direction: "rtl" }],
+  ])("paints a maxWidth Text inside its box (%s, %o)", (direction, config) => {
+    for (const flexDirection of ["row", "column"] as const) {
+      for (const [maxWidth, lines] of [
+        [400, 1],
+        [100, 2],
+      ]) {
+        const p = place(direction, { ...config, maxWidth }, flexDirection);
+        expect(p.lines).toBe(lines);
+        expect(p.left).toBeGreaterThanOrEqual(p.box[0] - 0.01);
+        expect(p.right).toBeLessThanOrEqual(p.box[1] + 0.01);
+        expect(p.box[direction === "rtl" ? 1 : 0]).toBe(direction === "rtl" ? 600 : 0);
+      }
+    }
+  });
+
+  it("keeps a growing maxWidth Text at the start of its slot", () => {
+    const grow = { maxWidth: 100, flexGrow: 1 };
+    expect(place("rtl", grow).right).toBeCloseTo(600, 0);
+    expect(place("rtl", { ...grow, direction: "ltr" }).left).toBeCloseTo(500, 0);
+    expect(place("ltr", grow).left).toBeCloseTo(0, 0);
+  });
+
+  it("runs a maxWidth Text squeezed to nothing away from the start", () => {
+    const squeeze = (direction: TextDirection) => {
+      const row = new Flex({ width: 100, direction });
+      const text = new Text({ text: words, fontSize: 30, maxWidth: 400, flexShrink: 1 });
+      row.add(rect(100), text);
+      row.computeLayout();
+      return painted(text);
+    };
+    const [ltr, rtl] = [squeeze("ltr"), squeeze("rtl")];
+    expect(ltr.box).toEqual([100, 100]);
+    expect(ltr.left).toBeCloseTo(100, 0);
+    expect(rtl.box).toEqual([0, 0]);
+    expect(rtl.right).toBeCloseTo(0, 0);
+  });
+
+  it("moves the highlight with the text", () => {
+    const root = new Flex({ width: 600, direction: "rtl" });
+    const text = new Text({
+      text: words,
+      fontSize: 30,
+      maxWidth: 100,
+      flexGrow: 1,
+      highlights: [{ start: 0, end: 4, background: "#ff0" }],
+    });
+    root.add(text);
+    root.computeLayout();
+    const mark = text.find<Rect>("Rect")[0];
+    const box = mark?.getClientRect({ relativeTo: root });
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeCloseTo(600, 0);
+  });
+
+  it("stays in line with its siblings in a column with no width", () => {
+    const beside = (direction: TextDirection) => {
+      const row = new Flex({ width: 600, direction, gap: 10 });
+      const column = new Flex({ flexDirection: "column" });
+      const title = new Text({ text: "כותרת ראשית", fontSize: 30 });
+      column.add(title);
+      row.add(rect(40), column);
+      row.computeLayout();
+      row.computeLayout();
+      return [column.x() + title.x(), column.x() + title.x() + title.width()] as const;
+    };
+    const [left, right] = beside("ltr");
+    expect(left).toBe(50);
+    expect(beside("rtl")).toEqual([600 - right, 600 - left]);
+
+    const card = new Block({ direction: "rtl", flexDirection: "column", padding: 20 });
+    const title = new Text({ text: "כותרת", fontSize: 30 });
+    card.add(title, rect(300));
+    card.computeLayout();
+    expect(card.width()).toBe(340);
+    expect(title.x() + title.width()).toBeCloseTo(320, 5);
+  });
+});
+
+it("puts a shape that can't fill its slot at the start of it", () => {
+  const x = (direction: TextDirection) => {
+    const row = new Flex({ width: 300, height: 40, direction });
+    const dot = new Circle({ radius: 20, flexGrow: 1 });
+    row.add(dot);
+    row.computeLayout();
+    return dot.x();
+  };
+  expect([x("ltr"), x("rtl")]).toEqual([20, 280]);
+});
+
+it("ignores a direction it doesn't know, for boxes and Text alike", () => {
+  const outer = new Flex({ width: 300, direction: "rtl" });
+  const inner = new Flex({ width: 200, direction: "auto" as TextDirection });
+  const kid = rect(50);
+  inner.add(kid);
+  outer.add(inner);
+  outer.computeLayout();
+  expect(kid.x()).toBe(150);
 });
 
 describe("changing the direction while playing", () => {
