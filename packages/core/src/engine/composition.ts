@@ -150,7 +150,9 @@ export class Composition<
   // before a rendered frame is captured (Remotion's delayRender model).
   private readonly _renderHandles = new Set<number>();
   private _nextHandle = 0;
-  private _renderWaiters: Array<() => void> = [];
+  // Handles that ended in an error, kept until the frame they hold is done.
+  private readonly _renderErrors = new Map<number, unknown>();
+  private _renderWaiters: Array<(errors: ReadonlyMap<number, unknown>) => void> = [];
 
   // Audio samples collected during offline rendering (one per Audio per frame),
   // for an external audio-mux pass. Empty during preview.
@@ -548,24 +550,37 @@ export class Composition<
     if (this._renderHandles.size === 0) {
       const waiters = this._renderWaiters;
       this._renderWaiters = [];
-      for (const resolve of waiters) resolve();
+      const errors = new Map(this._renderErrors);
+      this._renderErrors.clear();
+      for (const resolve of waiters) resolve(errors);
     }
+  }
+
+  /** @internal Clear a {@link delayRender} handle and make its `renderFrame()` reject. */
+  _kmFailRender(handle: number, error: unknown): void {
+    if (!this._renderHandles.has(handle)) return;
+    this._renderErrors.set(handle, error);
+    this.continueRender(handle);
   }
 
   /**
    * Apply a frame and wait until all {@link delayRender} handles registered
-   * during that application clear. This is the offline / server render
-   * entrypoint — e.g. `for (f) { await comp.renderFrame(f); capture(); }`.
+   * during that application clear. Rejects when the frame can't be drawn, for
+   * example because a video on it failed to load. This is the offline / server
+   * render entrypoint — e.g. `for (f) { await comp.renderFrame(f); capture(); }`.
    */
   async renderFrame(target: number): Promise<void> {
     const clamped = Math.max(0, Math.min(this.durationInFrames.get() - 1, Math.floor(target)));
     this._frame.set(clamped);
+    const firstHandle = this._nextHandle;
     // force: offline render must apply every frame, even a re-rendered duplicate.
     this._applyFrame(clamped, true, true);
     if (this._renderHandles.size === 0) return;
-    await new Promise<void>((resolve) => {
+    const errors = await new Promise<ReadonlyMap<number, unknown>>((resolve) => {
       this._renderWaiters.push(resolve);
     });
+    // A handle from before this call held some other frame: not this one's error.
+    for (const [handle, error] of errors) if (handle >= firstHandle) throw error;
   }
 
   /**

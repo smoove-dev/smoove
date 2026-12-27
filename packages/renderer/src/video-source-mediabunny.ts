@@ -2,6 +2,7 @@ import type { Environment, VideoSource, VideoSourceFactory } from "@smoove/core"
 import { ALL_FORMATS, Input, type VideoSample, VideoSampleSink } from "mediabunny";
 import { Canvas, ImageData, type CanvasRenderingContext2D as SkiaContext } from "skia-canvas";
 import { makeInputSource } from "./media-input-source.js";
+import { loadServerMedia } from "./media-server.js";
 
 type SeekMode = "precise" | "fast";
 
@@ -62,9 +63,14 @@ export class MediabunnyVideoSource implements VideoSource {
   private _pending: { time: number; resolvers: Array<() => void> } | null = null;
 
   async load(src: string): Promise<void> {
+    await loadServerMedia();
+    if (this._disposed) return;
     const input = new Input({ formats: ALL_FORMATS, source: makeInputSource(src) });
     this._input = input;
-    const track = await input.getPrimaryVideoTrack();
+    const track = await input.getPrimaryVideoTrack().catch((cause: unknown) => {
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new Error(`[smoove] can't read the video ${src}: ${reason}`, { cause });
+    });
     if (!track) throw new Error(`[smoove] no video track in: ${src}`);
     if (!(await track.canDecode())) {
       throw new Error(`[smoove] cannot decode video track in: ${src}`);

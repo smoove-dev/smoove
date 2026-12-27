@@ -18,6 +18,10 @@ pnpm add konva @smoove/core @smoove/renderer
 `konva` and `@smoove/core` are peer dependencies
 (`@smoove/transitions` is an optional peer). Node-only.
 
+Writing a video needs Node 22.18 or newer, and on Linux it needs glibc, so not
+Alpine. Frames and stills need Node 20 or newer, and they render on Alpine too.
+The encoder is an optional dependency that loads when you first use it.
+
 ## Quick example
 
 Import the `register` entry first. It installs the skia backend and the

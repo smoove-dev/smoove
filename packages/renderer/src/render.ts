@@ -11,6 +11,7 @@ import {
   type EncodeTarget,
   MediabunnyEncoder,
 } from "./encode.js";
+import { loadServerMedia } from "./media-server.js";
 import { registerFonts } from "./setup.js";
 import {
   type Fit,
@@ -117,6 +118,8 @@ async function runRender(
   comp.clearAudioAssets();
   const wantAudio = !opts.mute && hasAudioNodes(comp);
 
+  // Before the encoder, which opens the output file: a failure must not touch it.
+  await loadServerMedia();
   const encoder = new MediabunnyEncoder({
     width: size.width,
     height: size.height,

@@ -17,27 +17,51 @@ type Libraries = {
 
 let loading: Promise<Libraries> | null = null;
 
-/** Mediabunny plugged into FFmpeg through node-av, skia-canvas, and @smoove/media. */
+/** Mediabunny, skia-canvas and @smoove/media: enough to read images and file info. */
 export function loadMedia(): Promise<Libraries> {
   loading ??= (async () => {
     try {
-      const [mb, server, skia, media] = await Promise.all([
+      const [mb, skia, media, core] = await Promise.all([
         import("mediabunny"),
-        import("@mediabunny/server"),
         import("skia-canvas"),
         import("@smoove/media"),
+        import("@smoove/core"),
       ]);
-      server.registerMediabunnyServer();
+      // @smoove/media asks for the codecs when a file needs them. A WAV doesn't.
+      core.setDefaultMediaCodecLoader(async () => void (await loadCodecs()));
       return { mb, skia, media };
     } catch (err) {
       loading = null;
       throw new MediaError(
         "media-error",
-        `The media tools need mediabunny, @mediabunny/server and skia-canvas, which didn't load: ${err instanceof Error ? err.message : String(err)}. Reinstall @smoove/cli.`,
+        `The media tools need mediabunny and skia-canvas, which didn't load: ${messageOf(err)}. Reinstall @smoove/cli.`,
       );
     }
   })();
   return loading;
+}
+
+/**
+ * {@link loadMedia} with FFmpeg plugged into Mediabunny, for commands that
+ * decode or encode. FFmpeg comes from node-av, an optional dependency that has
+ * no build for some machines.
+ */
+export async function loadCodecs(): Promise<Libraries> {
+  const libraries = await loadMedia();
+  try {
+    const { registerMediabunnyServer } = await import("@mediabunny/server");
+    registerMediabunnyServer();
+  } catch (err) {
+    throw new MediaError(
+      "media-error",
+      `Decoding and encoding media needs the node-av package, which didn't load. It needs Node 22.18 or newer and, on Linux, glibc, so it doesn't work on Alpine. If this machine has both, reinstall @smoove/cli with its optional dependencies. The original error: ${messageOf(err)}`,
+    );
+  }
+  return libraries;
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 /** A Mediabunny input over a project-relative source. Dispose it when done. */

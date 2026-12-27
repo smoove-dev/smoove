@@ -143,6 +143,23 @@ setupServerRendering({
 });
 ```
 
+If your source decodes with Mediabunny, await `registerServerMedia()` at the start
+of its `load()`. Until then Mediabunny has no decoder for formats such as H.264:
+
+```ts
+import { registerServerMedia } from "@smoove/renderer";
+
+class MyDecoder implements VideoSource {
+  async load(src: string) {
+    await registerServerMedia();
+    // open the file and get the first frame
+  }
+  // the rest of VideoSource
+}
+```
+
+When `load()` rejects, every frame that shows the video throws that error.
+
 ## Shader transitions
 
 The geometric [transitions](/docs/transitions) (`fade`, `slide`, `wipe`, and the

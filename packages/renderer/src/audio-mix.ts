@@ -1,6 +1,7 @@
 import { ALL_FORMATS, AudioSampleSink, Input } from "mediabunny";
 import { AUDIO_CHANNELS, AUDIO_SAMPLE_RATE } from "./encode.js";
 import { makeInputSource } from "./media-input-source.js";
+import { loadServerMedia } from "./media-server.js";
 import type { AudioClip, VolumeKeyframe } from "./types.js";
 
 /**
@@ -21,6 +22,7 @@ export async function mixAudio(
   fromFrame = 0,
 ): Promise<Float32Array | null> {
   if (clips.length === 0) return null;
+  await loadServerMedia();
   const totalFrames = Math.ceil(totalSeconds * AUDIO_SAMPLE_RATE);
   const mix = new Float32Array(totalFrames * AUDIO_CHANNELS);
   let mixed = 0;

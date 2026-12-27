@@ -78,9 +78,12 @@ export {
   type ImageLoadOptions,
   type LoadedImage,
   loadFontFace,
+  loadMediaCodecs,
+  type MediaCodecLoader,
   setDefaultAudioSourceFactory,
   setDefaultFontLoader,
   setDefaultImageLoader,
+  setDefaultMediaCodecLoader,
   setDefaultVideoSourceFactory,
 } from "./engine/runtime-defaults.js";
 export {

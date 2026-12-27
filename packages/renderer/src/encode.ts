@@ -37,7 +37,8 @@ export interface EncoderOptions {
  * Single-pass video+audio encoder built on Mediabunny's {@link Output}. Replaces
  * the old two-pass ffmpeg flow (raw-RGBA pipe → temp file → mux): video frames
  * are added as {@link VideoSample}s, mixed audio as {@link AudioSample}s, and one
- * `finalize()` muxes the container — no temp files, no child processes.
+ * `finalize()` muxes the container — no temp files, no child processes. Await
+ * `loadServerMedia()` before creating one: the constructor opens the output file.
  */
 export class MediabunnyEncoder {
   private readonly _output: Output;

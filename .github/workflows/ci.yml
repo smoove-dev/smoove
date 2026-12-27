@@ -52,6 +52,9 @@ jobs:
       - run: pnpm --filter "@smoove/renderer..." run build
       # MP4 export must work with no GPU and no system libraries.
       - run: node scripts/smoke-slim.mjs --node ${{ matrix.node }}
+      # Frames must render where the encoder has no build (Node 20, Alpine).
+      - run: node scripts/smoke-slim.mjs --frames
+        if: matrix.node == 22
 
   check:
     runs-on: ubuntu-latest

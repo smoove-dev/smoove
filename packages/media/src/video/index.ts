@@ -83,6 +83,7 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
   private readonly _img: Konva.Image;
   // Reassigned on suspend/resume, so not readonly; `!` = set via _acquireSource().
   private _source!: VideoSource;
+  private _loading!: Promise<void>;
   private readonly _env: Environment;
   private readonly _factory: VideoSourceFactory;
   private _suspended = false;
@@ -161,7 +162,8 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
     this._source.onFrame(() => {
       this.getLayer()?.batchDraw();
     });
-    this._source.load(this._src).catch((err: unknown) => {
+    this._loading = this._source.load(this._src);
+    this._loading.catch((err: unknown) => {
       console.error("[smoove] Video load failed:", err);
     });
   }
@@ -259,6 +261,7 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
     };
     const ctx: VideoDriverContext = {
       source: this._source,
+      loading: this._loading,
       timing,
       comp,
       redraw: () => {

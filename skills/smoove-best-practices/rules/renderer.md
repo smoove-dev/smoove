@@ -89,6 +89,11 @@ generator of raw RGBA frames). For WebGL shader transitions, also
   node-av native builds silently don't run in a scaffolded app. Allow them
   (`pnpm.onlyBuiltDependencies` / `trustedDependencies` in the install root) and
   declare `skia-canvas` as an explicit dependency.
+- **"needs the node-av package, which didn't load".** Encoding, and frames that
+  show a `Video`, need Node 22.18+ and, on Linux, glibc (`node:22-slim`, not
+  Alpine). Other frames and stills render on Node 20+ and Alpine, but there an
+  `Audio` with `introspect` reads zero for compressed files such as MP3. Use a WAV.
+  The encoder is an optional dependency, so `--omit=optional` also removes it.
 - **This is Node-only.** Don't import `@smoove/renderer` into browser/SPA route
   modules. In a studio app, run it behind a server endpoint — see
   [studio.md](studio.md).

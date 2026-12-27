@@ -119,7 +119,7 @@ consumers never deep-import; internal moves just need the barrel repointed.
 | `pnpm format` | Biome auto-format |
 | `pnpm --filter @smoove/studio dev` | tsc watch for one package (swap the package name) |
 | `node scripts/smoke-browser.mjs` | Pack core, build it into a config-free Vite 6, 7 and 8 app, and run each in headless Chrome (needs `pnpm build` first; CI runs it) |
-| `node scripts/smoke-slim.mjs` | Pack the renderer, render an MP4 in `node:22-slim` and `node:26-slim`, and decode it back (needs `pnpm build` first and Docker; CI runs it on x64 and arm64) |
+| `node scripts/smoke-slim.mjs` | Pack the renderer, render an MP4 in `node:22-slim` and `node:26-slim`, and decode it back (needs `pnpm build` first and Docker; CI runs it on x64 and arm64). With `--frames`, render frames instead in `node:20-slim`, `node:20-alpine` and `node:22-alpine`, where the encoder doesn't load, and check the error for video |
 | `./scripts/smoke-create.sh` | Scaffold + install + build every create-smoove template (slow) |
 
 The `kitchen-sink` app imports each package's **built** entry (not source), so

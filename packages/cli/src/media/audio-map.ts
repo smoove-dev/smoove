@@ -177,6 +177,7 @@ export async function readAudioMap(
   try {
     env = await media.buildEnvelope(join(root, source));
   } catch (err) {
+    if (err instanceof MediaError) throw err;
     throw new MediaError(
       "unsupported-codec",
       `smoove couldn't decode the audio in ${source}: ${err instanceof Error ? err.message : String(err)}.`,

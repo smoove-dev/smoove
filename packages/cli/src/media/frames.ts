@@ -4,7 +4,7 @@
  */
 import type { CanvasRenderingContext2D as SkiaContext } from "skia-canvas";
 import { MediaError } from "./cache.js";
-import { loadMedia, openInput } from "./runtime.js";
+import { loadCodecs, openInput } from "./runtime.js";
 
 export interface Frame {
   /** The decoded frame's own time, which can differ a little from the time asked for. */
@@ -36,7 +36,7 @@ export async function* framesAt(
   times: number[],
   width: number,
 ): AsyncGenerator<Frame> {
-  const { mb, skia } = await loadMedia();
+  const { mb, skia } = await loadCodecs();
   const input = await openInput(root, source);
   try {
     const track = await videoTrack(input, source);
@@ -96,7 +96,7 @@ export async function keyframeTimes(
   source: string,
   times: number[],
 ): Promise<number[]> {
-  const { mb } = await loadMedia();
+  const { mb } = await loadCodecs();
   const input = await openInput(root, source);
   try {
     const packets = new mb.EncodedPacketSink(await videoTrack(input, source));

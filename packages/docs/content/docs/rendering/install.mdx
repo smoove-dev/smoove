@@ -14,13 +14,42 @@ npm install konva @smoove/core @smoove/renderer
 pnpm add konva @smoove/core @smoove/renderer
 ```
 
-<Callout type="warn" title="Native requirements">
-This package is Node-only. `skia-canvas` builds a native module, so the install
-machine needs a system C/C++ toolchain. Media decoding and encoding come from
-Mediabunny (`@mediabunny/server`, which uses prebuilt FFmpeg bindings), pulled in
-as dependencies, so there is no separate ffmpeg binary to install. None of this
-runs in the browser; use the [Player](/docs/player) there instead.
+This package doesn't run in the browser. Use the [Player](/docs/player) there.
+
+## Requirements
+
+Drawing frames and encoding video use two different native packages, and drawing
+runs in more places. Both come prebuilt, so you don't need a compiler or an ffmpeg
+binary.
+
+To render frames and stills, with `renderFrames` or `renderStill`, you need:
+
+- Node 20 or newer.
+- macOS, Windows or Linux, on x64 or arm64. Alpine works too.
+
+To write a video, with `renderComposition` or `renderToStream`, you need:
+
+- Node 22.18 or newer.
+- macOS, Windows or Linux, on x64 or arm64. Linux needs glibc, so use a Debian or
+  Ubuntu image. Alpine doesn't work.
+
+Reading media has the same requirements as writing a video. That covers frames that
+show a `Video`, and `introspect` on an `Audio` whose file is compressed, such as an
+MP3. An `Audio` without `introspect` doesn't matter to a frame, and WAV files can be
+analyzed anywhere.
+
+The encoder is [`node-av`](https://github.com/seydx/node-av), which brings FFmpeg.
+It loads the first time something needs it. If it can't, writing the video or
+rendering the frame throws an error that says why. Audio analysis logs that error
+instead, and the levels read as zero.
+
+<Callout type="info" title="Keep optional dependencies">
+The encoder is an optional dependency, so the install succeeds on machines it has
+no build for. If you install with `--omit=optional` (npm) or `--no-optional`
+(pnpm), you can render frames but not video.
 </Callout>
+
+## Set up
 
 Set up the server rendering backend once, before you build the composition:
 

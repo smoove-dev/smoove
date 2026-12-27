@@ -13,6 +13,8 @@ export { getMediaTime };
  */
 export type VideoDriverContext = {
   readonly source: VideoSource;
+  /** The source's `load()`. Rejects when the file can't be loaded. */
+  readonly loading: Promise<void>;
   readonly timing: VideoTiming;
   readonly comp: Composition;
   redraw(): void;

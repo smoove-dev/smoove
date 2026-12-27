@@ -164,6 +164,9 @@ for await (const { index, frame, data, width, height } of renderFrames(comp, { r
 }
 ```
 
+Frames don't need the video encoder, so this also runs on Node 20 and on Alpine. See
+[Requirements](/docs/rendering/install#requirements).
+
 To pipe an encoded video somewhere other than a file (an HTTP response, say), use
 `renderToStream(comp, opts)`. It returns `{ stream, done }`: a readable stream of a
 fragmented container and a promise that resolves with the `RenderResult`.
