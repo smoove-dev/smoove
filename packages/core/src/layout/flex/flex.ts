@@ -117,8 +117,8 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
 
     const root = FlexilyNode.create();
     applyContainerProps(root, group.attrs as FlexProps);
-    if (w > 0) root.setWidth(w);
-    if (h > 0) root.setHeight(h);
+    if (w !== undefined) root.setWidth(w);
+    if (h !== undefined) root.setHeight(h);
 
     const pairs: Pair[] = [];
     buildChildren(group.getChildren(), root, pairs, group.attrs.flexDirection ?? "row", {
@@ -126,7 +126,7 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
       attrs: group.attrs as FlexProps,
     });
 
-    root.calculateLayout(w > 0 ? w : undefined, h > 0 ? h : undefined, DIRECTION_LTR);
+    root.calculateLayout(w, h, DIRECTION_LTR);
 
     group._kmBoxWidth(root.getComputedWidth());
     group._kmBoxHeight(root.getComputedHeight());
@@ -152,22 +152,25 @@ type ParentRef = {
 
 /**
  * A root's size in px. A root has no flex parent, so `%` resolves against the
- * composition — `width: "100%"` fills the frame. No size means hug: return 0
- * (not the node's current Konva size), since falling back to the last-computed
- * size would pin a hugging root to its first-tick size.
+ * composition — `width: "100%"` fills the frame. No size means hug: return
+ * `undefined` (not the node's current Konva size), since falling back to the last-computed
+ * size would pin a hugging root to its first-tick size. An explicit 0 is a size,
+ * and so is a negative one, held at 0.
  */
 function rootSize(
   group: Konva.Group,
   size: SizeValue | undefined,
   axis: "width" | "height",
-): number {
+): number | undefined {
   const parsed = parseSize(size);
-  if (parsed?.kind === "px") return parsed.value;
-  if (parsed?.kind === "pct") {
+  if (!parsed) return undefined;
+  let px = parsed.value;
+  if (parsed.kind === "pct") {
     const comp = findComposition(group);
-    return comp ? (comp[axis]() * parsed.value) / 100 : 0;
+    if (!comp) return undefined;
+    px *= comp[axis]() / 100;
   }
-  return 0;
+  return Number.isNaN(px) ? undefined : Math.max(0, px);
 }
 
 export function buildChildren(

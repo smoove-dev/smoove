@@ -223,10 +223,24 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
    */
   override getClientRect(config: ClientRectConfig = {}): ClientRect {
     if (!this._hidesOverflow()) return super.getClientRect(config);
+    // `_bg` only takes a new size from layout, and reading a size runs any due.
+    this.width();
     const { skipTransform, relativeTo, ...skips } = config;
     // The background covers the whole box and carries the shadow.
     const own = this._bg.getClientRect({ ...skips, relativeTo: this });
     return skipTransform ? own : this._transformedRect(own, relativeTo);
+  }
+
+  /**
+   * As Konva's, less the background and border: the copy's constructor made its
+   * own, and copies of this Block's would paint over them.
+   */
+  override clone(attrs?: Partial<BlockConfig>): this {
+    const copy = Konva.Node.prototype.clone.call(this, attrs) as this;
+    for (const child of this.getChildren()) {
+      if (!child.attrs.__blockChrome) copy.add(child.clone());
+    }
+    return copy;
   }
 
   private _hidesOverflow(): boolean {

@@ -399,4 +399,23 @@ describe("Block overflow", () => {
     expect(block.getClientRect().width).toBeGreaterThanOrEqual(120);
     expect(block.getClientRect({ skipShadow: true }).width).toBe(100);
   });
+
+  it("lays out before reporting its rect or caching", () => {
+    const hugging = () => {
+      const child = new Rect({ width: 50, height: 50, fill: RED });
+      const block = new Block({ overflow: "hidden" });
+      block.add(child);
+      return { block, child };
+    };
+    const fresh = hugging();
+    expect(fresh.block.getClientRect()).toMatchObject({ width: 50, height: 50 });
+
+    const { block, child } = hugging();
+    const { comp } = scene(block);
+    child.width(120);
+    expect(block.getClientRect().width).toBe(120);
+    child.width(150);
+    block.cache();
+    expect(at(comp, 140, 25)).toBe(RED);
+  });
 });
