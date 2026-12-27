@@ -27,6 +27,28 @@ jobs:
       # A plain Vite app must bundle and run @smoove/core with no setup.
       - run: node scripts/smoke-browser.mjs
 
+  slim-render:
+    # FFmpeg picks its encoder by CPU, so each one renders on its own hardware.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+        node: [22, 26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      # --ignore-scripts: only tsc runs here; the container installs its own
+      # native packages
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --filter "@smoove/renderer..." run build
+      # MP4 export must work with no GPU and no system libraries.
+      - run: node scripts/smoke-slim.mjs --node ${{ matrix.node }}
+
   check:
     runs-on: ubuntu-latest
     steps:
