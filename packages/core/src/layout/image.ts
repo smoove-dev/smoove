@@ -170,15 +170,16 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
     // size, not a fixed width/height, so `flexGrow`, `flexBasis` and
     // `alignItems: "stretch"` can still resize it, the way CSS treats an image's
     // natural size as a starting point.
-    if (w === undefined && h === undefined) {
-      const src = this._source;
-      if (src && src.naturalWidth > 0 && src.naturalHeight > 0) {
-        const size = { width: src.naturalWidth, height: src.naturalHeight };
-        node.setMeasureFunc(() => size);
-        return;
-      }
-    }
-    applySize(node, w, h);
+    if (w === undefined && h === undefined) this._kmMeasureNatural(node);
+    else applySize(node, w, h);
+  }
+
+  /** @internal — {@link KMLayoutNode}: size to the bitmap, where no size is set. */
+  _kmMeasureNatural(node: FlexilyNode): void {
+    const src = this._source;
+    if (!src || src.naturalWidth <= 0 || src.naturalHeight <= 0) return;
+    const size = { width: src.naturalWidth, height: src.naturalHeight };
+    node.setMeasureFunc(() => size);
   }
 
   /** @internal — {@link KMLayoutNode}: write the computed box back + re-fit the bitmap. */

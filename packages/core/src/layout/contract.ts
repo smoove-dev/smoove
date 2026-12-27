@@ -43,6 +43,8 @@ export interface KMLayoutNode {
   readonly _kmRole: "container" | "leaf";
   /** Leaf-only: configure this node's flexily size + intrinsic measure func. */
   _kmMeasure?(flexNode: FlexilyNode, ctx: MeasureContext): void;
+  /** Leaf-only: measure at the natural size, for a percentage that counts as `auto`. */
+  _kmMeasureNatural?(flexNode: FlexilyNode): void;
   /** Write the computed box back onto the Konva node (+ internal relayout). */
   _kmPlace(box: LayoutBox): void;
   /** Container-only: lay self out as a standalone flex root (called by Sequence). */

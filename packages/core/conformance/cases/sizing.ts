@@ -69,6 +69,65 @@ export const sizingCases: LayoutCase[] = [
     },
   },
   {
+    id: "size-percent-in-hug-row",
+    group: "Sizing",
+    title: 'width: "50%" in a row that hugs',
+    note:
+      "The row is sized with the child counted at its content width (100 + 60), " +
+      "then the child takes half of that.",
+    build: (root) => {
+      root.setAttrs({ flexDirection: "row", alignItems: "flex-start" });
+      const hug = new Block({ name: "hug", flexDirection: "row", background: "#1f2937" });
+      const half = new Block({ name: "half", width: "50%", height: 40, background: "#4ea1ff" });
+      half.add(new Block({ width: 100, height: 10, background: "#b5179e" }));
+      hug.add(half);
+      hug.add(new Block({ name: "fixed", width: 60, height: 60, background: "#7ee787" }));
+      root.add(hug);
+    },
+    expect: (p) => {
+      expect(p.box(".hug")).toMatchObject({ width: 160, height: 60 });
+      expect(p.box(".half")).toMatchObject({ x: 0, width: 80 });
+      expect(p.box(".fixed")).toMatchObject({ x: 80, width: 60 });
+    },
+  },
+  {
+    id: "size-percent-across-hug-column",
+    group: "Sizing",
+    title: 'width: "50%" in a column that hugs',
+    note: "The 60px sibling sets the column's width, and the percentage takes half of it.",
+    build: (root) => {
+      root.setAttrs({ flexDirection: "row", alignItems: "flex-start" });
+      const hug = new Block({ name: "hug", flexDirection: "column", background: "#1f2937" });
+      hug.add(new Block({ name: "half", width: "50%", height: 40, background: "#4ea1ff" }));
+      hug.add(new Block({ name: "fixed", width: 60, height: 60, background: "#7ee787" }));
+      root.add(hug);
+    },
+    expect: (p) => {
+      expect(p.box(".hug")).toMatchObject({ width: 60, height: 100 });
+      expect(p.box(".half")).toMatchObject({ width: 30, height: 40 });
+    },
+  },
+  {
+    id: "size-percent-height-in-hug-column",
+    group: "Sizing",
+    title: 'height: "50%" in a column that hugs',
+    note: "A percentage height has nothing to resolve against here, so it counts as auto.",
+    build: (root) => {
+      root.setAttrs({ flexDirection: "row", alignItems: "flex-start" });
+      const hug = new Block({ name: "hug", flexDirection: "column", background: "#1f2937" });
+      const half = new Block({ name: "half", width: 40, height: "50%", background: "#4ea1ff" });
+      half.add(new Block({ width: 10, height: 100, background: "#b5179e" }));
+      hug.add(half);
+      hug.add(new Block({ name: "fixed", width: 60, height: 60, background: "#7ee787" }));
+      root.add(hug);
+    },
+    expect: (p) => {
+      expect(p.box(".hug")).toMatchObject({ width: 60, height: 160 });
+      expect(p.box(".half")).toMatchObject({ y: 0, height: 100 });
+      expect(p.box(".fixed")).toMatchObject({ y: 100, height: 60 });
+    },
+  },
+  {
     id: "size-grow-equal",
     group: "Sizing",
     title: "flexGrow splits free space evenly",

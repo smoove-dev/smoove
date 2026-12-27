@@ -81,6 +81,10 @@ panel.add(new Rect({ width: "100%", height: 40, fill: "#4ea1ff" })); // full wid
 panel.add(new Rect({ width: "50%", height: 40, fill: "#b5179e" }));  // half width
 ```
 
+In a container with no size of its own, a percentage follows CSS. The container
+hugs its content first, counting the child at its content size, and a percentage
+width is then a share of that. A percentage height counts as `"auto"` there.
+
 A child with no explicit size lays out at its intrinsic size (a shape's
 `getSelfRect`, a text node's measured box). Percentage sizes and the flex child
 props are the part raw `Konva.*` nodes can't express, which is the main reason to
