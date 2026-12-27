@@ -9,6 +9,7 @@ import {
   resolveLevels,
   takesSpacing,
 } from "./bidi.js";
+import { canvasFont } from "./font-family.js";
 import { alignOffset, type LineRange, mapLines } from "./geometry.js";
 import { baselineOffset } from "./ink.js";
 import type { TextAlign, TextDirection } from "./types.js";
@@ -74,6 +75,10 @@ export class LineText extends Konva.Text {
   spacedCount(s: string): number {
     const chars = stringToArray(s);
     return needsBidi(s, "ltr") ? chars.filter(takesSpacing).length : chars.length;
+  }
+
+  override _getContextFont(): string {
+    return canvasFont(this);
   }
 
   override _setTextData(): void {

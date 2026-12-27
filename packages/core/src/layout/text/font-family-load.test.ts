@@ -1,5 +1,7 @@
+import Konva from "konva";
 import { FontLibrary } from "skia-canvas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TextPath } from "../shapes.js";
 import { Font } from "./font.js";
 import { Text } from "./text.js";
 
@@ -9,6 +11,7 @@ const LORA = new URL("../../test/fixtures/lora-400-normal.woff2", import.meta.ur
  * Stands in for a page whose `@font-face` rules split a family by
  * `unicode-range`: a request loads only the files its text needs, and a request
  * without text means a single space, as in the browser. Requests settle by hand.
+ * An unquoted family word that starts with a digit is a syntax error, as in CSS.
  */
 class SplitFonts {
   readonly requests: { font: string; text: string }[] = [];
@@ -21,11 +24,18 @@ class SplitFonts {
     ];
   }
 
-  check(_font: string, text = " "): boolean {
+  private _parse(font: string): void {
+    const families = font.slice(font.indexOf("px ") + 3).replace(/"[^"]*"|'[^']*'/g, "quoted");
+    if (/(^|[\s,])\d/.test(families)) throw new SyntaxError(`Could not resolve '${font}'`);
+  }
+
+  check(font: string, text = " "): boolean {
+    this._parse(font);
     return this._files(text).every((f) => this._loaded.has(f));
   }
 
   load(font: string, text = " "): Promise<unknown[]> {
+    this._parse(font);
     this.requests.push({ font, text });
     return new Promise((resolve, reject) => {
       this._pending.push((ok) => {
@@ -129,5 +139,71 @@ describe("Text with a bare fontFamily loads the files its text needs", () => {
     expect(label._kmProbeText().font.loaded).toBe(true);
     label.setText("שלום");
     expect(label._kmProbeText().font.loaded).toBe(false);
+  });
+});
+
+describe("Text quotes the family names CSS can't read bare", () => {
+  it.each([
+    ["a word that starts with a digit", "Source Sans 3", '"Source Sans 3"'],
+    ["a single word that starts with a digit", "8bit", '"8bit"'],
+    ["one such name in a list", "Inter, Source Sans 3, serif", 'Inter, "Source Sans 3", serif'],
+    ["spaces around names", "  Source Sans 3 ,serif ", '"Source Sans 3", serif'],
+    ["two spaces inside a name", "My  Font", '"My  Font"'],
+    ["a line break inside a name", "Source\n  Sans 3", '"Source Sans 3"'],
+    ["other characters CSS rejects", "M+ Rounded", '"M+ Rounded"'],
+    ["a plain list", "Open Sans, sans-serif", '"Open Sans", sans-serif'],
+    ["generic names", "system-ui, -apple-system, serif", "system-ui, -apple-system, serif"],
+    ["names outside ASCII", "游ゴシック", "游ゴシック"],
+    ["reserved CSS words", "Default, revert-layer, serif", '"Default", "revert-layer", serif'],
+    ["apostrophes in names", "Kid's Font, Bob's Font", `"Kid's Font", "Bob's Font"`],
+    ["double quotes", '"Source Sans 3", serif', '"Source Sans 3", serif'],
+    ["single quotes", "'Source Sans 3', serif", "'Source Sans 3', serif"],
+    ["a comma inside quotes", "'Sans, 3', Exo 2", `'Sans, 3', "Exo 2"`],
+  ])("%s", (_case, fontFamily, expected) => {
+    new Text({ text: "Hello", fontFamily, fontSize: 40 });
+    expect(fonts.requests.map((r) => r.font)).toEqual([`normal 40px ${expected}`]);
+  });
+
+  it("reports whether such a face is loaded", async () => {
+    const label = new Text({ text: "Hello", fontFamily: "Source Sans 3", fontSize: 40 });
+    expect(label._kmProbeText().font.loaded).toBe(false);
+    await fonts.settle();
+    expect(label._kmProbeText().font.loaded).toBe(true);
+  });
+});
+
+// skia accepts the bare name, so these check the string the canvas gets.
+describe("Konva measures and draws with the same quotes", () => {
+  const canvasFonts = (label: Text) =>
+    label
+      .find((n: Konva.Node) => n instanceof Konva.Text)
+      .map((n) => (n as Konva.Text)._getContextFont());
+
+  it("for a bare fontFamily", () => {
+    const label = new Text({ text: "Hello", fontFamily: "8bit, serif", fontSize: 40 });
+    const fonts = canvasFonts(label);
+    expect(new Set(fonts)).toEqual(new Set(['normal normal 40px "8bit", serif']));
+    expect(label._kmProbeText().font.family).toBe("8bit, serif");
+  });
+
+  it("for a declarative font", () => {
+    const font = new Font({ family: "8bit", faces: [{ src: LORA, weight: 700 }] });
+    vi.spyOn(font, "load").mockResolvedValue();
+    const label = new Text({ text: "Hello", font, fontSize: 40 });
+    expect(new Set(canvasFonts(label))).toEqual(new Set(['700 normal 40px "8bit"']));
+  });
+
+  it("finds a font registered under a name with two spaces", () => {
+    FontLibrary.use("Spaced  Lora", [LORA]);
+    FontLibrary.use("SpacedReference", [LORA]);
+    const width = (fontFamily: string) =>
+      new Text({ text: "Hello wide World", fontFamily, fontSize: 40 }).width();
+    expect(width("SpacedReference")).not.toBeCloseTo(width("Not Registered"), 0);
+    expect(width("Spaced  Lora")).toBeCloseTo(width("SpacedReference"), 3);
+  });
+
+  it("for a TextPath", () => {
+    const path = new TextPath({ data: "M0 0 L200 0", text: "Hello", fontFamily: "8bit" });
+    expect(path._getContextFont()).toBe('normal normal 12px "8bit"');
   });
 });

@@ -16,6 +16,7 @@ import { type Measurement, type MeasureOptions, measure as measureNode } from ".
 import { declaredHeight, declaredWidth, Sized } from "../size.js";
 import { caretEdge, coveredSpans } from "./bidi.js";
 import { Font, type FontFaceRef } from "./font.js";
+import { cssFontFamily } from "./font-family.js";
 import {
   alignOffset,
   buildWordIndex,
@@ -52,6 +53,11 @@ function konvaFontStyle(weight: string, style: string): string {
   return parts.length > 0 ? parts.join(" ") : "normal";
 }
 
+/** The CSS `font` shorthand for `document.fonts`: `<style/weight> <size>px <family>`. */
+function fontShorthand(fontStyle: string, fontSize: number, fontFamily: string): string {
+  return `${fontStyle || "normal"} ${fontSize || 16}px ${cssFontFamily(fontFamily)}`;
+}
+
 /**
  * Best-effort readiness for a bare `fontFamily` string. Canvas text does not
  * trigger `@font-face` loading, so an unsized `Text` measures against a fallback
@@ -72,8 +78,7 @@ function whenFontFamilyReady(
 ): Promise<unknown> | null {
   const fonts = (globalThis as { document?: { fonts?: FontFaceSet } }).document?.fonts;
   if (!fonts?.load) return null;
-  // A valid CSS `font` shorthand: `<style/weight> <size>px <family>`.
-  const shorthand = `${fontStyle || "normal"} ${fontSize || 16}px ${fontFamily}`;
+  const shorthand = fontShorthand(fontStyle, fontSize, fontFamily);
   try {
     if (fonts.check(shorthand, text)) return null;
     return fonts.load(shorthand, text);
@@ -92,7 +97,7 @@ function fontFamilyLoaded(
   const fonts = (globalThis as { document?: { fonts?: FontFaceSet } }).document?.fonts;
   if (!fonts?.check) return null;
   try {
-    return fonts.check(`${fontStyle || "normal"} ${fontSize || 16}px ${fontFamily}`, text);
+    return fonts.check(fontShorthand(fontStyle, fontSize, fontFamily), text);
   } catch {
     return null;
   }

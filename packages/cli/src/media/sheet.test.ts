@@ -96,12 +96,14 @@ describe("media_sheet", () => {
   });
 
   it("snaps tiles to keyframes unless exact", async () => {
+    // A still picture, because x264 adds a keyframe of its own wherever it sees
+    // a scene cut, and a flat color that changes looks like one.
     await writeMp4(join(project.root, "footage/gop.mp4"), {
       seconds: 8,
       fps: 10,
       width: 64,
       height: 64,
-      color: (t) => [Math.round(t * 30), 0, 0],
+      color: solid([120, 0, 0]),
       keyframeEvery: 2,
     });
     const snapped = await runMediaSheet(ctx(), { source: "footage/gop.mp4", tiles: 4 });

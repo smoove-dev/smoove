@@ -124,6 +124,7 @@ export {
   type EdgeColor,
   type GradientBackground,
   type GradientStop,
+  type Overflow,
   type ShadowProps,
 } from "./layout/block.js";
 export {
