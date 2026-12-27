@@ -1,5 +1,84 @@
 # @smoove/core
 
+## 0.6.0
+
+### Minor Changes
+
+- [#86](https://github.com/smoove-dev/smoove/pull/86) [`7bad6fc`](https://github.com/smoove-dev/smoove/commit/7bad6fcb102eecb8e5b90282fa97ce0124199710) Thanks [@shemi](https://github.com/shemi)! - **Breaking:** a root `Flex` or `Block` with a `width` or `height` of `0` or `"0%"` is now that size. A root is one added straight to a `Sequence`, `Clip` or `Group`. It used to size to its content instead, so a box growing from 0 showed at full size on its first frame. Negative sizes changed the same way and now count as 0.
+
+  If you passed `0` to size a root to its content, leave the size out or pass `"auto"`:
+
+  ```ts
+  new Flex({ width: 0 }); // before: as wide as its content. Now: 0 wide
+  new Flex({ width: "auto" }); // as wide as its content
+  ```
+
+  A `Flex` or `Block` inside another one already worked this way.
+
+### Patch Changes
+
+- [#86](https://github.com/smoove-dev/smoove/pull/86) [`7bad6fc`](https://github.com/smoove-dev/smoove/commit/7bad6fcb102eecb8e5b90282fa97ce0124199710) Thanks [@shemi](https://github.com/shemi)! - `block.clone()` paints its own background and border. The clone used to draw the original's border, and changes to the clone's background stayed hidden. `removeChildren()` and `destroyChildren()` on a `Block` keep its background and border too.
+
+- [#86](https://github.com/smoove-dev/smoove/pull/86) [`7bad6fc`](https://github.com/smoove-dev/smoove/commit/7bad6fcb102eecb8e5b90282fa97ce0124199710) Thanks [@shemi](https://github.com/shemi)! - `Block` takes `overflow: "hidden"`, which cuts its children to the box, rounded corners included:
+
+  ```ts
+  const card = new Block({
+    width: 400,
+    height: 300,
+    cornerRadius: 24,
+    overflow: "hidden",
+  });
+  card.add(photo);
+  ```
+
+  The cut follows the inside of the border, as in CSS, and the Block's own shadow and border stay whole. The default is `"visible"`, so existing Blocks draw as before.
+
+  The layout checks behind `smoove agent check` judge only the part of a photo or text that such a Block shows, so a clipped photo no longer warns about running off the canvas.
+
+- [#85](https://github.com/smoove-dev/smoove/pull/85) [`af347f7`](https://github.com/smoove-dev/smoove/commit/af347f71d2b86d38b278442288ca4b3e0c1ddd66) Thanks [@shemi](https://github.com/shemi)! - `Image` takes a `crossOrigin` option: `"anonymous"` (the default, as before), `"use-credentials"` or `null`. With `null`, an image shows even when its host sends no `Access-Control-Allow-Origin` header.
+
+  ```ts
+  new Image({
+    width: 320,
+    height: 200,
+    src: "https://images.example.com/card.png",
+    crossOrigin: null,
+  });
+  ```
+
+  `null` taints the canvas, so the browser won't let the page read its pixels. Effects that need them are skipped with an error in the console, shader transitions fall back to `fade()`, and `toDataURL()` on a captured frame throws. A mark drawn in the studio still reaches your agent, with a placeholder picture, and `smoove agent check` warns with `layout/contrast-unchecked` about each text whose contrast it could not check. Playback keeps going, and effects on other nodes are not affected. Server rendering ignores the option.
+
+  A custom image loader receives `{ crossOrigin }` as a second argument when the option is set. Loaders that take only `src` work unchanged.
+
+- [#89](https://github.com/smoove-dev/smoove/pull/89) [`b3b956a`](https://github.com/smoove-dev/smoove/commit/b3b956ab6f9f68d27e6492a5f02b9613d054df5c) Thanks [@shemi](https://github.com/shemi)! - A child with a percentage size works in a `Flex` or `Block` that hugs its content. The container used to get a width or height of `NaN`, and the child was 0 wide.
+
+  ```ts
+  const row = new Flex({ height: 100 }); // no width, so it hugs
+  row.add(new Block({ width: "50%", height: 40 }));
+  row.add(new Block({ width: 60, height: 60 }));
+  row.width(); // 60, and the first child is 30 wide
+  ```
+
+  Sizes now follow CSS. The container is sized first, with the child counted at its content size, and a percentage width is then a share of the result. A percentage height counts as `"auto"` unless something other than the content sets the container's height. An image with a percentage on one side keeps its ratio.
+
+  Inside an item that grows in a sized container, a percentage is still a share of the size the item grows to, so text wraps there as before. A percentage followed by another child no longer breaks such an item.
+
+- [#84](https://github.com/smoove-dev/smoove/pull/84) [`69295fd`](https://github.com/smoove-dev/smoove/commit/69295fdf567d2f652b0ca991e318d5edfc5acd3e) Thanks [@shemi](https://github.com/shemi)! - Font names with a word that starts with a digit now work in the browser. The browser rejected these names because they went in without quotes.
+
+  - `Text` loads and measures a plain `fontFamily` such as `Source Sans 3`. It used to keep the width of a fallback font.
+  - `Text` and `TextPath` measure and draw one-word names such as `8bit` in the right font, including from a `Font` node.
+
+  Text in these fonts can change width, so lines may wrap differently and anything placed around the text can move.
+
+- [#88](https://github.com/smoove-dev/smoove/pull/88) [`5243b8d`](https://github.com/smoove-dev/smoove/commit/5243b8d1a5262e92acd7b77e59365ea0d31c6029) Thanks [@shemi](https://github.com/shemi)! - `Flex` and `Block` take a `direction`. Set it to `"rtl"` and rows start at the right, and a column's `flex-start` and `flex-end` swap sides. Every `Flex`, `Block` and `Text` inside inherits it, unless it sets its own.
+
+  ```ts
+  const row = new Flex({ width: 600, direction: "rtl", gap: 16 });
+  row.add(icon, new Text({ text: "שלום world!", fontSize: 32 }));
+  ```
+
+  Padding, margins, borders and corner radii keep the side they name. The default is `"ltr"`, and left-to-right layouts come out the same as before, with one fix: a `Text` with a `maxWidth` that is centered, right-aligned or right-to-left is now painted inside its box in a `Flex` or `Block`.
+
 ## 0.5.6
 
 ### Patch Changes
