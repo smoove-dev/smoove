@@ -15,6 +15,7 @@ import {
 import { open, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { Audio, Video } from "@smoove/media";
 import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -25,6 +26,11 @@ import { makeComp, writeWav } from "./test/media-fixtures.js";
 vi.mock("node:fs/promises", async (importActual) => {
   const actual = await importActual<typeof import("node:fs/promises")>();
   return { ...actual, rename: vi.fn(actual.rename) };
+});
+
+vi.mock("node:stream/promises", async (importActual) => {
+  const actual = await importActual<typeof import("node:stream/promises")>();
+  return { ...actual, pipeline: vi.fn(actual.pipeline) };
 });
 
 const posix = process.platform !== "win32";
@@ -233,4 +239,24 @@ it.runIf(posix)("rejects a pipe before the first frame", async () => {
   const pipe = join(dir, "pipe");
   execFileSync("mkfifo", [pipe]);
   await expect(renderComposition(makeComp(), { output: pipe })).rejects.toThrow(/renderToStream/);
+});
+
+it("says that the old file may be damaged when the copy into place fails", async () => {
+  failRename("EBUSY");
+  // The copy is a stream, and only this write goes through one.
+  vi.mocked(pipeline).mockRejectedValueOnce(new Error("ENOSPC"));
+  await expect(renderComposition(makeComp(), { output })).rejects.toThrow(
+    /may now hold only part of the video.*whole video is at ".+\.tmp"/,
+  );
+});
+
+it("doesn't point to a finished video that is gone", async () => {
+  const folder = join(dir, "exports");
+  mkdirSync(folder);
+  const render = renderComposition(makeComp(), {
+    output: join(folder, "out.mp4"),
+    onProgress: ({ frame }) => frame === 5 && rmSync(folder, { recursive: true }),
+  });
+  await expect(render).rejects.toThrow(/ENOENT/);
+  await expect(render).rejects.not.toThrow(/video is at/);
 });

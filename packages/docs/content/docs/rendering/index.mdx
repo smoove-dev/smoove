@@ -6,7 +6,8 @@ description: Export a composition to an MP4 file from Node with renderCompositio
 `renderComposition` turns a composition into a video file. It walks the frame
 clock the same way the player does, rasterizes each frame with skia-canvas, and
 encodes the result with [Mediabunny](https://mediabunny.dev) in a single
-in-process pass, with no ffmpeg binary. The whole pipeline runs in Node, so the composition you preview in the browser is the file you ship.
+in-process pass, with no ffmpeg binary. The whole pipeline runs in Node, so the
+composition you preview in the browser is the file you ship.
 
 <Callout type="info" title="Install it first">
 Rendering lives in `@smoove/renderer`, a separate Node-only package. See
@@ -144,8 +145,13 @@ to `output` once it is complete. That has a few effects:
 - The file at `output` doesn't grow while the render runs.
 - If the process is killed, the hidden file stays behind. You can delete it.
 
-If the folder isn't writable but the existing file is, the video is written straight into
-that file. A failed render then leaves it incomplete.
+Two cases can still damage the old file:
+
+- The folder isn't writable, but the existing file is. The video is then written straight
+  into that file, and a failure while writing leaves it incomplete.
+- The existing file can't be replaced, such as a single file mounted into a container. The
+  finished video is then copied into it. If the copy fails, the error says where the whole
+  video is.
 
 ## A single frame
 

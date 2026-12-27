@@ -1,4 +1,3 @@
-import type { FileHandle } from "node:fs/promises";
 import type { Writable } from "node:stream";
 import {
   AppendOnlyStreamTarget,
@@ -13,6 +12,7 @@ import {
   VideoSampleSource,
   WebMOutputFormat,
 } from "mediabunny";
+import type { OutputFile } from "./output-file.js";
 import { preferX264 } from "./software-h264.js";
 import type { QualityConfig } from "./types.js";
 
@@ -21,8 +21,8 @@ export const AUDIO_SAMPLE_RATE = 48_000;
 export const AUDIO_CHANNELS = 2;
 
 export type EncodeTarget =
-  /** An open file. The caller closes it, after `finalize()` or `cancel()`. */
-  | { kind: "file"; handle: FileHandle }
+  /** An open file. The caller commits or discards it, after `finalize()` or `cancel()`. */
+  | { kind: "file"; file: OutputFile }
   /** A node stream to pipe a fragmented container into (for `renderToStream`). */
   | { kind: "stream"; writable: Writable };
 
@@ -56,10 +56,16 @@ export class MediabunnyEncoder {
     this._height = opts.height;
 
     const streaming = opts.target.kind === "stream";
-    const target: Target =
-      opts.target.kind === "file"
-        ? new StreamTarget(fileHandleToWeb(opts.target.handle), { chunked: true })
-        : new AppendOnlyStreamTarget(nodeWritableToWeb(opts.target.writable));
+    let target: Target;
+    if (opts.target.kind === "file") {
+      const { file } = opts.target;
+      const writable = new WritableStream<StreamTargetChunk>({
+        write: ({ data, position }) => file.write(data, position),
+      });
+      target = new StreamTarget(writable, { chunked: true });
+    } else {
+      target = new AppendOnlyStreamTarget(nodeWritableToWeb(opts.target.writable));
+    }
 
     // Streaming wants a sequential, fragmented container; files get an
     // in-memory fast-start so the moov atom lands up front (web-playable).
@@ -131,21 +137,6 @@ export class MediabunnyEncoder {
   cancel(): Promise<void> {
     return this._output.cancel();
   }
-}
-
-/** Write a container's chunks into an open file, each at its own position. */
-function fileHandleToWeb(handle: FileHandle): WritableStream<StreamTargetChunk> {
-  return new WritableStream<StreamTargetChunk>({
-    async write({ data, position }) {
-      // A disk that fills up can store part of the data, and only fail the next write.
-      let done = 0;
-      while (done < data.byteLength) {
-        const left = data.byteLength - done;
-        const { bytesWritten } = await handle.write(data, done, left, position + done);
-        done += bytesWritten;
-      }
-    },
-  });
 }
 
 /** Bridge a node {@link Writable} to a web {@link WritableStream} for streaming targets. */

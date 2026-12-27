@@ -208,7 +208,7 @@ export async function renderComposition(
   const file = await openOutputFile(opts.output);
   let result: Omit<RenderResult, "output">;
   try {
-    result = await runRender(comp, opts, { kind: "file", handle: file.handle });
+    result = await runRender(comp, opts, { kind: "file", file });
     throwIfAborted(opts.signal);
   } catch (err) {
     // A failed cleanup must not hide why the render failed.

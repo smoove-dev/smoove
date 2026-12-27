@@ -2,7 +2,7 @@
 "@smoove/renderer": patch
 ---
 
-`renderComposition` no longer empties an existing file when the export fails or is aborted. It writes to a hidden temporary file in the same folder and moves it to `output` once the video is complete, so the disk needs room for both. If the folder isn't writable, it writes straight into the existing file, as before.
+`renderComposition` no longer empties an existing file when the export fails or is aborted. It writes to a hidden temporary file in the same folder and moves it to `output` once the video is complete, so the disk needs room for both. If the folder isn't writable, it writes straight into the existing file, as before, and a failure while writing can still damage that file.
 
 A disk that fills up during an export now gives an error. On Linux it could leave a cut-off video and report success.
 
