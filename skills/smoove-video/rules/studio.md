@@ -135,7 +135,9 @@ left:
 
 Everything else is a warning: text off the canvas (`layout/off-canvas`) or,
 on a vertical canvas, outside the safe zone (`layout/safe-zone`), contrast
-below the floor (`layout/contrast`, with a palette color that passes), a
+below the floor (`layout/contrast`, with a palette color that passes), text
+whose contrast couldn't be checked (`layout/contrast-unchecked`, see
+[media.md](media.md)), a
 stretch of more than two seconds where nothing moves (`motion/frozen`),
 colors outside the palette (`style/color`), fonts that weren't declared
 (`style/font`), and text drawn in a fallback face (`style/fallback-font`).

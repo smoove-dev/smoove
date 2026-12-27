@@ -1,5 +1,5 @@
 import Konva from "konva";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { interpolate } from "../animation/interpolate.js";
 import { Composition } from "../engine/composition.js";
 import { plan } from "../engine/marker.js";
@@ -217,6 +217,29 @@ describe("the allow list", () => {
       "layout/off-canvas",
       "bleeds off the edge on purpose",
     ]);
+  });
+
+  it("can allow text whose contrast couldn't be checked", async () => {
+    const { comp } = build();
+    const proto = Object.getPrototypeOf(Konva.Util.createCanvasElement().getContext("2d"));
+    const read = vi.spyOn(proto, "getImageData").mockImplementation(() => {
+      throw Object.assign(new Error("tainted"), { name: "SecurityError" });
+    });
+    try {
+      const open = await runChecks(comp, null, { groups: ["layout"] });
+      expect(codes(open)).toContain("layout/contrast-unchecked");
+      const checks = defineChecks(comp, {
+        allow: [
+          { select: ".title", checks: ["layout/contrast-unchecked"], reason: "photo host" },
+          { select: ".tagline", checks: ["layout/contrast-unchecked"], reason: "photo host" },
+        ],
+      });
+      const r = await runChecks(comp, checks, { groups: ["layout"] });
+      expect(codes(r)).not.toContain("layout/contrast-unchecked");
+      expect(r.allowed.map((a) => a.code)).toContain("layout/contrast-unchecked");
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("limits an entry to its beats", async () => {

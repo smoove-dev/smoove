@@ -1,6 +1,7 @@
 import Konva from "konva";
 import { SceneCanvas } from "konva/lib/Canvas.js";
 import { Factory } from "konva/lib/Factory.js";
+import { clearCanvas } from "../engine/clear-canvas.js";
 import { getCompositor } from "../gl/compositor.js";
 import {
   type EffectFrameContext,
@@ -103,6 +104,7 @@ export function coalesce(passes: readonly EffectPass[]): PassGroup[] {
 const ORIGINAL = Symbol("smoove.fx.drawScene");
 const DRAWING = Symbol("smoove.fx.drawing");
 const WARNED = Symbol("smoove.fx.warnedNoGl");
+const WARNED_TAINT = Symbol("smoove.fx.warnedTaint");
 const ATTACHED = Symbol("smoove.fx.attached");
 
 /**
@@ -131,6 +133,7 @@ type Hooked = Konva.Node & {
   [ORIGINAL]?: DrawScene;
   [DRAWING]?: boolean;
   [WARNED]?: boolean;
+  [WARNED_TAINT]?: boolean;
   [ATTACHED]?: Set<SmooveEffect>;
 };
 
@@ -211,23 +214,6 @@ function workCanvas(
 
 function rawOf(canvas: SceneCanvasLike): RawContext {
   return (canvas.getContext() as unknown as { _context: RawContext })._context;
-}
-
-/**
- * Truncate a pooled canvas back to empty.
- *
- * `reset()` is preferred over `clearRect` because skia-canvas accumulates a
- * display list that `clearRect` only appends to — long-lived pooled canvases
- * would otherwise replay their entire history on every pixel read (see
- * `doc/effects-performance-research.md`, S0).
- */
-function truncate(raw: RawContext, width: number, height: number): void {
-  if (typeof raw.reset === "function") {
-    raw.reset();
-    return;
-  }
-  raw.setTransform(1, 0, 0, 1, 0, 0);
-  raw.clearRect(0, 0, width, height);
 }
 
 /**
@@ -361,7 +347,7 @@ function drawNodeWithEffects(
   const groups = coalesce(chain.flatMap((effect) => effect.passes(fc)));
   const work = workCanvas(region.width, region.height, pixelRatio, needsReadback(groups));
   const raw = rawOf(work);
-  truncate(raw, region.width, region.height);
+  clearCanvas(work._canvas, raw);
 
   // Capture: Konva draws in CSS px, the region is device px.
   //
@@ -413,6 +399,28 @@ export function createCpuCanvas(width: number, height: number): HTMLCanvasElemen
   return canvas;
 }
 
+/** True for the error a browser throws when a page reads a tainted canvas. */
+function isTaintError(err: unknown): boolean {
+  return (err as Error | undefined)?.name === "SecurityError";
+}
+
+function warnTainted(node: Konva.Node): void {
+  const hooked = node as Hooked;
+  if (hooked[WARNED_TAINT]) return;
+  hooked[WARNED_TAINT] = true;
+  const label = node.id() || node.name();
+  console.error(
+    `[smoove] Skipped an effect on ${node.getClassName()}${label ? ` "${label}"` : ""}: it reads ` +
+      "pixels, and the node draws a cross-origin image that the browser won't let a page read, " +
+      "such as an Image with crossOrigin: null. Serve the image with an " +
+      "Access-Control-Allow-Origin header and leave crossOrigin unset.",
+  );
+}
+
+/**
+ * Run every group over `work`. A group the browser stops from reading a tainted
+ * canvas is skipped, so the node still draws.
+ */
 function runGroups(
   groups: PassGroup[],
   work: SceneCanvasLike,
@@ -427,28 +435,43 @@ function runGroups(
     raw.globalCompositeOperation = "source-over";
     raw.filter = "none";
 
-    if (group.kind === "css") {
-      const scratch = filterCanvas(fc.width, fc.height, fc.pixelRatio);
-      const scratchRaw = rawOf(scratch);
-      truncate(scratchRaw, fc.width, fc.height);
-      scratchRaw.save();
-      scratchRaw.setTransform(1, 0, 0, 1, 0, 0);
-      scratchRaw.filter = group.filter;
-      scratchRaw.drawImage(work._canvas as unknown as CanvasImageSource, 0, 0);
-      scratchRaw.restore();
-      raw.clearRect(0, 0, fc.width, fc.height);
-      raw.drawImage(scratch._canvas as unknown as CanvasImageSource, 0, 0);
-    } else if (group.kind === "pixels") {
-      const image = raw.getImageData(0, 0, fc.width, fc.height);
-      for (const pass of group.passes) pass.run(image.data, fc.width, fc.height);
-      raw.putImageData(image, 0, 0);
-    } else if (group.kind === "composite") {
-      for (const pass of group.passes) pass.run(raw, fc);
-    } else {
-      runShaderGroup(group, work, raw, node, fc);
+    try {
+      runGroup(group, work, raw, node, fc);
+    } catch (err) {
+      if (!isTaintError(err)) throw err;
+      warnTainted(node);
+    } finally {
+      raw.restore();
     }
+  }
+}
 
-    raw.restore();
+function runGroup(
+  group: PassGroup,
+  work: SceneCanvasLike,
+  raw: RawContext,
+  node: Konva.Node,
+  fc: EffectFrameContext,
+): void {
+  if (group.kind === "css") {
+    const scratch = filterCanvas(fc.width, fc.height, fc.pixelRatio);
+    const scratchRaw = rawOf(scratch);
+    clearCanvas(scratch._canvas, scratchRaw);
+    scratchRaw.save();
+    scratchRaw.setTransform(1, 0, 0, 1, 0, 0);
+    scratchRaw.filter = group.filter;
+    scratchRaw.drawImage(work._canvas as unknown as CanvasImageSource, 0, 0);
+    scratchRaw.restore();
+    raw.clearRect(0, 0, fc.width, fc.height);
+    raw.drawImage(scratch._canvas as unknown as CanvasImageSource, 0, 0);
+  } else if (group.kind === "pixels") {
+    const image = raw.getImageData(0, 0, fc.width, fc.height);
+    for (const pass of group.passes) pass.run(image.data, fc.width, fc.height);
+    raw.putImageData(image, 0, 0);
+  } else if (group.kind === "composite") {
+    for (const pass of group.passes) pass.run(raw, fc);
+  } else {
+    runShaderGroup(group, work, raw, node, fc);
   }
 }
 

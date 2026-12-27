@@ -183,10 +183,11 @@ export function sdfFor(
   }
 
   const source = capture.getContext("2d") as CanvasRenderingContext2D | null;
+  // Read before making a canvas: a tainted capture throws here on every draw.
+  const pixels = source?.getImageData(0, 0, width, height);
   const canvas = hit?.width === width && hit?.height === height ? hit.canvas : makeCanvas();
   const target = canvas.getContext("2d") as CanvasRenderingContext2D | null;
-  if (source && target) {
-    const pixels = source.getImageData(0, 0, width, height);
+  if (pixels && target) {
     const field = buildSdf(pixels.data, width, height);
     const image = target.createImageData(width, height);
     image.data.set(field);

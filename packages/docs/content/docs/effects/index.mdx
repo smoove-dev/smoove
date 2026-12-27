@@ -88,7 +88,7 @@ For the same reason, put an effect on the node you want treated rather than on
 the whole `Sequence`. A Sequence-level chain shades every pixel of the frame on
 every frame. Each effect's page ends with what its own area works out to.
 
-## Two things to expect
+## Three things to expect
 
 Effects can be clipped. The pass paints inside the captured region and nothing
 larger, so a node inside a group with a `clipFunc`, or a burning title at the
@@ -99,3 +99,8 @@ both provide. Where no WebGL is available the pass is skipped, the node draws as
 usual, and a warning is logged once. Nothing else in the chain is affected.
 [blur](/docs/effects/blur) at its default `gaussian` type is the exception: it
 is a canvas filter and runs anywhere.
+
+In the browser, an effect that needs WebGL is also skipped when its node draws
+an image loaded with `crossOrigin: null`, because the browser won't let a page
+read those pixels. An error in the console names the node. See
+[Images from another host](/docs/images#images-from-another-host).

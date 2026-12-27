@@ -37,6 +37,8 @@ export function ExportFrameDialog({
   const [format, setFormat] = useState("png");
   const [scale, setScale] = useState("1");
   const [preview, setPreview] = useState<string | null>(null);
+  // The browser won't export a frame that a cross-origin image has tainted.
+  const [tainted, setTainted] = useState(false);
 
   const baseW = comp?.width() ?? 1280;
   const baseH = comp?.height() ?? 720;
@@ -51,14 +53,16 @@ export function ExportFrameDialog({
   // frame/props change while it's open (the composition draws live).
   // biome-ignore lint/correctness/useExhaustiveDependencies: we do need this to be changed every frame, if the frame chagnes the preview should be changed
   useEffect(() => {
+    setTainted(false);
     if (!open || !comp) {
       setPreview(null);
       return;
     }
     try {
       setPreview(comp.captureCanvas().toDataURL("image/png"));
-    } catch {
+    } catch (err) {
       setPreview(null);
+      setTainted((err as Error | undefined)?.name === "SecurityError");
     }
   }, [open, comp, frame]);
 
@@ -122,7 +126,9 @@ export function ExportFrameDialog({
               </div>
             </div>
             <p className="text-[12px] leading-relaxed text-ink-3 m-0 flex-1">
-              Captures the composition exactly at the current playhead position.
+              {tainted
+                ? "No preview: the browser won't let the studio read an image on this frame. The export still includes it."
+                : "Captures the composition exactly at the current playhead position."}
             </p>
           </div>
           <Field label="Format">

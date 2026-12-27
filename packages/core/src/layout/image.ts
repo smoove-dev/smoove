@@ -3,6 +3,7 @@ import { findClip, findComposition, findSequence } from "../engine/ancestry.js";
 import { getComposition } from "../engine/composition.js";
 import {
   getDefaultImageLoader,
+  type ImageCrossOrigin,
   type ImageLoader,
   type LoadedImage,
 } from "../engine/runtime-defaults.js";
@@ -41,6 +42,16 @@ export type ImageConfig = Omit<Konva.GroupConfig, "width" | "height"> &
      * whatever a server renderer registered via `setDefaultImageLoader`.
      */
     loader?: ImageLoader;
+    /**
+     * How the browser requests a string `src` from another origin. The default,
+     * `"anonymous"`, needs the host to send `Access-Control-Allow-Origin`.
+     * `"use-credentials"` also sends cookies. `null` loads the image without
+     * CORS, as a plain `<img>` does, cookies included, but taints the canvas: the browser then
+     * refuses to read its pixels, so pixel effects are skipped and
+     * `toDataURL()` or `toBlob()` on a capture throws. Server rendering ignores
+     * this, and so does an `src` that is already an element.
+     */
+    crossOrigin?: ImageCrossOrigin;
   };
 
 const IMG_KEYS = [
@@ -53,6 +64,7 @@ const IMG_KEYS = [
   "alignSelf",
   "margin",
   "loader",
+  "crossOrigin",
 ] as const;
 
 function pickKonvaConfig(config: ImageConfig): Konva.GroupConfig {
@@ -124,7 +136,8 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
       // Kick the load off eagerly (preserves preview timing). The promise is
       // captured so `_kmTick` can gate offline rendering on it via delayRender.
       const loader = config.loader ?? getDefaultImageLoader();
-      this._loadPromise = loader(config.src)
+      const { src, crossOrigin } = config;
+      this._loadPromise = (crossOrigin === undefined ? loader(src) : loader(src, { crossOrigin }))
         .then((img) => {
           this._source = img;
           this._img.image(img);

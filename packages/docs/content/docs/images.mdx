@@ -66,9 +66,59 @@ new Image({
 });
 ```
 
+## Images from another host
+
+In the browser, a string `src` on another origin loads only if its host allows
+it, by sending an `Access-Control-Allow-Origin` header. Without that header
+nothing is drawn and the console logs a failed load, even though a plain `<img>`
+would show the picture. Set `crossOrigin` to change how the image is requested.
+
+```ts
+new Image({
+  width: 320,
+  height: 200,
+  src: "https://images.example.com/card.png",
+  crossOrigin: null,
+});
+```
+
+- `"anonymous"` is the default. The host has to send the header.
+- `"use-credentials"` also sends cookies. The host has to name your origin in
+  the header and send `Access-Control-Allow-Credentials` set to `true`.
+- `null` asks for the image the way a plain `<img>` does, so the host needs no
+  header. It isn't the cookie-free choice: the browser sends the same cookies it
+  would for that `<img>`. Only `"anonymous"` leaves them out.
+
+`null` has a cost: it taints the canvas. The browser shows the image but refuses
+to let the page read any canvas it was drawn on. While the image is on screen:
+
+- Effects that read pixels are skipped, and the console says so once per node.
+  That covers every effect except [blur](/docs/effects/blur) at its default
+  `gaussian` type.
+- Shader transitions fall back to a cross-fade.
+- Exporting a frame in the browser fails. `comp.captureCanvas()` still returns a
+  canvas, but calling `toDataURL()`, `toBlob()` or `getImageData()` on it throws
+  a `SecurityError`. Studio snapshots stop with a message that names the cause,
+  and the contrast check reports each text it couldn't check on those frames.
+  An area you mark in the studio still reaches your agent, with a placeholder
+  where the picture of the frame would be.
+
+Removing the image doesn't make frames exportable straight away. They are again
+once the `Sequence` leaves the screen and comes back without the image.
+
+Playback keeps going in every case. If you control the host, adding the header
+is the better fix. Serving the file from your own origin also works.
+
+The server renderer ignores `crossOrigin`, because these rules belong to
+browsers. A video rendered there includes the image and its effects. The option
+also does nothing when `src` is an `HTMLImageElement`: set `crossOrigin` on the
+element yourself, before its `src`.
+
 <Callout type="info" title="Custom loaders and server rendering">
 `loader` swaps how a string `src` is turned into a bitmap. It defaults to the
-DOM `<img>` loader in the browser, or whatever a server renderer registered. For
+DOM `<img>` loader in the browser, or whatever a server renderer registered. When
+you set `crossOrigin`, the loader receives it in a second argument, as
+`{ crossOrigin }`, and decides what to do with it. For
 headless render you usually do not set it per node: you map asset URLs to file
 paths and register a loader once. See
 [Rendering media](/docs/rendering/media).
