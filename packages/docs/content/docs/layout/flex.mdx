@@ -94,6 +94,11 @@ An item with `flexGrow` in a container that has a size works the other way
 around. A percentage inside it is a share of the size the item grows to, so a
 `Text` with `width: "100%"` wraps in the space there is.
 
+Watch for one case there: a child with a percentage height, such as an accent
+bar, next to a long `Text` with no width. The item ends up one line tall and the
+wrapped text spills out below it. Give the `Text` `flexGrow: 1`, and the item is
+as tall as the text.
+
 A child with no explicit size lays out at its intrinsic size (a shape's
 `getSelfRect`, a text node's measured box). Percentage sizes and the flex child
 props are the part raw `Konva.*` nodes can't express, which is the main reason to
