@@ -88,6 +88,11 @@ export class Sequence extends TimelineMixin(Konva.Layer) {
       if (becameActive) {
         this.visible(true);
         this._kmActive = true;
+        if (typeof document !== "undefined") {
+          // Only a resize clears the taint a cross-origin image leaves on a
+          // canvas. The draw below repaints it.
+          this.getCanvas().setSize(this.width(), this.height());
+        }
       }
       const local = frame - this.from;
       // Skip redundant work: same playhead, already active, and not forced.

@@ -16,7 +16,7 @@ import {
 import { holdPlayerSignals } from "../signals/signal-bridge.js";
 import type { RegistryEntry } from "../types.js";
 import { beatsOf } from "./beats.js";
-import { captureFrames, encodePng, scaleCanvas } from "./capture.js";
+import { captureFrames, encodePng, scaleCanvas, TaintedCanvasError } from "./capture.js";
 import { strokeRect } from "./mark.js";
 
 /** Load an entry's checks file fresh, or null when it has none. */
@@ -35,7 +35,9 @@ async function loadChecks(entry: RegistryEntry | undefined): Promise<Checks | nu
 }
 
 /** Should this finding get an image? Errors and held warnings do. */
-const pictured = (f: CheckFinding): boolean => f.severity === "error" || f.held;
+const pictured = (f: CheckFinding): boolean =>
+  // A frame that can't be read for contrast can't be exported either.
+  f.code !== "layout/contrast-unchecked" && (f.severity === "error" || f.held);
 
 /**
  * Run every check on a composition the tab has open and ready, and hand back
@@ -86,7 +88,12 @@ export async function answerCheck(
       await captureFrames(target, [frame], width / compW, (canvas) => {
         const scaled = scaleCanvas(canvas, width, height);
         if (f.node) strokeRect(scaled, f.node.box, width / compW);
-        png = encodePng(scaled);
+        try {
+          png = encodePng(scaled);
+        } catch (err) {
+          if (!(err instanceof TaintedCanvasError)) throw err;
+          f.message += " No image: this frame draws a cross-origin image that taints the canvas.";
+        }
       });
       if (png) images.push({ finding: i, frame, png });
     }

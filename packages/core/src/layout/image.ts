@@ -46,7 +46,7 @@ export type ImageConfig = Omit<Konva.GroupConfig, "width" | "height"> &
      * How the browser requests a string `src` from another origin. The default,
      * `"anonymous"`, needs the host to send `Access-Control-Allow-Origin`.
      * `"use-credentials"` also sends cookies. `null` loads the image without
-     * CORS, as a plain `<img>` does, but taints the canvas: the browser then
+     * CORS, as a plain `<img>` does, cookies included, but taints the canvas: the browser then
      * refuses to read its pixels, so pixel effects are skipped and
      * `toDataURL()` or `toBlob()` on a capture throws. Server rendering ignores
      * this, and so does an `src` that is already an element.

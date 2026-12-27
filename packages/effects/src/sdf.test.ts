@@ -1,5 +1,6 @@
+import type Konva from "konva";
 import { describe, expect, it } from "vitest";
-import { buildSdf, decodeFar, decodeNear, FAR_RANGE, NEAR_RANGE } from "./sdf.js";
+import { buildSdf, decodeFar, decodeNear, FAR_RANGE, NEAR_RANGE, sdfFor } from "./sdf.js";
 
 /** An RGBA buffer whose alpha is 255 wherever `inside(x, y)` says so. */
 function alphaMask(w: number, h: number, inside: (x: number, y: number) => boolean) {
@@ -102,5 +103,24 @@ describe("buildSdf", () => {
     const field = buildSdf(new Uint8ClampedArray(w * h * 4), w, h);
     expect(Number.isFinite(decodeFar(field, w, 16, 16))).toBe(true);
     expect(decodeFar(field, w, 16, 16)).toBeGreaterThan(0);
+  });
+});
+
+describe("sdfFor on a tainted capture", () => {
+  it("makes no canvas when the capture can't be read", () => {
+    const capture = {
+      getContext: () => ({
+        getImageData: () => {
+          throw new Error("The canvas has been tainted by cross-origin data.");
+        },
+      }),
+    } as unknown as HTMLCanvasElement;
+    let made = 0;
+    const makeCanvas = () => {
+      made++;
+      return { getContext: () => null } as unknown as HTMLCanvasElement;
+    };
+    expect(() => sdfFor({} as Konva.Node, capture, 8, 8, 1, makeCanvas)).toThrow("tainted");
+    expect(made).toBe(0);
   });
 });

@@ -57,26 +57,6 @@ function inkBox(node: Konva.Node): Box {
 /** A pixel channel has to move this much for the Text to count as painting it. */
 const PAINT_DIFF = 8;
 
-/** Read `canvas` back, with a usable message when the browser refuses to. */
-function readPixels(
-  canvas: HTMLCanvasElement,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-): Uint8ClampedArray | undefined {
-  try {
-    return canvas.getContext("2d")?.getImageData(x, y, w, h).data;
-  } catch (err) {
-    if ((err as Error)?.name !== "SecurityError") throw err;
-    throw new Error(
-      "The contrast check can't read this composition's pixels: it draws a cross-origin image " +
-        "that taints the canvas, such as an Image with crossOrigin: null. Serve the image with " +
-        "an Access-Control-Allow-Origin header, or run the other check groups without layout.",
-    );
-  }
-}
-
 /**
  * The background under the pixels the Text actually paints: compare the frame
  * with the Text (`painted`, the whole canvas) against a capture without it,
@@ -94,8 +74,9 @@ function backgroundUnderGlyphs(
   const w = Math.min(W, Math.ceil(box.x + box.width)) - x;
   const h = Math.min(without.height, Math.ceil(box.y + box.height)) - y;
   if (w <= 0 || h <= 0) return [];
-  const bg = readPixels(without, x, y, w, h);
-  if (!bg) return [];
+  const ctx = without.getContext("2d");
+  if (!ctx) return [];
+  const bg = ctx.getImageData(x, y, w, h).data;
   const out: RGBA[] = [];
   for (let row = 0; row < h; row++) {
     for (let col = 0; col < w; col++) {
@@ -160,7 +141,8 @@ function opacitiesAt(ctx: SweepContext, frame: number): Map<Konva.Node, number> 
  * contrast samples. Text under 48 times `u` needs 4.5 to 1, larger text 3 to
  * 1. A Text partway through a fade (its opacity changes by the next frame,
  * and isn't full) is left for the frames where it holds. `palette` is the
- * declared palette, or the colors in use, for the suggestion.
+ * declared palette, or the colors in use, for the suggestion. A frame the
+ * browser won't let the page read is reported as unchecked.
  */
 export async function contrastSweep(ctx: SweepContext, palette: string[] | null): Promise<Hit[]> {
   const { comp } = ctx;
@@ -172,7 +154,15 @@ export async function contrastSweep(ctx: SweepContext, palette: string[] | null)
     const near = neighbor >= 0 ? opacitiesAt(ctx, neighbor) : null;
     await comp.renderFrame(frame);
     const whole = comp.captureCanvas();
-    const painted = readPixels(whole, 0, 0, whole.width, whole.height);
+    let painted: Uint8ClampedArray | undefined;
+    try {
+      painted = whole.getContext("2d")?.getImageData(0, 0, whole.width, whole.height).data;
+    } catch (err) {
+      // A browser won't let a page read a frame that a cross-origin image taints.
+      if ((err as Error | undefined)?.name !== "SecurityError") throw err;
+      hits.push({ node: null, code: "layout/contrast-unchecked", frame });
+      continue;
+    }
     if (!painted) continue;
     for (const node of ctx.nodes()) {
       if (!hasProbeText(node) || !node.isVisible()) continue;

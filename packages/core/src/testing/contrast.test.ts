@@ -29,16 +29,25 @@ afterEach(() => {
 });
 
 describe("contrastSweep", () => {
-  it("explains a tainted canvas instead of failing with the browser's error", async () => {
+  it("reports the frames it can't read and still checks the rest", async () => {
     const { comp, seq } = onBackground("#ffd23f");
     seq.add(new Text({ text: "Ships Monday", fontSize: 34, fill: "#9a95b8" }));
+    const ctx = sweepContext(comp);
+    const [tainted] = ctx.contrastSamples;
+    expect(ctx.contrastSamples.length).toBeGreaterThan(1);
     const proto = Object.getPrototypeOf(Konva.Util.createCanvasElement().getContext("2d"));
-    vi.spyOn(proto, "getImageData").mockImplementation(() => {
+    const read = proto.getImageData;
+    vi.spyOn(proto, "getImageData").mockImplementation(function (this: unknown, ...args) {
+      if (comp.frame.get() !== tainted) return read.apply(this, args);
       const err = new Error("The canvas has been tainted by cross-origin data.");
       err.name = "SecurityError";
       throw err;
     });
-    await expect(contrastSweep(sweepContext(comp), PALETTE)).rejects.toThrow(/crossOrigin: null/);
+    const hits = await contrastSweep(ctx, PALETTE);
+    const unchecked = hits.filter((h) => h.code === "layout/contrast-unchecked");
+    expect(unchecked.map((h) => h.frame)).toEqual([tainted]);
+    const checked = hits.filter((h) => h.code === "layout/contrast");
+    expect(checked.length).toBe(ctx.contrastSamples.length - 1);
   });
 
   it("flags small muted text on yellow and suggests the palette's dark", async () => {
