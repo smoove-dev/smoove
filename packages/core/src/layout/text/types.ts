@@ -4,6 +4,9 @@ import type { Font, FontFaceRef } from "./font.js";
 
 export type TextAlign = "left" | "center" | "right" | "justify";
 
+/** The way a text reads as a whole. Words keep their own script's direction. */
+export type TextDirection = "ltr" | "rtl";
+
 /** Auto-size the font so the text fits its box (`fitText`). */
 export type FitConfig = {
   /** Smallest font size to try (px). */
@@ -64,7 +67,10 @@ export type HighlightConfig = {
   background: string;
   /** Optional text color override inside the run. */
   color?: string;
-  /** Extra width before the run start only — never added at a wrapped line break. */
+  /**
+   * Extra width before the run start only — never added at a wrapped line break.
+   * The start is the right side when the text's `direction` is `"rtl"`.
+   */
   paddingStart?: number;
   /** Extra width after the run end only — never added at a wrapped line break. */
   paddingEnd?: number;
@@ -98,7 +104,16 @@ export type TextConfig = Omit<Konva.GroupConfig, "width" | "height" | "text"> &
      */
     font?: Font | FontFaceRef;
     fill?: string;
+    /**
+     * Which side lines line up on. `left` and `right` are always those sides of
+     * the box, whatever the direction. Default: the side the text starts on.
+     */
     align?: TextAlign;
+    /**
+     * The way the text reads as a whole: it orders the words of a line that
+     * mixes scripts and places its punctuation. Default `"ltr"`.
+     */
+    direction?: TextDirection;
     lineHeight?: number;
     letterSpacing?: number;
     padding?: number;

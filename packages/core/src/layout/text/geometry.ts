@@ -1,4 +1,6 @@
 import type Konva from "konva";
+import { stringToArray } from "konva/lib/shapes/Text.js";
+import type { BidiLayout } from "./line-text.js";
 import type { TextAlign, TextConfig } from "./types.js";
 
 /** Keys consumed by the wrapper; everything else is forwarded to the Group. */
@@ -12,6 +14,7 @@ const TEXT_KEYS = [
   "font",
   "fill",
   "align",
+  "direction",
   "lineHeight",
   "letterSpacing",
   "padding",
@@ -47,7 +50,49 @@ export type Geometry = {
   pad: number;
   textAreaW: number;
   align: TextAlign;
+  /** Visual-order layout; `null` when the text can only read left to right. */
+  bidi: BidiLayout | null;
 };
+
+/** Left offset of a line within the text area. */
+export function alignOffset(
+  align: TextAlign,
+  areaWidth: number,
+  lineWidth: number,
+  rtl: boolean,
+): number {
+  if (align === "center") return (areaWidth - lineWidth) / 2;
+  if (align === "right") return areaWidth - lineWidth;
+  // A justified line fills the area, except the last of a paragraph.
+  if (align === "justify" && rtl) return areaWidth - lineWidth;
+  return 0;
+}
+
+/** Map Konva's wrapped lines back to char offsets in the text they came from. */
+export function mapLines(
+  text: string,
+  lines: readonly { text: string; width: number }[],
+): { chars: string[]; ranges: LineRange[] } {
+  const chars = stringToArray(text);
+  const ranges: LineRange[] = [];
+  let i = 0;
+  for (const ln of lines) {
+    const glyphs = stringToArray(ln.text);
+    // Skip the single space Konva consumes at a soft wrap (never the line's own glyphs).
+    while (
+      i < chars.length &&
+      chars[i] === " " &&
+      (glyphs.length === 0 || chars[i] !== glyphs[0])
+    ) {
+      i++;
+    }
+    const start = i;
+    i += glyphs.length;
+    ranges.push({ start, end: i, width: ln.width });
+    if (chars[i] === "\n") i++;
+  }
+  return { chars, ranges };
+}
 
 export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
