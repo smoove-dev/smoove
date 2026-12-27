@@ -133,8 +133,9 @@ export class Font extends Konva.Group {
     if (this._loadPromise) return this._loadPromise;
     this._loadPromise = Promise.all(
       // Each on its own: one face failing must not hide that another loaded.
-      // `loadFace` may be overridden, so don't count on `loadFontFace` saying so.
-      this.faces.map((f) => this.loadFace(f).finally(bumpFontVersion)),
+      // `loadFace` may be overridden, so don't count on `loadFontFace` saying so,
+      // nor on a promise: plain JavaScript may return nothing.
+      this.faces.map((f) => Promise.resolve(this.loadFace(f)).finally(bumpFontVersion)),
     )
       .then(() => {
         this._loaded = true;

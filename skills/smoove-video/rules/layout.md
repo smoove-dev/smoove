@@ -3,8 +3,9 @@
 `Flex` and `Block` (both extend `Konva.Group`) give CSS-flexbox-like auto
 layout, built on [flexily](https://www.npmjs.com/package/flexily) (sync, no
 async init). Every `Flex`/`Block` in a `Sequence` or `Clip`, at any depth
-(inside a plain `Group` too), is re-laid-out every tick — animated
-sizes/gaps/content reflow automatically, no manual wiring.
+(inside a plain `Group` too), is checked every tick and laid out again when
+something it reads changed. Animated sizes/gaps/content reflow automatically,
+no manual wiring.
 
 ## When to use Flex
 
@@ -147,7 +148,7 @@ layout's structure (see the root-vs-child gotcha below) — not for
 positioning things a `Flex`/`Block` could lay out for you.
 
 **Gotcha: a Flex/Block child's `x()`/`y()` belong to the layout.** Each
-tick, the sequence (or clip) runs your updaters *first*, then recomputes
+tick, the sequence (or clip) runs your updaters *first*, then checks
 every layout root below it, which re-places every child and
 overwrites any `x()`/`y()` you set on a *child* in the same frame. `x()`/`y()`
 **do** work on a **root** `Flex`/`Block` (one whose parent isn't a

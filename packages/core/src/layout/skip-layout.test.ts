@@ -310,6 +310,48 @@ describe("a change that moves the layout", () => {
     vi.restoreAllMocks();
   });
 
+  it("takes a Font whose loadFace returns nothing as loaded", async () => {
+    // Plain JavaScript can do this, when the page loads the font itself.
+    class Preloaded extends Font {
+      protected override loadFace(): Promise<void> {
+        return undefined as never;
+      }
+    }
+    const font = new Preloaded({ family: "Page", faces: [{ src: "page.woff2" }] });
+    await font.load();
+    expect(font.isLoaded).toBe(true);
+  });
+
+  it("looks through the page's fonts once for all the roots of a sequence", () => {
+    const faces = new Set([{ status: "loaded" }]);
+    const walk = vi.spyOn(faces, "forEach");
+    const root = () => new Flex({}).add(new Rect({ width: 10, height: 10 }));
+    const roots = [root(), root(), root()];
+    const { comp, seq } = mount(...roots);
+    vi.stubGlobal("document", { fonts: faces });
+    try {
+      comp.setFrame(3);
+      walk.mockClear();
+      comp.setFrame(4);
+      expect(walk).toHaveBeenCalledTimes(1);
+
+      // A face an updater adds counts on the same frame, for every root.
+      const before = roots.map(layoutVersion);
+      seq.register((frame) => {
+        if (frame === 5) faces.add({ status: "loaded" });
+      });
+      comp.setFrame(5);
+      expect(roots.map(layoutVersion)).toEqual(before.map((v) => v + 1));
+
+      // So does one added between frames, for a layout asked for directly.
+      faces.add({ status: "loaded" });
+      roots[2]?.computeLayout();
+      expect(layoutVersion(roots[2] as Flex)).toBe((before[2] as number) + 2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows the whole text once its typewriter is removed", () => {
     for (const gone of [undefined, null, false]) {
       const text = new Text({ text: LONG, fontSize: 20, typewriter: { step: 0.5, cursor: true } });

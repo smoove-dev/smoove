@@ -14,6 +14,8 @@ interface PageFonts {
 let watched: PageFonts | null = null;
 /** Each face in it and its status, one after the other, as last seen. */
 const seen: unknown[] = [];
+/** The layout pass running now, and whether it has been through the faces. */
+let pass: { checked: boolean } | null = null;
 
 export function bumpFontVersion(): void {
   version += 1;
@@ -26,8 +28,25 @@ export function fontVersion(): number {
     watched = fonts;
     fonts.addEventListener?.("loadingdone", bumpFontVersion);
   }
+  if (pass?.checked) return version;
   if (facesChanged(fonts)) version += 1;
+  if (pass) pass.checked = true;
   return version;
+}
+
+/**
+ * Run `layouts`, going through the page's faces once for all of them: a page
+ * can hold a thousand. Only for layouts that follow each other directly, with
+ * no updater in between that could add a face.
+ */
+export function shareFontCheck(layouts: () => void): void {
+  const outer = pass;
+  pass = { checked: false };
+  try {
+    layouts();
+  } finally {
+    pass = outer;
+  }
 }
 
 /**
