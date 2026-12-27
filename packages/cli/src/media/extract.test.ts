@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type RunContext, UsageError } from "../commands.js";
@@ -89,10 +89,17 @@ describe("extract_audio", () => {
     expect(readFileSync(join(project.root, "talk.m4a"), "utf8")).toBe("a separate mic recording");
   });
 
-  it("refuses the source by another spelling", async () => {
+  it("refuses the source by another name", async () => {
+    // A hard link, because TALK.MP4 is only the same file on a disk that
+    // ignores case.
+    linkSync(join(project.root, "footage/talk.mp4"), join(project.root, "footage/same.mp4"));
     await expect(
-      runExtractAudio(ctx(), { source: "footage/talk.mp4", out: "footage/TALK.MP4" }),
-    ).rejects.toBeInstanceOf(UsageError);
+      runExtractAudio(ctx(), {
+        source: "footage/talk.mp4",
+        out: "footage/same.mp4",
+        overwrite: true,
+      }),
+    ).rejects.toThrow(/its own source file/);
   });
 
   it("replaces its own earlier file only when asked", async () => {

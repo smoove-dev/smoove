@@ -1,7 +1,9 @@
 packages:
   - "packages/*"
 
+# Keep this list here. A `pnpm.onlyBuiltDependencies` in package.json replaces it.
 onlyBuiltDependencies:
+  - gl
   - skia-canvas
   - esbuild
   - "@ffmpeg-installer/ffmpeg"
