@@ -32,7 +32,7 @@ it("renders frames with sound in the composition", async () => {
 it("says what is missing when a video is encoded, and leaves no file", async () => {
   const output = join(dir, "out.mp4");
   await expect(renderComposition(makeComp(), { output })).rejects.toThrow(
-    /needs the node-av package.*optional dependency.*original error/i,
+    /needs the node-av package.*original error: .+/,
   );
   expect(existsSync(output)).toBe(false);
   const { stream, done } = renderToStream(makeComp(), {});
@@ -44,4 +44,5 @@ it("says so when a frame shows a video, and renders the frames that don't", asyn
   const comp = makeComp(video(), 10);
   await expect(renderStill(comp, { frame: 9 })).resolves.toBeInstanceOf(Buffer);
   await expect(renderStill(comp, { frame: 10 })).rejects.toThrow(/needs the node-av package/);
+  await expect(renderStill(comp, { frame: 9 })).resolves.toBeInstanceOf(Buffer);
 });

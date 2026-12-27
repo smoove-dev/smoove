@@ -27,7 +27,6 @@ import {
   type StillOptions,
   type StreamOptions,
 } from "./types.js";
-import { MediabunnyVideoSource } from "./video-source-mediabunny.js";
 
 function assertRendering(comp: Composition): void {
   if (!comp.environment.isRendering) {
@@ -57,20 +56,6 @@ function hasAudioNodes(comp: Composition): boolean {
   return false;
 }
 
-/**
- * Render one frame. A video that can't load would keep `comp.renderFrame()`
- * waiting forever, so await the loads of the videos on screen and throw.
- */
-async function renderFrame(comp: Composition, frame: number): Promise<void> {
-  const rendered = comp.renderFrame(frame);
-  // Every video that is on screen has been ticked by now.
-  const loads = comp
-    .find((n: Konva.Node) => isVideoNode(n) && n.isVisible())
-    .map((n) => (n as Konva.Node & { source?: unknown }).source)
-    .map((source) => (source instanceof MediabunnyVideoSource ? source.loading : undefined));
-  await Promise.all([rendered, ...loads]);
-}
-
 async function* framesBetween(
   comp: Composition,
   from: number,
@@ -80,7 +65,7 @@ async function* framesBetween(
   let index = 0;
   for (let f = from; f <= to; f++) {
     if (signal?.aborted) throw new Error("[smoove] render aborted");
-    await renderFrame(comp, f);
+    await comp.renderFrame(f);
     const canvas = capture(comp);
     const data = canvas.toBufferSync("raw", { colorType: "rgba" });
     yield { index: index++, frame: f, data, width: canvas.width, height: canvas.height };
@@ -151,7 +136,7 @@ async function runRender(
     let i = 0;
     for (let f = from; f <= to; f++) {
       if (opts.signal?.aborted) throw new Error("[smoove] render aborted");
-      await renderFrame(comp, f);
+      await comp.renderFrame(f);
       let canvas = capture(comp);
       if (resize) canvas = fitCanvas(canvas, size, fit);
       const data = canvas.toBufferSync("raw", { colorType: "rgba" });
@@ -242,7 +227,7 @@ function fitCanvas(src: Canvas, target: Resolution, fit: Fit): Canvas {
 export async function renderStill(comp: Composition, opts: StillOptions): Promise<Buffer> {
   assertRendering(comp);
   registerFonts(opts.fonts);
-  await renderFrame(comp, opts.frame);
+  await comp.renderFrame(opts.frame);
   let canvas = capture(comp);
   if (opts.resolution) canvas = fitCanvas(canvas, opts.resolution, opts.fit ?? "contain");
   const buf =

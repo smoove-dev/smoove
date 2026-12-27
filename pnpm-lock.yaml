@@ -44,6 +44,9 @@ importers:
       '@smoove/agent':
         specifier: workspace:^
         version: link:../agent
+      '@smoove/core':
+        specifier: workspace:^
+        version: link:../core
       '@smoove/media':
         specifier: workspace:^
         version: link:../media
@@ -473,6 +476,9 @@ importers:
       '@react-router/serve':
         specifier: ^8.1.0
         version: 8.1.0(react-router@8.1.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(typescript@6.0.3)
+      '@smoove/media':
+        specifier: workspace:^
+        version: link:../media
       '@tailwindcss/cli':
         specifier: ^4.3.0
         version: 4.3.0

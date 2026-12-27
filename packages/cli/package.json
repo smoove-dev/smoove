@@ -39,6 +39,7 @@
     "@clack/prompts": "^1.6.0",
     "@modelcontextprotocol/server": "^2.3.1",
     "@smoove/agent": "workspace:^",
+    "@smoove/core": "workspace:^",
     "@smoove/media": "workspace:^",
     "@smoove/studio": "workspace:^",
     "mediabunny": "^1.49.0",

@@ -9,7 +9,7 @@ import { done, fail } from "../run.js";
 import { MediaError, mediaKey, projectSource, readCached, writeAtomic } from "./cache.js";
 import { cachedInfo } from "./info.js";
 import { awaitJob, startJob } from "./jobs.js";
-import { clock, loadCodecs, runMedia } from "./runtime.js";
+import { clock, loadMedia, runMedia } from "./runtime.js";
 
 export interface AudioMapOptions {
   /** Quiet is this many dB under the clip's typical level. */
@@ -172,11 +172,12 @@ export async function readAudioMap(
     );
   }
   report?.(0, "Decoding the audio");
-  const { media } = await loadCodecs();
+  const { media } = await loadMedia();
   let env: Awaited<ReturnType<typeof media.buildEnvelope>>;
   try {
     env = await media.buildEnvelope(join(root, source));
   } catch (err) {
+    if (err instanceof MediaError) throw err;
     throw new MediaError(
       "unsupported-codec",
       `smoove couldn't decode the audio in ${source}: ${err instanceof Error ? err.message : String(err)}.`,

@@ -43,7 +43,6 @@ export class MediabunnyVideoSource implements VideoSource {
 
   private _sink: VideoSampleSink | null = null;
 
-  private _loading: Promise<void> = Promise.resolve();
   private _ready = false;
   private _disposed = false;
   private readonly _readyCbs = new Set<() => void>();
@@ -63,22 +62,15 @@ export class MediabunnyVideoSource implements VideoSource {
   private _seeking = false;
   private _pending: { time: number; resolvers: Array<() => void> } | null = null;
 
-  load(src: string): Promise<void> {
-    this._loading = this._load(src);
-    return this._loading;
-  }
-
-  /** The current load. A frame that shows this video awaits it, to fail when it does. */
-  get loading(): Promise<void> {
-    return this._loading;
-  }
-
-  private async _load(src: string): Promise<void> {
+  async load(src: string): Promise<void> {
     await loadServerMedia();
     if (this._disposed) return;
     const input = new Input({ formats: ALL_FORMATS, source: makeInputSource(src) });
     this._input = input;
-    const track = await input.getPrimaryVideoTrack();
+    const track = await input.getPrimaryVideoTrack().catch((cause: unknown) => {
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new Error(`[smoove] can't read the video ${src}: ${reason}`, { cause });
+    });
     if (!track) throw new Error(`[smoove] no video track in: ${src}`);
     if (!(await track.canDecode())) {
       throw new Error(`[smoove] cannot decode video track in: ${src}`);

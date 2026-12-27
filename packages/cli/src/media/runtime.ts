@@ -21,11 +21,14 @@ let loading: Promise<Libraries> | null = null;
 export function loadMedia(): Promise<Libraries> {
   loading ??= (async () => {
     try {
-      const [mb, skia, media] = await Promise.all([
+      const [mb, skia, media, core] = await Promise.all([
         import("mediabunny"),
         import("skia-canvas"),
         import("@smoove/media"),
+        import("@smoove/core"),
       ]);
+      // @smoove/media asks for the codecs when a file needs them. A WAV doesn't.
+      core.setDefaultMediaCodecLoader(async () => void (await loadCodecs()));
       return { mb, skia, media };
     } catch (err) {
       loading = null;

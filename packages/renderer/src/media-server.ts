@@ -28,6 +28,8 @@ export function configureServerMedia({
  * backend: node-av doesn't load on every machine that can draw frames.
  */
 export function loadServerMedia(): Promise<void> {
+  // Loading decides, so a later call that asks for hardware gets the warning.
+  hardware ??= false;
   loading ??= import("@mediabunny/server").then(
     ({ registerMediabunnyServer }) => {
       // Mediabunny ignores every call after the first. `null` means no hardware;
@@ -44,16 +46,25 @@ export function loadServerMedia(): Promise<void> {
   return loading;
 }
 
-/** The likeliest reason node-av didn't load on this machine. */
-function explain(): string {
-  const [major = 0, minor = 0] = process.versions.node.split(".").map(Number);
-  if (major < 22 || (major === 22 && minor < 18)) {
-    return `It needs Node 22.18 or newer, and this is Node ${process.versions.node}.`;
+type Machine = { node: string; platform: string; arch: string; glibc: boolean };
+
+function thisMachine(): Machine {
+  const { platform, arch, versions } = process;
+  return { node: versions.node, platform, arch, glibc: platform !== "linux" || hasGlibc() };
+}
+
+/** The likeliest reasons node-av didn't load on this machine. */
+export function explain({ node, platform, arch, glibc }: Machine = thisMachine()): string {
+  const [major = 0, minor = 0] = node.split(".").map(Number);
+  const oldNode = major < 22 || (major === 22 && minor < 18);
+  const needs = [
+    oldNode && `Node 22.18 or newer (this is Node ${node})`,
+    !glibc && "a Linux with glibc, such as Debian or Ubuntu (this one, maybe Alpine, has none)",
+  ].filter(Boolean);
+  if (needs.length === 0) {
+    return `Check that it is installed for ${platform}-${arch}. It is an optional dependency, so an install that leaves those out skips it.`;
   }
-  if (process.platform === "linux" && !hasGlibc()) {
-    return "It needs a Linux with glibc, such as Debian or Ubuntu, and this one (Alpine, for example) has none.";
-  }
-  return `Check that it is installed for ${process.platform}-${process.arch}. It is an optional dependency, so an install that leaves those out skips it.`;
+  return `It needs ${needs.join(" and ")}. Reinstall your packages after you change that, because the install may have skipped it.`;
 }
 
 function hasGlibc(): boolean {

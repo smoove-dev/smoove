@@ -4,7 +4,8 @@ import { getMediaTime, type VideoDriver, type VideoDriverContext } from "./drive
  * Deterministic, gated frame production — Remotion's `VideoForRendering`. Never
  * plays in realtime: each tick seeks the source to the exact media time and
  * holds a `delayRender` handle so `Composition.renderFrame()` waits for the
- * decoded frame before the canvas is captured.
+ * decoded frame before the canvas is captured. When the video failed to load,
+ * `renderFrame()` rejects.
  */
 export class RenderingVideoDriver implements VideoDriver {
   private _lastMediaTime = Number.NaN;
@@ -27,25 +28,29 @@ export class RenderingVideoDriver implements VideoDriver {
     // `renderFrame()` from capturing a blank frame before the video is ready.
     const handle = comp.delayRender(`seek video -> ${mediaTime.toFixed(4)}s`);
     this._waitReady()
-      .then(() => source.seek(mediaTime))
-      .then(() => {
-        this.ctx.redraw();
-      })
-      .catch((err: unknown) => {
-        console.error("[smoove] video seek failed during render:", err);
-      })
-      .finally(() => {
-        comp.continueRender(handle);
-      });
+      .then(() =>
+        source
+          .seek(mediaTime)
+          .then(() => this.ctx.redraw())
+          .catch((err: unknown) => {
+            console.error("[smoove] video seek failed during render:", err);
+          }),
+      )
+      .then(
+        () => comp.continueRender(handle),
+        (err: unknown) => comp._kmFailRender(handle, err),
+      );
   }
 
+  /** Resolves when the source can be drawn, and rejects when it failed to load. */
   private _waitReady(): Promise<void> {
     const { source } = this.ctx;
     // Short-circuit when already ready: registering `onReady` here would invoke
     // the callback synchronously (sources fire immediately when ready), and the
     // callback references `off` before its `const` is initialized (TDZ).
     if (source.isReady) return Promise.resolve();
-    return new Promise<void>((resolve) => {
+    return new Promise<void>((resolve, reject) => {
+      this.ctx.loading.catch(reject);
       const off = source.onReady(() => {
         off();
         resolve();
