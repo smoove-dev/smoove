@@ -6,21 +6,26 @@ import type { KMLayoutNode, LayoutBox, LocalMeasuredLine, MeasureContext } from 
 import { applySize, type FlexilyNode, parseSize, setTextWrapperMeasure } from "../flex/engine.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
 import { declaredHeight, declaredWidth, Sized } from "../size.js";
+import { caretEdge, coveredSpans } from "./bidi.js";
 import { Font, type FontFaceRef } from "./font.js";
 import {
+  alignOffset,
   buildWordIndex,
   clamp,
   type Geometry,
   type LineRange,
+  mapLines,
   pickKonvaConfig,
   snapToWord,
 } from "./geometry.js";
-import { baselineOffset, measureLineInk } from "./ink.js";
+import { baselineOffset, type LineInk, measureLineInk } from "./ink.js";
+import { LineText } from "./line-text.js";
 import type {
   FitConfig,
   HighlightConfig,
   TextAlign,
   TextConfig,
+  TextDirection,
   TypewriterConfig,
 } from "./types.js";
 
@@ -45,43 +50,48 @@ function konvaFontStyle(weight: string, style: string): string {
  * face and clips (the recurring "Comfortaa → Rote" bug). In the browser we
  * actively request the face via `document.fonts.load(shorthand)`, which resolves
  * once the matching faces have loaded (and resolves harmlessly for a missing or
- * system font — it never rejects on an unknown family). Returns `null` off the
- * browser (server rendering registers faces up front, so measurement is already
- * correct) or if the shorthand can't be built.
+ * system font — it never rejects on an unknown family). It gets the text too: a
+ * family split by `unicode-range` (Google Fonts) loads only the files covering
+ * that text, or a space without it. Returns `null` off the browser (server
+ * rendering registers faces up front, so measurement is already correct), when
+ * those files are already loaded, or if the shorthand can't be built.
  */
 function whenFontFamilyReady(
   fontStyle: string,
   fontSize: number,
   fontFamily: string,
+  text: string,
 ): Promise<unknown> | null {
   const fonts = (globalThis as { document?: { fonts?: FontFaceSet } }).document?.fonts;
   if (!fonts?.load) return null;
   // A valid CSS `font` shorthand: `<style/weight> <size>px <family>`.
   const shorthand = `${fontStyle || "normal"} ${fontSize || 16}px ${fontFamily}`;
   try {
-    return fonts.load(shorthand);
+    if (fonts.check(shorthand, text)) return null;
+    return fonts.load(shorthand, text);
   } catch {
     return null;
   }
 }
 
-/** Whether a bare `fontFamily` has a loaded face, or null off the browser. */
-function fontFamilyLoaded(fontStyle: string, fontSize: number, fontFamily: string): boolean | null {
+/** Whether a bare `fontFamily` has the faces `text` needs loaded, or null off the browser. */
+function fontFamilyLoaded(
+  fontStyle: string,
+  fontSize: number,
+  fontFamily: string,
+  text: string,
+): boolean | null {
   const fonts = (globalThis as { document?: { fonts?: FontFaceSet } }).document?.fonts;
   if (!fonts?.check) return null;
   try {
-    return fonts.check(`${fontStyle || "normal"} ${fontSize || 16}px ${fontFamily}`);
+    return fonts.check(`${fontStyle || "normal"} ${fontSize || 16}px ${fontFamily}`, text);
   } catch {
     return null;
   }
 }
 
-/** Konva.Text internals we rely on for measurement (same pattern as flex-engine). */
-type KonvaTextInternal = Konva.Text & {
-  _setTextData: () => void;
-  _getTextWidth: (s: string) => number;
-  textArr: { text: string; width: number; lastInParagraph: boolean }[];
-};
+/** One line's share of a char range, in node-local space. */
+type Segment = { x: number; w: number; li: number; isStart: boolean; isEnd: boolean };
 
 /**
  * Timeline-aware text node. Wraps a {@link Konva.Text} and layers on CSS-like
@@ -107,7 +117,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   }
 
   readonly _kmRole = "leaf" as const;
-  private readonly _text: KonvaTextInternal;
+  private readonly _text: LineText;
   /** Clipping wrapper around `_text` — reveals a char range without re-wrapping. */
   private readonly _textClip: Konva.Group;
   private readonly _hl: Konva.Group;
@@ -125,6 +135,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   private _resolvedFontSize: number;
   /** The face from a declarative `font`, or null for a bare `fontFamily`. */
   private _fontRef: FontFaceRef | null;
+  /** Characters already requested for a bare `fontFamily` — see {@link _loadFontFamily}. */
+  private readonly _requestedChars = new Set<string>();
   private _localFrame = 0;
   private _geo: Geometry | null = null;
   private _inLayout = false;
@@ -152,19 +164,20 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
         : config.font
       : null;
     this._fontRef = fontRef;
-    this._text = new Konva.Text({
+    this._text = new LineText({
       text: this._fullText,
       fontSize: config.fontSize,
       fontFamily: fontRef ? fontRef.family : config.fontFamily,
       fontStyle: fontRef ? konvaFontStyle(fontRef.weight, fontRef.style) : config.fontStyle,
       fill: config.fill,
       align: config.align,
+      direction: config.direction ?? "ltr",
       lineHeight: config.lineHeight,
       letterSpacing: config.letterSpacing,
       padding: config.padding,
       wrap: config.wrap ?? "word",
       listening: false,
-    }) as KonvaTextInternal;
+    });
     this._textClip.add(this._text);
     // Highlights behind, then glyphs (clipped for reveal), then colored-run
     // overlay + fade overlay on top.
@@ -179,6 +192,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       flexBasis: config.flexBasis,
       alignSelf: config.alignSelf,
       margin: config.margin,
+      direction: config.direction,
       maxWidth: config.maxWidth,
       maxHeight: config.maxHeight,
       maxLines: config.maxLines,
@@ -207,6 +221,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       this._layoutHighlights();
       this.getLayer()?.batchDraw();
     });
+    this.on("directionChange", () => this._remeasure());
     this._layoutText();
 
     // The font may not be loaded yet — Konva would have measured with a fallback
@@ -215,11 +230,29 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     // can't, so we probe `document.fonts` for it (browser only, best-effort).
     if (fontRef && !fontRef.isLoaded) {
       fontRef.whenReady().then(() => this._remeasure());
-    } else if (!fontRef && config.fontFamily) {
-      whenFontFamilyReady(this._text.fontStyle(), this._text.fontSize(), config.fontFamily)?.then(
-        () => this._remeasure(),
-      );
+    } else {
+      this._loadFontFamily();
     }
+  }
+
+  /**
+   * Request the files a bare `fontFamily` needs for the current text, and
+   * re-measure when they land. Each character is requested at most once, so a
+   * counter or a hand-typed reveal doesn't ask again every frame. A late or
+   * failed request is harmless: `_remeasure` reads the current text.
+   */
+  private _loadFontFamily(): void {
+    if (this._fontRef || this._fullChars.every((c) => this._requestedChars.has(c))) return;
+    const ready = whenFontFamilyReady(
+      this._text.fontStyle(),
+      this._text.fontSize(),
+      this._text.fontFamily(),
+      this._fullText,
+    );
+    if (!ready) return;
+    for (const c of this._fullChars) this._requestedChars.add(c);
+    const remeasure = () => this._remeasure();
+    ready.then(remeasure, remeasure);
   }
 
   /**
@@ -239,6 +272,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     this._wordEnds = wordEnds;
     this._charWord = charWord;
     this._layoutText();
+    this._loadFontFamily();
     return this;
   }
 
@@ -311,6 +345,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
             this._text.fontStyle(),
             this._text.fontSize(),
             this._text.fontFamily(),
+            this._fullText,
           ),
         };
     return {
@@ -395,11 +430,11 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     if (!geo) return [];
     const blOff = baselineOffset(this._text, geo.lineH);
     return geo.ranges.map((r, li) => {
-      const x = geo.pad + this._alignOffset(geo, r.width);
+      const x = geo.pad + this._lineOffset(geo, r);
       const y = geo.pad + li * geo.lineH;
       const rect = { left: x, top: y, width: r.width, height: geo.lineH };
       const baseline = y + blOff;
-      const ink = measureLineInk(this._text, geo.chars.slice(r.start, r.end).join(""));
+      const ink = this._lineInk(geo, li);
       return {
         rect,
         ink: ink
@@ -416,6 +451,35 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     });
   }
 
+  /** Glyph ink of line `li`, relative to its left edge and baseline. */
+  private _lineInk(geo: Geometry, li: number): LineInk | null {
+    const line = geo.bidi?.lines[li];
+    if (!line) {
+      const r = geo.ranges[li];
+      return r ? measureLineInk(this._text, geo.chars.slice(r.start, r.end).join("")) : null;
+    }
+    const inks = line.pieces.flatMap((p) => {
+      const ink = measureLineInk(this._text, p.text, p.rtl);
+      return ink ? [{ ...ink, left: ink.left - p.textX, right: ink.right + p.textX }] : [];
+    });
+    if (inks.length === 0) return null;
+    const most = (side: keyof LineInk): number => Math.max(...inks.map((ink) => ink[side]));
+    return {
+      left: most("left"),
+      right: most("right"),
+      ascent: most("ascent"),
+      descent: most("descent"),
+    };
+  }
+
+  /**
+   * The direction to lay out in. Read on every layout, so whatever this
+   * resolves from can change between frames.
+   */
+  private _resolveDirection(): TextDirection {
+    return (this.attrs.direction as TextDirection | undefined) ?? "ltr";
+  }
+
   /**
    * @internal Intrinsic size for the flex engine. Lays out the FULL text at the
    * given available width (honoring fitText / maxWidth / maxHeight / maxLines).
@@ -424,6 +488,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
    * one line at a time and pushes siblings down.
    */
   _measureForFlex(avail: number): { width: number; height: number } {
+    this._text.direction(this._resolveDirection());
     const boxW = this._boxWidth(Number.isFinite(avail) && avail > 0 ? avail : BIG);
     const boxH = this._boxHeight();
     const savedText = this._text.text();
@@ -458,6 +523,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   }
 
   private _relayout(): void {
+    this._text.direction(this._resolveDirection());
     // The laid-out box, read raw: a flushing `width()` here would start a
     // layout from inside one.
     const current = (this.attrs.width as number | undefined) ?? 0;
@@ -719,7 +785,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     // _getTextWidth there returns widths at the wrong size. measureSize is
     // self-contained. Add letterSpacing the same way _getTextWidth does.
     const ls = this._text.letterSpacing() || 0;
-    return this._text.measureSize(s).width + ls * stringToArray(s).length;
+    return this._text.measureSize(s).width + (ls ? ls * this._text.spacedCount(s) : 0);
   }
 
   /** Run Konva's wrapping for the current text at `boxW`, returning line metrics. */
@@ -736,57 +802,60 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     return { lines, longest, height: lines * lineH + pad * 2 };
   }
 
-  /** Map Konva's wrapped lines back to char offsets in the displayed text. */
+  /** Where the displayed text landed, for every overlay to read. */
   private _buildGeometry(): Geometry {
     this._text._setTextData();
-    const arr = this._text.textArr;
-    const chars = stringToArray(this._text.text());
-    const ranges: LineRange[] = [];
-    let i = 0;
-    for (const ln of arr) {
-      const glyphs = stringToArray(ln.text);
-      // Skip the single space Konva consumes at a soft wrap (never the line's own glyphs).
-      while (
-        i < chars.length &&
-        chars[i] === " " &&
-        (glyphs.length === 0 || chars[i] !== glyphs[0])
-      ) {
-        i++;
-      }
-      const start = i;
-      i += glyphs.length;
-      ranges.push({ start, end: i, width: ln.width });
-      if (chars[i] === "\n") i++;
-    }
+    const bidi = this._text.bidiLayout();
+    const { chars, ranges } = mapLines(this._text.text(), this._text.textArr);
+    const pad = this._text.padding() ?? 0;
     return {
       chars,
-      ranges,
+      ranges: bidi ? ranges.map((r, i) => ({ ...r, width: bidi.lines[i]?.width ?? 0 })) : ranges,
       lineH: this._text.fontSize() * this._text.lineHeight(),
-      pad: this._text.padding() ?? 0,
-      textAreaW: this._text.width() - (this._text.padding() ?? 0) * 2,
-      align: (this.attrs.align as TextAlign) ?? (this._text.align() as TextAlign),
+      pad,
+      textAreaW: this._text.width() - pad * 2,
+      align: (this.attrs.align as TextAlign) ?? this._text.resolvedAlign(),
+      bidi,
     };
   }
 
-  /** Left offset of a line within the text area, per alignment (matches Konva). */
-  private _alignOffset(geo: Geometry, lineWidth: number): number {
-    if (geo.align === "center") return (geo.textAreaW - lineWidth) / 2;
-    if (geo.align === "right") return geo.textAreaW - lineWidth;
-    return 0;
+  /** Left offset of a line within the text area (matches how it is drawn). */
+  private _lineOffset(geo: Geometry, line: LineRange): number {
+    return alignOffset(geo.align, geo.textAreaW, line.width, this._isRtl());
   }
 
-  /** Per-line rectangles covering the global char range [lo,hi). */
-  private _segmentRects(
-    geo: Geometry,
-    lo: number,
-    hi: number,
-  ): { x: number; w: number; li: number; isStart: boolean; isEnd: boolean }[] {
-    const out: { x: number; w: number; li: number; isStart: boolean; isEnd: boolean }[] = [];
+  private _isRtl(): boolean {
+    return this._text.baseDirection() === "rtl";
+  }
+
+  /**
+   * Per-line rectangles covering the global char range [lo,hi), left to right.
+   * A line gives several when the range is not contiguous on screen; the start
+   * and end of the range then belong to the outermost ones.
+   */
+  private _segmentRects(geo: Geometry, lo: number, hi: number): Segment[] {
+    const out: Segment[] = [];
     geo.ranges.forEach((r, li) => {
       const segLo = Math.max(lo, r.start);
       const segHi = Math.min(hi, r.end);
       if (segHi <= segLo) return;
-      const base = geo.pad + this._alignOffset(geo, r.width);
+      const base = geo.pad + this._lineOffset(geo, r);
+      const line = geo.bidi?.lines[li];
+      if (geo.bidi && line) {
+        const spans = coveredSpans(geo.bidi, line, segLo, segHi);
+        const first = line.rtl ? spans.length - 1 : 0;
+        const last = line.rtl ? 0 : spans.length - 1;
+        spans.forEach((s, i) => {
+          out.push({
+            x: base + s.x,
+            w: s.w,
+            li,
+            isStart: segLo === lo && i === first,
+            isEnd: segHi === hi && i === last,
+          });
+        });
+        return;
+      }
       const x = base + this._charWidth(geo.chars.slice(r.start, segLo).join(""));
       const w = this._charWidth(geo.chars.slice(segLo, segHi).join(""));
       out.push({ x, w, li, isStart: segLo === lo, isEnd: segHi === hi });
@@ -803,6 +872,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     const highlights = this.attrs.highlights as HighlightConfig[] | undefined;
     this._hlKey = highlightKey(highlights);
     if (!geo || !highlights) return;
+    const rtl = this._isRtl();
 
     for (const h of highlights) {
       const lo = h.start;
@@ -817,11 +887,10 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       for (const s of segs) {
         let x = s.x;
         let w = s.w;
-        if (s.isStart && h.paddingStart) {
-          x -= h.paddingStart;
-          w += h.paddingStart;
-        }
-        if (s.isEnd && h.paddingEnd) w += h.paddingEnd;
+        const padStart = s.isStart ? (h.paddingStart ?? 0) : 0;
+        const padEnd = s.isEnd ? (h.paddingEnd ?? 0) : 0;
+        x -= rtl ? padEnd : padStart;
+        w += padStart + padEnd;
         // Clamp radii so a large value (e.g. for a pill) renders cleanly rather
         // than overshooting the mark's height/width.
         const maxR = Math.min(markH / 2, w / 2);
@@ -834,7 +903,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
             width: w,
             height: markH,
             fill: h.background,
-            cornerRadius: [rS, rE, rE, rS],
+            cornerRadius: rtl ? [rE, rS, rS, rE] : [rS, rE, rE, rS],
             listening: false,
           }),
         );
@@ -844,8 +913,9 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       if (h.color) {
         const overlay = this._clippedClone(h.color, geo.chars.join(""), 1, (ctx) => {
           for (const s of segs) {
-            const w = s.w + (s.isEnd && h.paddingEnd ? h.paddingEnd : 0);
-            ctx.rect(s.x, geo.pad + s.li * geo.lineH, w, geo.lineH);
+            const padEnd = s.isEnd ? (h.paddingEnd ?? 0) : 0;
+            const x = s.x - (rtl ? padEnd : 0);
+            ctx.rect(x, geo.pad + s.li * geo.lineH, s.w + padEnd, geo.lineH);
           }
         });
         this._hlText.add(overlay);
@@ -871,12 +941,13 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     const g = new Konva.Group({ listening: false, opacity });
     g.clipFunc(clip);
     g.add(
-      new Konva.Text({
+      new LineText({
         text,
         fontSize: this._text.fontSize(),
         fontFamily: this._text.fontFamily(),
         fontStyle: this._text.fontStyle(),
-        align: this._text.align(),
+        align: this._text.attrs.align,
+        direction: this._text.direction(),
         lineHeight: this._text.lineHeight(),
         letterSpacing: this._text.letterSpacing(),
         padding: this._text.padding(),
@@ -953,8 +1024,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       this._cursor = new Konva.Rect({ listening: false });
       super.add(this._cursor);
     }
-    const { x, y } = this._caretPos(geo, reveal);
     const width = opts.width ?? 2;
+    const { x, y } = this._caretPos(geo, reveal, width);
     this._cursor.setAttrs({
       x,
       y,
@@ -971,8 +1042,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     }
   }
 
-  /** Pixel position of the caret sitting just after char `idx`. */
-  private _caretPos(geo: Geometry, idx: number): { x: number; y: number } {
+  /** Top-left of a caret `width` wide sitting just after char `idx`. */
+  private _caretPos(geo: Geometry, idx: number, width: number): { x: number; y: number } {
     let r: LineRange | undefined;
     let li = 0;
     for (let i = 0; i < geo.ranges.length; i++) {
@@ -984,11 +1055,15 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     }
     if (!r) return { x: geo.pad, y: geo.pad };
     const localEnd = Math.min(idx, r.end);
-    const x =
-      geo.pad +
-      this._alignOffset(geo, r.width) +
-      this._charWidth(geo.chars.slice(r.start, localEnd).join(""));
-    return { x, y: geo.pad + li * geo.lineH };
+    const base = geo.pad + this._lineOffset(geo, r);
+    const y = geo.pad + li * geo.lineH;
+    const line = geo.bidi?.lines[li];
+    if (geo.bidi && line) {
+      const caret = caretEdge(geo.bidi, line, localEnd);
+      // After a right-to-left letter the caret stands on the letter's left.
+      return { x: base + caret.x - (caret.rtl ? width : 0), y };
+    }
+    return { x: base + this._charWidth(geo.chars.slice(r.start, localEnd).join("")), y };
   }
 }
 

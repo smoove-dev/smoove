@@ -1,5 +1,12 @@
 # @smoove/lottie
 
+## 0.5.5
+
+### Patch Changes
+
+- Updated dependencies [[`a21b0fc`](https://github.com/smoove-dev/smoove/commit/a21b0fc6a2a6647521b26a674f784c520d0aa31c)]:
+  - @smoove/core@0.5.5
+
 ## 0.5.4
 
 ### Patch Changes

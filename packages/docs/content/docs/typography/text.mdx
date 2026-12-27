@@ -24,8 +24,8 @@ seq.add(
 ```
 
 It takes the styling props you would reach for: `fontSize`, `fontFamily`,
-`fontStyle`, `fill`, `align`, `lineHeight`, `letterSpacing`, `padding`, `wrap`
-(`"word" | "char" | "none"`), and `ellipsis`. `width`/`height` accept px or `%`,
+`fontStyle`, `fill`, `align`, [`direction`](#right-to-left-text), `lineHeight`,
+`letterSpacing`, `padding`, `wrap` (`"word" | "char" | "none"`), and `ellipsis`. `width`/`height` accept px or `%`,
 and it participates in flex like any other node.
 
 For a custom typeface, pass a `font`: a [`Font`](/docs/typography/fonts) node or a specific
@@ -133,6 +133,47 @@ Mutate a highlight in place from an updater, anywhere the `Text` sits, and it
 repaints on the same frame. To change the set (new keywords on a new caption
 line), replace the array: `text.setAttr("highlights", [...accents, spoken])`.
 Highlights paint in order, so the last one sits on top.
+
+## Right-to-left text
+
+Set `direction` to `"rtl"` for text that reads from the right, such as Hebrew
+or Arabic. English words and numbers inside it still read left to right, and
+each line puts them where a right-to-left reader expects them. This example
+sets a Hebrew sentence with one English word in it, and marks that word:
+
+```ts
+const text = "שלום world, מה נשמע?";
+
+new Text({
+  width: 600,
+  text,
+  direction: "rtl",
+  fontSize: 40,
+  highlights: [
+    { start: text.indexOf("world"), end: text.indexOf("world") + 5, background: "#f0c000" },
+  ],
+});
+```
+
+Highlight indices count characters in the string as you wrote it, from the
+first one you read. You never work out where a word lands on screen.
+
+- `direction` describes the text as a whole. The default is `"ltr"`, and a
+  Hebrew or Arabic word inside left-to-right text needs no setting at all.
+- With no `align`, right-to-left lines start at the right side of the box.
+  `align: "left"` and `align: "right"` always mean those sides, in both
+  directions.
+- A typewriter reveals in reading order, and its cursor follows the last letter
+  typed.
+- A highlight's start is on the right, so `paddingStart` and
+  `cornerRadiusStart` apply there, and `progress` sweeps from the right. A range
+  that crosses from one language to the other can paint as two marks on one
+  line.
+- `letterSpacing` skips Arabic letters, because a gap would break the joins
+  between them. Hebrew letters are spaced as usual.
+
+`direction` belongs to each `Text`. It does not reverse the order of children
+in a `Flex` or `Block`.
 
 ## Fitting text to a box
 

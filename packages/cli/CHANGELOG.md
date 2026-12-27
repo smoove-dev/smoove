@@ -1,5 +1,14 @@
 # @smoove/cli
 
+## 0.5.5
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @smoove/agent@0.5.5
+  - @smoove/media@0.5.5
+  - @smoove/studio@0.5.5
+
 ## 0.5.4
 
 ### Patch Changes
