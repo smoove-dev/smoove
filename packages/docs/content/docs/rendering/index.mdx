@@ -143,20 +143,25 @@ to `output` once it is complete. That has a few effects:
 
 - The disk needs room for the old and the new video at the same time.
 - The file at `output` doesn't grow while the render runs.
-- If the process is killed, the hidden file stays behind. You can delete it.
+- If the process is killed, the hidden file stays behind. You can delete it, unless the
+  process was killed while copying the finished video, as described below.
 
-Two cases can still damage the old file:
+Three cases can still damage the old file:
 
 - The folder isn't writable, but the existing file is. The video is then written straight
   into that file, and a failure while writing leaves it incomplete.
 - The existing file can't be replaced, such as a single file mounted into a container. The
   finished video is then copied into it. If the copy fails, the error says where the whole
   video is.
+- You aren't in the existing file's group, and that group has other permissions than
+  everyone else, such as with mode 640. Replacing the file would lock the group out, so
+  the finished video is copied into it. If the copy fails, the video is moved into place
+  after all, and the group loses its access. If that fails too, the error says where the
+  whole video is.
 
-The finished video is also copied when you aren't in the existing file's group, because
-replacing the file would change the group. If that copy fails, the video is moved
-into place after all, and the file gets one of your groups. Only a process killed during
-the copy leaves the file incomplete.
+During such a copy, a program that reads the file sees part of the video, and two exports
+to the same file can mix. If the process is killed, the file stays incomplete, and the
+whole video is in the hidden file.
 
 ## A single frame
 

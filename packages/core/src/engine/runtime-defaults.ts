@@ -133,8 +133,11 @@ export function loadMediaCodecs(): Promise<void> {
   return mediaCodecLoader();
 }
 
-export function setDefaultFontLoader(loader: FontLoader): void {
-  fontLoader = loader;
+/** A `loader` that returns nothing counts as loaded at once. */
+export function setDefaultFontLoader(
+  loader: (...args: Parameters<FontLoader>) => Promise<void> | void,
+): void {
+  fontLoader = async (family, face) => loader(family, face);
 }
 export function getDefaultFontLoader(): FontLoader {
   return fontLoader;
@@ -149,8 +152,7 @@ export function loadFontFace(family: string, face: FontFaceDescriptor): Promise<
   const key = `${family}|${face.weight}|${face.style}|${face.src}`;
   let p = fontCache.get(key);
   if (!p) {
-    // Plain JavaScript may return nothing.
-    p = Promise.resolve(fontLoader(family, face)).then(bumpFontVersion);
+    p = fontLoader(family, face).then(bumpFontVersion);
     fontCache.set(key, p);
   }
   return p;

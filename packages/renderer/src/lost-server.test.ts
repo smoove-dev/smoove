@@ -1,5 +1,5 @@
 import "./register.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -188,16 +188,24 @@ describe.concurrent("media on a server that is gone", () => {
 
   it.for([
     // [src, what the error calls it]
-    [" https://host/a.mp4?sig=SECRET", " https://host/a.mp4"],
-    [" https://host/my clip.mp4?sig=SECRET", " https://host/my clip.mp4"],
-    ["//host/a.mp4?sig=SECRET", "//host/a.mp4"],
-    ["//host/a.mp4#SECRET", "//host/a.mp4"],
+    [" https://host/a.mp4?sig=SECRET", " https://host/a.mp4?..."],
+    [" https://host/my clip.mp4?sig=SECRET", " https://host/my clip.mp4?..."],
+    ["//host/a.mp4?sig=SECRET", "//host/a.mp4?..."],
+    ["//host/a.mp4#SECRET", "//host/a.mp4#..."],
     ["rtsp://user:SECRET@cam/a.mp4", "rtsp://...cam/a.mp4"],
     ["rtsp://user:SEC@RET@cam/a.mp4", "rtsp://...cam/a.mp4"],
-    ["http://a b/media.mp4?sig=SECRET", "http://a b/media.mp4"],
+    ["http://a b/media.mp4?sig=SECRET", "http://a b/media.mp4?..."],
     ["http://user:SECRET@a b/media.mp4", "http://...a b/media.mp4"],
     ["http://user:SECRET/more@host/media.mp4", "http://...host/media.mp4"],
     ["http://user:SECRET pass@[bad/media.mp4", "http://...[bad/media.mp4"],
+    ["rtsp://u:SECRET@h/a$&b$$.mp4", "rtsp://...h/a$&b$$.mp4"],
+    ["rtsp://u:SECRET@h/a\0.mp4", "rtsp://...h/a\0.mp4"],
+    ["blob:http://u:SECRET@host/a.mp4", "blob:http://host/a.mp4"],
+    ["\u200bhttps://host/a.mp4?sig=SECRET", "\u200bhttps://host/a.mp4"],
+    [
+      `data:video/mp4;base64,${"A".repeat(40)}SECRET`,
+      "data:video/mp4;base64,AAAAAAAAAAAAAAAAAA...",
+    ],
     // It could be the end of a password or of a signature, so neither side is safe.
     ["http://user:SECRET?more@host/media.mp4", "http://..."],
     ["http://a b/media.mp4?sig=more@SECRET", "http://..."],
@@ -205,6 +213,25 @@ describe.concurrent("media on a server that is gone", () => {
     const err = await renderStill(makeComp(video(src)), { frame: 0 }).catch((e: unknown) => e);
     expect((err as Error).message).toContain(`can't read ${name}: `);
     expect(inspect(err)).not.toMatch(/SEC|RET|more/);
+  });
+
+  it("repeats a missing local path as it is, and keeps the cause", async () => {
+    const src = "/no/a$$b$&.mp4";
+    const err = await renderStill(makeComp(video(src)), { frame: 0 }).catch((e: unknown) => e);
+    expect((err as Error).message).toContain(`open '${src}'`);
+    expect((err as Error).cause).toMatchObject({ code: "ENOENT" });
+  });
+
+  it("keeps the secrets of a playlist's segments out of the error", async () => {
+    const list = join(dir, "list.m3u8");
+    const segment = "rtsp://u:SECRET@h/seg.ts?sig=SECRET";
+    writeFileSync(
+      list,
+      `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n${segment}\n#EXT-X-ENDLIST\n`,
+    );
+    const err = await renderStill(makeComp(video(list)), { frame: 0 }).catch((e: unknown) => e);
+    expect(inspect(err)).toContain("seg.ts");
+    expect(inspect(err)).not.toContain("SECRET");
   });
 
   it.for([

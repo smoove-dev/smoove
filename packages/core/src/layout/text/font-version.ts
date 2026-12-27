@@ -10,7 +10,10 @@ interface PageFonts {
   addEventListener?(type: "loadingdone", listener: () => void): void;
 }
 
-type PageFace = Pick<FontFace, "status" | "family" | "weight" | "style" | "unicodeRange">;
+type PageFace = Pick<
+  FontFace,
+  "status" | "family" | "weight" | "style" | "stretch" | "unicodeRange"
+>;
 
 /** The page's font set, once we listen to it. */
 let watched: PageFonts | null = null;
@@ -68,11 +71,12 @@ function facesChanged(fonts: PageFonts): boolean {
     const { status } = face;
     see(status);
     // Most of a page's thousand faces never load, and reading these takes time.
-    // An edit that makes text use such a face loads it, which shows in its status.
+    // Drawing or measuring text that needs such a face loads it, which shows in its status.
     if (status === "unloaded") return;
     see(face.family);
     see(face.weight);
     see(face.style);
+    see(face.stretch);
     see(face.unicodeRange);
   });
   if (seen.length !== at) {

@@ -58,6 +58,7 @@ it.each([
   ["style", "italic"],
   ["unicodeRange", "U+0-7F"],
   ["family", "Other"],
+  ["stretch", "expanded"],
 ])("moves when the %s of a loaded face is edited in place", (key, value) => {
   const face = {
     status: "loaded",
@@ -65,6 +66,7 @@ it.each([
     weight: "400",
     style: "normal",
     unicodeRange: "U+0-10FFFF",
+    stretch: "normal",
   };
   page({ status: "loaded" }, face);
   expect(moves(() => Object.assign(face, { [key]: value }))).toBe(true);

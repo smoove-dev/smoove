@@ -323,7 +323,7 @@ describe("a change that moves the layout", () => {
   });
 
   it("takes a Font as loaded when the default loader returns nothing", async () => {
-    setDefaultFontLoader((() => {}) as never);
+    setDefaultFontLoader(() => {});
     try {
       const root = new Flex({});
       root.add(new Konva.Text({ text: "one", fontFamily: "Quiet" }));

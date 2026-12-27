@@ -58,11 +58,23 @@ export class MediaInput {
 
   private _readError(error: unknown): Error {
     const reason = explain(error);
-    // The system repeats the path it couldn't open, and a source may be taken for one.
-    const safe = withoutSecrets(reason.replaceAll(this._src, this.name));
+    const safe = withoutSecrets(this._withoutPath(reason, error));
     // A log prints the cause too, so leave out one that repeats a secret.
     const options = safe === reason ? { cause: error } : undefined;
     return new Error(`[smoove] can't read ${this.name}: ${safe}`, options);
+  }
+
+  /**
+   * The system repeats the path it couldn't open, which can be an address that was
+   * taken for one: the source itself, or a segment in a playlist.
+   */
+  private _withoutPath(reason: string, error: unknown): string {
+    // Node prints this one escaped, so it can't be found in the text.
+    if (this._src.includes("\0")) return "the path has a null byte in it";
+    const { path } = (error ?? {}) as { path?: unknown };
+    // A function, because `$&` in a plain replacement stands for the match.
+    const text = reason.replaceAll(this._src, () => this.name);
+    return typeof path === "string" ? text.replaceAll(path, () => withoutSecretParts(path)) : text;
   }
 
   /** Iterate samples, with {@link wait} on each. */
@@ -210,16 +222,20 @@ function withoutQuery(url: string): string {
  * it was written, so a typo stays visible. Local paths and `file://` URLs stay whole.
  */
 function withoutSecretParts(src: string): string {
+  // The data is the whole file.
+  if (/^\s*data:/i.test(src)) return src.length > 40 ? `${src.slice(0, 40)}...` : src;
   // At least two letters: `C://` is a drive.
   const start = /^\s*(?:(?!file:)[a-z][a-z\d+.-]+:)?\/\//i.exec(src)?.[0];
-  if (start === undefined) return src;
+  // It can still hold a URL, as in `blob:https://host/a`.
+  if (start === undefined) return withoutSecrets(src);
   const rest = src.slice(start.length);
   const login = rest.lastIndexOf("@") + 1;
   const query = rest.search(/[?#]/);
   const end = query === -1 ? rest.length : query;
   // The `@` can end a password with a `?` in it, or be part of the query.
   if (login > end) return `${start}...`;
-  return start + (login ? "..." : "") + rest.slice(login, end);
+  const cut = query === -1 ? "" : `${rest[query]}...`;
+  return start + (login ? "..." : "") + rest.slice(login, end) + cut;
 }
 
 function hasCredentials(url: string): boolean {

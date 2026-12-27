@@ -47,7 +47,8 @@ beforeEach(() => {
   // Files with the names a wrong path would lead to.
   mkdirSync(join(dir, "real", "inner"), { recursive: true });
   for (const name of ["old.mp4", "bystander.mp4", "real/bystander.mp4", "real/old.mp4"]) {
-    writeFileSync(join(dir, name), `old ${name}`);
+    // Longer than any video here, so a leftover of it shows.
+    writeFileSync(join(dir, name), `old ${name} `.repeat(20_000));
   }
 });
 afterEach(() => {
@@ -166,6 +167,7 @@ const kinds: Kind[] = [
     when: permissionsApply,
     setup: async () => {
       const output = join(dir, "old.mp4");
+      chmodSync(output, 0o640);
       const info = await stat(output);
       vi.mocked(stat).mockResolvedValueOnce(Object.assign(info, { gid: 54321 }));
       cleanup.push(() => vi.mocked(stat).mockReset());

@@ -205,7 +205,7 @@ async function feedAudio(
  * It can still damage the existing file in two cases: when it has to write straight
  * into it because the folder isn't writable, and when copying the finished video into
  * it goes wrong. It copies when the file can't be replaced, such as a single file
- * mounted into a container, or when replacing it would change its group.
+ * mounted into a container, or when replacing it would lock out its group.
  */
 export async function renderComposition(
   comp: Composition,
