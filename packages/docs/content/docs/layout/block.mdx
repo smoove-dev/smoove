@@ -93,10 +93,12 @@ new Block({
 ## Corner radius and shadow
 
 `cornerRadius` is a single number or an array of per-corner radii. `shadow`
-takes `{ color, blur, offsetX, offsetY, opacity }`, all optional.
+takes `{ color, blur, offsetX, offsetY, opacity }`, all optional. The background
+casts the shadow, so a `Block` with no `background` shows none.
 
 ```ts
 new Block({
+  background: "#1f2937",
   cornerRadius: [16, 16, 0, 0], // top corners only
   shadow: { color: "#000", blur: 24, offsetY: 10, opacity: 0.45 },
 });
@@ -127,6 +129,9 @@ corners. The Block's own background, border and shadow are not cut. Clipped
 parts can't be clicked or hovered.
 
 Layout ignores `overflow`, so nothing changes size or moves when you switch it.
+Some corners do change shape a little: rounded corners with a border, and
+corners bigger than half the box. If one of those stands out, keep `overflow`
+the same for the whole shot.
 `measure()` on a clipped child still returns its full box, not the visible part.
 A Konva `clip` or `clipFunc` on the same `Block` keeps working, and children
 show only where both allow it. Unlike `overflow`, those also cut the Block's

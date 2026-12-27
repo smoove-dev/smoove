@@ -1,4 +1,5 @@
 import Konva from "konva";
+import { shapes as registry } from "konva/lib/Shape.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { EffectFrameContext, SmooveEffect } from "../effects/contract.js";
 import { Composition } from "../engine/composition.js";
@@ -15,6 +16,9 @@ const RED = "#ff0000";
 const BLUE = "#0000ff";
 const GREEN = "#00ff00";
 const BARE = "transparent";
+
+/** How many shapes Konva still holds for hit testing. */
+const shapes = { size: () => Object.keys(registry).length };
 
 beforeEach(() => {
   Konva.pixelRatio = 1;
@@ -417,5 +421,31 @@ describe("Block overflow", () => {
     child.width(150);
     block.cache();
     expect(at(comp, 140, 25)).toBe(RED);
+  });
+
+  it("keeps clipping and painting after its children are cleared", () => {
+    for (const clear of ["removeChildren", "destroyChildren"] as const) {
+      const { block, child } = card({ background: BLUE });
+      const { comp } = scene(block);
+      block[clear]();
+      expect(child.getParent()).toBeNull();
+      expect(block.find("Rect")).not.toContain(child);
+      comp.setFrame(1);
+      expect(at(comp, 100, 100)).toBe(BLUE);
+      block.add(new Rect({ width: 200, height: 200, margin: -50, flexShrink: 0, fill: RED }));
+      comp.setFrame(2);
+      expect(at(comp, 100, 100)).toBe(RED);
+      expect(at(comp, 48, 100)).toBe(BARE);
+    }
+  });
+
+  it("leaves none of its shapes behind when destroyed", () => {
+    const before = shapes.size();
+    const { block } = card();
+    const group = new Konva.Group();
+    group.add(block);
+    expect(shapes.size()).toBeGreaterThan(before);
+    group.destroy();
+    expect(shapes.size()).toBe(before);
   });
 });

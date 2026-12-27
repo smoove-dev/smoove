@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Composition } from "../engine/composition.js";
 import { Sequence } from "../engine/sequence.js";
 import { Block } from "../layout/block.js";
+import { Flex } from "../layout/flex/flex.js";
 import { Image } from "../layout/image.js";
 import { Rect } from "../layout/shapes.js";
 import { Text } from "../layout/text/text.js";
@@ -95,6 +96,34 @@ describe("layoutSweep", () => {
     const wide = makeComp(1920, 1080);
     wide.seq.add(new Text({ text: "Low", fontSize: 48, x: 200, y: 900 }));
     expect(codes(wide.comp).size).toBe(0);
+  });
+
+  it("judges only the part a clipped Block shows", () => {
+    const run = (
+      overflow: "visible" | "hidden",
+      block: Record<string, unknown>,
+      [width, height]: [number, number] = [640, 360],
+    ) => {
+      const { comp, seq } = makeComp(width, height);
+      const card = new Block({ x: 20, y: 20, width: 600, height: 320, overflow, ...block });
+      const inner = new Flex({ flexShrink: 0 });
+      inner.add(new Image({ src: photo(), width: 800, height: 600, flexShrink: 0 }));
+      card.add(inner);
+      seq.add(card);
+      return codes(comp);
+    };
+    expect(run("visible", {})).toContain("layout/off-canvas");
+    expect(run("hidden", {}).size).toBe(0);
+    // The Block itself runs off the canvas, and what it shows does too.
+    expect(run("hidden", { x: 100 })).toContain("layout/off-canvas");
+    // Only the border is past the edge.
+    expect(run("hidden", { width: 630, borderSize: 10 }).size).toBe(0);
+    // Turned a quarter, the Block's box is on the canvas at x 20..340.
+    expect(run("hidden", { x: 340, y: 20, width: 320, height: 320, rotation: 90 }).size).toBe(0);
+    const safe = { x: 100, y: 200, width: 600, height: 500 };
+    expect(run("visible", { ...safe, y: 1200 }, [1080, 1920])).toContain("layout/safe-zone");
+    expect(run("hidden", { ...safe, y: 1000 }, [1080, 1920]).size).toBe(0);
+    expect(run("hidden", { ...safe, y: 1200 }, [1080, 1920])).toContain("layout/safe-zone");
   });
 
   it("ignores an empty Text and a zero-width Image", () => {

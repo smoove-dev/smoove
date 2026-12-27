@@ -237,10 +237,32 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
    */
   override clone(attrs?: Partial<BlockConfig>): this {
     const copy = Konva.Node.prototype.clone.call(this, attrs) as this;
-    for (const child of this.getChildren()) {
-      if (!child.attrs.__blockChrome) copy.add(child.clone());
-    }
+    for (const child of this._content()) copy.add(child.clone());
     return copy;
+  }
+
+  /** The children you added: everything but the background and border. */
+  private _content(): Konva.Node[] {
+    return this.getChildren().filter((c) => !c.attrs.__blockChrome);
+  }
+
+  /** As Konva's, but the background and border stay: the Block still paints and clips. */
+  override removeChildren(): this {
+    for (const child of this._content()) child.remove();
+    return this;
+  }
+
+  /** As Konva's, but the background and border stay: the Block still paints and clips. */
+  override destroyChildren(): this {
+    for (const child of this._content()) child.destroy();
+    return this;
+  }
+
+  override destroy(): this {
+    super.destroy();
+    this._bg.destroy();
+    this._border.destroy();
+    return this;
   }
 
   private _hidesOverflow(): boolean {

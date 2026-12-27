@@ -91,7 +91,8 @@ const frame = new Block({ width: 400, height: 300, cornerRadius: 24, overflow: "
 frame.add(photo); // scale photo from an updater and it stays inside the corners
 ```
 
-The Block's own shadow and border stay whole, so don't build this with
+The Block's own shadow and border stay whole (`shadow` needs a `background` to
+show, with or without `overflow`), so don't build this with
 `clipFunc`, which cuts them too. Layout and `measure()` ignore `overflow`: a
 clipped child still measures at its full size.
 
