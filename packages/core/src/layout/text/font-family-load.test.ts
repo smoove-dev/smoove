@@ -9,6 +9,7 @@ const LORA = new URL("../../test/fixtures/lora-400-normal.woff2", import.meta.ur
  * Stands in for a page whose `@font-face` rules split a family by
  * `unicode-range`: a request loads only the files its text needs, and a request
  * without text means a single space, as in the browser. Requests settle by hand.
+ * An unquoted family word that starts with a digit is a syntax error, as in CSS.
  */
 class SplitFonts {
   readonly requests: { font: string; text: string }[] = [];
@@ -21,11 +22,18 @@ class SplitFonts {
     ];
   }
 
-  check(_font: string, text = " "): boolean {
+  private _parse(font: string): void {
+    const families = font.slice(font.indexOf("px ") + 3).replace(/"[^"]*"|'[^']*'/g, "quoted");
+    if (/(^|[\s,])\d/.test(families)) throw new SyntaxError(`Could not resolve '${font}'`);
+  }
+
+  check(font: string, text = " "): boolean {
+    this._parse(font);
     return this._files(text).every((f) => this._loaded.has(f));
   }
 
   load(font: string, text = " "): Promise<unknown[]> {
+    this._parse(font);
     this.requests.push({ font, text });
     return new Promise((resolve, reject) => {
       this._pending.push((ok) => {
@@ -129,5 +137,31 @@ describe("Text with a bare fontFamily loads the files its text needs", () => {
     expect(label._kmProbeText().font.loaded).toBe(true);
     label.setText("שלום");
     expect(label._kmProbeText().font.loaded).toBe(false);
+  });
+});
+
+describe("Text quotes the family names CSS can't read bare", () => {
+  it.each([
+    ["a word that starts with a digit", "Source Sans 3", '"Source Sans 3"'],
+    ["a single word that starts with a digit", "8bit", '"8bit"'],
+    ["one such name in a list", "Inter, Source Sans 3, serif", 'Inter, "Source Sans 3", serif'],
+    ["extra spaces", "  Source  Sans 3 ,serif ", '"Source Sans 3", serif'],
+    ["other characters CSS rejects", "M+ Rounded", '"M+ Rounded"'],
+    ["a plain list", "Open Sans, sans-serif", "Open Sans, sans-serif"],
+    ["generic names", "system-ui, -apple-system, serif", "system-ui, -apple-system, serif"],
+    ["names outside ASCII", "游ゴシック", "游ゴシック"],
+    ["double quotes", '"Source Sans 3", serif', '"Source Sans 3", serif'],
+    ["single quotes", "'Source Sans 3', serif", "'Source Sans 3', serif"],
+    ["a comma inside quotes", "'Sans, 3', Exo 2", `'Sans, 3', "Exo 2"`],
+  ])("%s", (_case, fontFamily, expected) => {
+    new Text({ text: "Hello", fontFamily, fontSize: 40 });
+    expect(fonts.requests.map((r) => r.font)).toEqual([`normal 40px ${expected}`]);
+  });
+
+  it("reports whether such a face is loaded", async () => {
+    const label = new Text({ text: "Hello", fontFamily: "Source Sans 3", fontSize: 40 });
+    expect(label._kmProbeText().font.loaded).toBe(false);
+    await fonts.settle();
+    expect(label._kmProbeText().font.loaded).toBe(true);
   });
 });
