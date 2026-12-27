@@ -136,12 +136,20 @@ export function applySize(
   }
 }
 
+export function applyMainAxis(
+  node: FlexilyNode,
+  direction: FlexDirection,
+  justify: Justify | undefined,
+): void {
+  node.setFlexDirection(flexDirection(direction));
+  if (justify) node.setJustifyContent(justifyContent(justify));
+}
+
 export function applyContainerProps(
   node: FlexilyNode,
   props: FlexProps & { borderSize?: EdgeValue },
 ): void {
-  node.setFlexDirection(flexDirection(props.flexDirection ?? "row"));
-  if (props.justifyContent) node.setJustifyContent(justifyContent(props.justifyContent));
+  applyMainAxis(node, props.flexDirection ?? "row", props.justifyContent);
   if (props.alignItems) node.setAlignItems(alignItems(props.alignItems));
   if (props.gap !== undefined) node.setGap(GUTTER_ALL, props.gap);
   applyEdges(node, normalizeEdges(props.padding), "setPadding");
@@ -223,7 +231,10 @@ export function setTextWrapperMeasure(
       }
     }
     const { width, height } = wrapper._measureForFlex(avail > 0 ? avail : 1e9);
-    return { width: avail > 0 ? Math.min(width, avail) : width, height };
+    // flexily rounds a laid-out width to whole pixels. Rounded down, the text no
+    // longer fits its own box and wraps again, so ask for a whole width.
+    const whole = Math.ceil(width);
+    return { width: avail > 0 ? Math.min(whole, avail) : whole, height };
   });
 }
 

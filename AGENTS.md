@@ -129,5 +129,9 @@ running in the package) before the change is visible in the app.
 - `flexily` is pinned exactly in core. Below 0.8.1 it imports `node:module` and
   breaks browser bundles; from 0.8.3 it rounds measured text to whole pixels and
   re-wraps labels (`layout/hug-text.test.ts`). Don't loosen the range.
+- core imports `flexily/classic` on purpose. The default `flexily` entry handles
+  wrapping and right-to-left, which classic gets wrong, but it narrows text in
+  rows that hug their height (`layout/flexily-entry.test.ts`) and drops
+  `flexGrow` shares between unsized images. Don't swap the entry.
 - If you change package public API, update `doc/README.md` so the target API
   example stays accurate.

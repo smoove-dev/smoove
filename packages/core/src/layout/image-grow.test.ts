@@ -62,6 +62,19 @@ describe("unsized Image in a growing row", () => {
     ]);
   });
 
+  it("shares the row by flexGrow when no basis is given", async () => {
+    // What the flex-row-grow demo animates. Starting from the natural width, as
+    // the default `flexily` entry does, overflows the row and shrinks every
+    // image to the same size.
+    const imgs = [4, 1, 1, 1].map(
+      (g) => new Image({ src: "a", loader: bitmap(600, 600), flexGrow: g }),
+    );
+    await row(imgs);
+    const free = 1240 - 3 * 10;
+    expect(imgs[0]?.width()).toBeCloseTo((free * 4) / 7, -1);
+    expect(imgs[1]?.width()).toBeCloseTo(free / 7, -1);
+  });
+
   it("still reports the natural size with nothing to stretch it", async () => {
     const img = new Image({ src: "a", loader: bitmap(600, 400) });
     const r = new Flex({ flexDirection: "row", alignItems: "flex-start" });
