@@ -28,7 +28,7 @@ export class MediaInput {
   readonly name: string;
 
   constructor(src: string) {
-    this.name = withoutSecrets(src);
+    this.name = isUrl(src) ? withoutQuery(src) : src;
     this.input = new Input({ formats: ALL_FORMATS, source: this._makeSource(src) });
   }
 
@@ -96,7 +96,7 @@ export class MediaInput {
    * URLs are fetched. Anything else is treated as a local path.
    */
   private _makeSource(src: string): Source {
-    if (/^https?:\/\//i.test(src)) {
+    if (isUrl(src)) {
       return new UrlSource(src, {
         fetchFn: (url, init) => this._fetch(url, init),
         getRetryDelay: (_attempts, error) => this._onFailedRequest(error),
@@ -185,14 +185,17 @@ function explain(error: unknown): string {
 
 /** Cut passwords, query strings and fragments out of the URLs in a text. */
 function withoutSecrets(text: string): string {
-  return text.replace(/https?:\/\/[^\s"'<>]+/gi, (match) => {
-    try {
-      const { origin, pathname } = new URL(match);
-      return origin + pathname;
-    } catch {
-      return "(a URL that isn't valid)";
-    }
-  });
+  return text.replace(/https?:\/\/[^\s"'<>]+/gi, withoutQuery);
+}
+
+function isUrl(src: string): boolean {
+  return /^https?:\/\//i.test(src);
+}
+
+function withoutQuery(url: string): string {
+  if (!URL.canParse(url)) return "a URL that isn't valid";
+  const { origin, pathname } = new URL(url);
+  return origin + pathname;
 }
 
 function hasCredentials(url: string): boolean {

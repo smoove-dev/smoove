@@ -164,6 +164,7 @@ describe.concurrent("media on a server that is gone", () => {
     server.fail = 403;
     const secret = [
       `${server.url}?sig=SECRET#SECRET`,
+      `${server.url}/my clip.mp4?sig=SECRET`,
       `${server.url.replace("//", "//user:SECRET@")}?sig=SECRET`,
     ];
     for (const src of secret) {
@@ -171,8 +172,8 @@ describe.concurrent("media on a server that is gone", () => {
       expect(inspect(err)).toContain(server.url);
       expect(inspect(err)).not.toContain("SECRET");
     }
-    // The second URL never gets sent: `fetch` refuses one with a password in it.
-    expect(server.requests).toBe(1);
+    // The last URL never gets sent: `fetch` refuses one with a password in it.
+    expect(server.requests).toBe(2);
   });
 
   // Not with a damaged file: the FFmpeg decoder then also rejects where nobody can catch it.
