@@ -39,9 +39,12 @@ const boxOf = (node: Konva.Node): Box => {
   return { x: m.x, y: m.y, width: m.width, height: m.height };
 };
 
+const isLayoutContainer = (node: Konva.Node): boolean =>
+  (node as { _kmRole?: string })._kmRole === "container";
+
 /** A layout parent's box inset by its padding and border, in stage pixels. */
 function contentBoxOf(parent: Konva.Node): Box | null {
-  if ((parent as { _kmRole?: string })._kmRole !== "container") return null;
+  if (!isLayoutContainer(parent)) return null;
   const box = boxOf(parent);
   const pad = normalizeEdges(parent.getAttr("padding") as EdgeValue | undefined) ?? [0, 0, 0, 0];
   const border = normalizeEdges(parent.getAttr("borderSize") as EdgeValue | undefined) ?? [
@@ -113,9 +116,39 @@ const outside = (inner: Box, outer: Box): boolean =>
   inner.y + inner.height > outer.y + outer.height + EPS;
 
 /**
+ * The part of `box` left after every `overflow: "hidden"` Block around `node`
+ * has cut it, or null when nothing is. A turned Block counts as the upright box
+ * around its padding box, so this never leaves out something that shows.
+ */
+function visibleBox(node: Konva.Node, box: Box): Box | null {
+  let { x, y } = box;
+  let right = x + box.width;
+  let bottom = y + box.height;
+  for (let p = node.getParent(); p; p = p.getParent()) {
+    if (p.getAttr("overflow") !== "hidden" || !isLayoutContainer(p)) continue;
+    const [t, r, b, l] = normalizeEdges(p.getAttr("borderSize") as EdgeValue | undefined) ?? [
+      0, 0, 0, 0,
+    ];
+    const at = p.getAbsoluteTransform();
+    const corners = [
+      at.point({ x: l, y: t }),
+      at.point({ x: p.width() - r, y: t }),
+      at.point({ x: l, y: p.height() - b }),
+      at.point({ x: p.width() - r, y: p.height() - b }),
+    ];
+    x = Math.max(x, Math.min(...corners.map((c) => c.x)));
+    y = Math.max(y, Math.min(...corners.map((c) => c.y)));
+    right = Math.min(right, Math.max(...corners.map((c) => c.x)));
+    bottom = Math.min(bottom, Math.max(...corners.map((c) => c.y)));
+  }
+  return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
+}
+
+/**
  * Text cut by an ellipsis or a silent trim, text running past its layout
  * parent's content box, content partly off the canvas, and, on a vertical
- * canvas, content outside the safe margins. One hit per node, code and
+ * canvas, content outside the safe margins. The last two judge only what a
+ * clipped Block lets show. One hit per node, code and
  * sample.
  */
 export function layoutSweep(ctx: SweepContext): Hit[] {
@@ -165,11 +198,12 @@ export function layoutSweep(ctx: SweepContext): Hit[] {
       const stretch = stretchOf(node);
       if (stretch) hits.push({ node, code: "layout/stretched", frame, details: stretch });
 
-      if (isContentNode(node)) {
-        if (outside(box, canvas)) {
-          hits.push({ node, code: "layout/off-canvas", frame, details: { box } });
-        } else if (vertical && outside(box, safe)) {
-          hits.push({ node, code: "layout/safe-zone", frame, details: { box, safe } });
+      const shown = isContentNode(node) ? visibleBox(node, box) : null;
+      if (shown) {
+        if (outside(shown, canvas)) {
+          hits.push({ node, code: "layout/off-canvas", frame, details: { box: shown } });
+        } else if (vertical && outside(shown, safe)) {
+          hits.push({ node, code: "layout/safe-zone", frame, details: { box: shown, safe } });
         }
       }
     }
