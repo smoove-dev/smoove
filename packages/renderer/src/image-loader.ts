@@ -6,6 +6,9 @@ import { loadImage } from "skia-canvas";
  * konva skia backend. skia-canvas `Image` exposes `width`/`height` but not
  * `naturalWidth`/`naturalHeight`, which `@smoove/core`'s `Image` layout
  * reads — so we define them from the decoded dimensions.
+ *
+ * Ignores the loader's `crossOrigin` option: CORS is a browser rule, and nothing
+ * here taints a canvas.
  */
 export async function loadImageNode(src: string): Promise<LoadedImage> {
   const img = await loadImage(src);

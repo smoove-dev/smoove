@@ -1,5 +1,5 @@
 import Konva from "konva";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composition } from "../engine/composition.js";
 import { Sequence } from "../engine/sequence.js";
 import { Text } from "../layout/text/text.js";
@@ -24,7 +24,23 @@ function onBackground(bg: string, size = 1080): { comp: Composition; seq: Sequen
 
 const PALETTE = ["#0c0b16", "#9a95b8", "#ffd23f"];
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("contrastSweep", () => {
+  it("explains a tainted canvas instead of failing with the browser's error", async () => {
+    const { comp, seq } = onBackground("#ffd23f");
+    seq.add(new Text({ text: "Ships Monday", fontSize: 34, fill: "#9a95b8" }));
+    const proto = Object.getPrototypeOf(Konva.Util.createCanvasElement().getContext("2d"));
+    vi.spyOn(proto, "getImageData").mockImplementation(() => {
+      const err = new Error("The canvas has been tainted by cross-origin data.");
+      err.name = "SecurityError";
+      throw err;
+    });
+    await expect(contrastSweep(sweepContext(comp), PALETTE)).rejects.toThrow(/crossOrigin: null/);
+  });
+
   it("flags small muted text on yellow and suggests the palette's dark", async () => {
     const { comp, seq } = onBackground("#ffd23f");
     seq.add(

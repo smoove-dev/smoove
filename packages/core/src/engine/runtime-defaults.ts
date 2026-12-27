@@ -16,13 +16,30 @@ export type LoadedImage = CanvasImageSource & {
   readonly naturalHeight: number;
 };
 
-/** Loads an image source string into a drawable. Defaults to the DOM `<img>` loader. */
-export type ImageLoader = (src: string) => Promise<LoadedImage>;
+/**
+ * How the browser requests a cross-origin image, as on `<img>`. `null` leaves
+ * the attribute off, so the image needs no CORS header but taints the canvas.
+ */
+export type ImageCrossOrigin = "anonymous" | "use-credentials" | null;
 
-function domLoadImage(src: string): Promise<LoadedImage> {
+/** Per-image options an {@link ImageLoader} may honor. */
+export type ImageLoadOptions = {
+  /** Unset means `"anonymous"`. Loaders that don't run in a browser ignore it. */
+  crossOrigin?: ImageCrossOrigin;
+};
+
+/**
+ * Loads an image source string into a drawable. Defaults to the DOM `<img>`
+ * loader. `options` is passed only when the `Image` sets one of them, so a
+ * loader that takes `src` alone keeps working.
+ */
+export type ImageLoader = (src: string, options?: ImageLoadOptions) => Promise<LoadedImage>;
+
+function domLoadImage(src: string, options?: ImageLoadOptions): Promise<LoadedImage> {
+  const crossOrigin = options?.crossOrigin === undefined ? "anonymous" : options.crossOrigin;
   return new Promise((resolve, reject) => {
     const img = document.createElement("img");
-    img.crossOrigin = "anonymous";
+    if (crossOrigin !== null) img.crossOrigin = crossOrigin;
     img.onload = () => resolve(img);
     img.onerror = reject;
     img.src = src;

@@ -57,7 +57,17 @@ export function scaleCanvas(
  * deadline. `toDataURL` costs a few milliseconds at snapshot sizes.
  */
 export function encodePng(canvas: HTMLCanvasElement): Blob {
-  const url = canvas.toDataURL("image/png");
+  let url: string;
+  try {
+    url = canvas.toDataURL("image/png");
+  } catch (err) {
+    if ((err as Error | undefined)?.name !== "SecurityError") throw err;
+    throw new Error(
+      "The browser won't export this frame: it draws a cross-origin image that taints the " +
+        "canvas, such as an Image with crossOrigin: null. Serve the image with an " +
+        "Access-Control-Allow-Origin header and leave crossOrigin unset.",
+    );
+  }
   const base64 = url.slice(url.indexOf(",") + 1);
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);

@@ -208,3 +208,45 @@ describe("TransitionSeries — a scene's layer state is a pure function of the f
     expect(layerB.x()).toBe(0);
   });
 });
+
+describe("TransitionSeries — Tier B (GL) on a tainted canvas", () => {
+  afterEach(() => {
+    setCompositorFactory(null);
+    vi.restoreAllMocks();
+  });
+
+  function throwingCompositor(name: string): GlCompositor {
+    return {
+      render: () => {
+        const err = new Error("the canvas has been tainted by cross-origin data");
+        err.name = name;
+        throw err;
+      },
+    } as unknown as GlCompositor;
+  }
+
+  it("cross-fades the scenes and says why once", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    setCompositorFactory(() => throwingCompositor("SecurityError"));
+    const { comp, layerA, layerB, overlay } = buildSeries(makeComp(), zoomBlur);
+
+    comp.setFrame(53);
+    comp.setFrame(55);
+    expect(layerA.visible()).toBe(true);
+    expect(layerB.visible()).toBe(true);
+    expect(layerA.opacity() + layerB.opacity()).toBeCloseTo(1);
+    expect(layerB.opacity()).toBeGreaterThan(0);
+    expect((overlay?.getChildren()[0] as Konva.Image).image()).toBeFalsy();
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]?.[0]).toMatch(/crossOrigin/);
+
+    comp.setFrame(70);
+    expect(layerB.opacity()).toBe(1);
+  });
+
+  it("lets any other error through", () => {
+    setCompositorFactory(() => throwingCompositor("Error"));
+    const { comp } = buildSeries(makeComp(), zoomBlur);
+    expect(() => comp.setFrame(55)).toThrow();
+  });
+});
