@@ -1,0 +1,120 @@
+import Konva from "konva";
+import type { Context } from "konva/lib/Context.js";
+import { stringToArray } from "konva/lib/shapes/Text.js";
+import {
+  type BidiLine,
+  type LineMetrics,
+  layoutLine,
+  needsBidi,
+  resolveLevels,
+  takesSpacing,
+} from "./bidi.js";
+import { alignOffset, type LineRange, mapLines } from "./geometry.js";
+import { baselineOffset } from "./ink.js";
+import type { TextAlign, TextDirection } from "./types.js";
+
+/** The displayed text in visual order, one entry per wrapped line. */
+export type BidiLayout = LineMetrics & { ranges: LineRange[]; lines: BidiLine[] };
+
+/**
+ * The `Konva.Text` inside a smoove `Text`: same wrapping, but a line that can
+ * change order is placed run by run, from the layout that highlights, reveal
+ * and caret also read.
+ *
+ * Konva hands a whole line to `fillText` and lets the canvas order it, which
+ * leaves nobody able to say where a given word landed. With letter spacing it
+ * draws letter by letter in stored order, which reverses Hebrew and separates
+ * Arabic. A run reads one way only, so the canvas has nothing left to reorder,
+ * but still shapes and mirrors it.
+ */
+export class LineText extends Konva.Text {
+  private _bidi?: BidiLayout | null;
+
+  baseDirection(): TextDirection {
+    return this.direction() === "rtl" ? "rtl" : "ltr";
+  }
+
+  /** `align`, or the side the text starts on when none was given. */
+  resolvedAlign(): TextAlign {
+    const align = this.attrs.align as TextAlign | undefined;
+    return align ?? (this.baseDirection() === "rtl" ? "right" : "left");
+  }
+
+  /** Visual-order layout, or `null` when the text can only read left to right. */
+  bidiLayout(): BidiLayout | null {
+    if (this._bidi === undefined) this._bidi = this._layoutBidi();
+    return this._bidi;
+  }
+
+  private _layoutBidi(): BidiLayout | null {
+    const direction = this.baseDirection();
+    if (!needsBidi(this.text(), direction)) return null;
+    const { chars, ranges } = mapLines(this.text(), this.textArr);
+    const metrics: LineMetrics = {
+      chars,
+      measure: (s) => (s ? this.measureSize(s).width : 0),
+      letterSpacing: this.letterSpacing(),
+    };
+    const levels = resolveLevels(chars, direction);
+    const area = this.width() - this.padding() * 2;
+    const justify = this.resolvedAlign() === "justify";
+    const lines = ranges.map((r, i) =>
+      layoutLine(
+        metrics,
+        r,
+        levels,
+        direction,
+        justify && !this.textArr[i]?.lastInParagraph ? area : null,
+      ),
+    );
+    return { ...metrics, ranges, lines };
+  }
+
+  /** How many letters of `s` get letter spacing. */
+  spacedCount(s: string): number {
+    const chars = stringToArray(s);
+    return needsBidi(s, "ltr") ? chars.filter(takesSpacing).length : chars.length;
+  }
+
+  override _setTextData(): void {
+    super._setTextData();
+    this._bidi = undefined;
+  }
+
+  override _getTextWidth(s: string): number {
+    const width = super._getTextWidth(s);
+    const spacing = this.letterSpacing();
+    if (!spacing || !needsBidi(s, "ltr")) return width;
+    return width + spacing * (this.spacedCount(s) - s.length);
+  }
+
+  override _sceneFunc(context: Context): void {
+    const layout = this.text() ? this.bidiLayout() : null;
+    if (!layout) {
+      // Unset, the canvas would take the direction of the page around it, and
+      // a render on the server has no page.
+      context.setAttr("direction", "ltr");
+      super._sceneFunc(context);
+      return;
+    }
+    const pad = this.padding();
+    const area = this.width() - pad * 2;
+    const lineH = this.fontSize() * this.lineHeight();
+    const legacy = (Konva as unknown as { legacyTextRendering?: boolean }).legacyTextRendering;
+    const baseline = legacy ? lineH / 2 : baselineOffset(this, lineH);
+    context.setAttr("font", this._getContextFont());
+    context.setAttr("textBaseline", legacy ? "middle" : "alphabetic");
+    context.setAttr("textAlign", "left");
+    layout.lines.forEach((line, i) => {
+      const x = pad + alignOffset(this.resolvedAlign(), area, line.width, line.rtl);
+      for (const piece of line.pieces) {
+        context.setAttr("direction", piece.rtl ? "rtl" : "ltr");
+        if (!piece.text) continue;
+        this._partialText = piece.text;
+        this._partialTextX = x + piece.textX;
+        this._partialTextY = pad + i * lineH + baseline;
+        context.fillStrokeShape(this);
+      }
+    });
+  }
+}

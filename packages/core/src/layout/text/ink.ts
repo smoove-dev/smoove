@@ -56,14 +56,16 @@ export function baselineOffset(text: Konva.Text, lineH: number): number {
 /**
  * Measure a rendered line's glyph ink relative to its draw start point and
  * baseline. Returns `null` when `actualBoundingBox` metrics are unavailable
- * (caller falls back to the line box).
+ * (caller falls back to the line box). `rtl` shapes and mirrors the string the
+ * way a right-to-left run is drawn.
  */
-export function measureLineInk(text: Konva.Text, line: string): LineInk | null {
+export function measureLineInk(text: Konva.Text, line: string, rtl = false): LineInk | null {
   if (!line) return null;
   const ctx = scratchCtx();
   ctx.font = (text as KonvaTextMetricsSource)._getContextFont();
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
+  ctx.direction = rtl ? "rtl" : "ltr";
   const ls = text.letterSpacing() || 0;
   if ("letterSpacing" in ctx) {
     (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${ls}px`;

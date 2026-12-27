@@ -1,5 +1,6 @@
 import { blockPaintCases } from "./cases/block-paint.js";
 import { crossAxisCases } from "./cases/cross-axis.js";
+import { directionCases } from "./cases/direction.js";
 import { leafCases } from "./cases/leaves.js";
 import { mainAxisCases } from "./cases/main-axis.js";
 import { nestingCases } from "./cases/nesting.js";
@@ -17,6 +18,7 @@ export const corpus: LayoutCase[] = [
   ...blockPaintCases,
   ...nestingCases,
   ...textCases,
+  ...directionCases,
   ...leafCases,
   ...reflowCases,
 ];

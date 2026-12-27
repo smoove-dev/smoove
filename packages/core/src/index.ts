@@ -218,6 +218,7 @@ export type {
   HighlightConfig,
   TextAlign,
   TextConfig,
+  TextDirection,
   TypewriterConfig,
 } from "./layout/text/types.js";
 export {
