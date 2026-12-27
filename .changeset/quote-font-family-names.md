@@ -2,4 +2,7 @@
 "@smoove/core": patch
 ---
 
-`Text` now loads and measures a plain `fontFamily` with a word that starts with a digit, such as `Source Sans 3`. The browser rejected the unquoted name, so the text kept the width of a fallback font.
+Font names with a word that starts with a digit now work in the browser. The browser rejected these names because they went in without quotes.
+
+- `Text` loads and measures a plain `fontFamily` such as `Source Sans 3`. It used to keep the width of a fallback font.
+- `Text` and `TextPath` measure and draw one-word names such as `8bit` in the right font, including from a `Font` node.

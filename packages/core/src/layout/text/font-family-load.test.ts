@@ -1,5 +1,7 @@
+import Konva from "konva";
 import { FontLibrary } from "skia-canvas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TextPath } from "../shapes.js";
 import { Font } from "./font.js";
 import { Text } from "./text.js";
 
@@ -147,7 +149,7 @@ describe("Text quotes the family names CSS can't read bare", () => {
     ["one such name in a list", "Inter, Source Sans 3, serif", 'Inter, "Source Sans 3", serif'],
     ["extra spaces", "  Source  Sans 3 ,serif ", '"Source Sans 3", serif'],
     ["other characters CSS rejects", "M+ Rounded", '"M+ Rounded"'],
-    ["a plain list", "Open Sans, sans-serif", "Open Sans, sans-serif"],
+    ["a plain list", "Open Sans, sans-serif", '"Open Sans", sans-serif'],
     ["generic names", "system-ui, -apple-system, serif", "system-ui, -apple-system, serif"],
     ["names outside ASCII", "游ゴシック", "游ゴシック"],
     ["double quotes", '"Source Sans 3", serif', '"Source Sans 3", serif'],
@@ -163,5 +165,32 @@ describe("Text quotes the family names CSS can't read bare", () => {
     expect(label._kmProbeText().font.loaded).toBe(false);
     await fonts.settle();
     expect(label._kmProbeText().font.loaded).toBe(true);
+  });
+});
+
+// skia accepts the bare name, so these check the string the canvas gets.
+describe("Konva measures and draws with the same quotes", () => {
+  const canvasFonts = (label: Text) =>
+    label
+      .find((n: Konva.Node) => n instanceof Konva.Text)
+      .map((n) => (n as Konva.Text)._getContextFont());
+
+  it("for a bare fontFamily", () => {
+    const label = new Text({ text: "Hello", fontFamily: "8bit, serif", fontSize: 40 });
+    const fonts = canvasFonts(label);
+    expect(new Set(fonts)).toEqual(new Set(['normal normal 40px "8bit", serif']));
+    expect(label._kmProbeText().font.family).toBe("8bit, serif");
+  });
+
+  it("for a declarative font", () => {
+    const font = new Font({ family: "8bit", faces: [{ src: LORA, weight: 700 }] });
+    vi.spyOn(font, "load").mockResolvedValue();
+    const label = new Text({ text: "Hello", font, fontSize: 40 });
+    expect(new Set(canvasFonts(label))).toEqual(new Set(['700 normal 40px "8bit"']));
+  });
+
+  it("for a TextPath", () => {
+    const path = new TextPath({ data: "M0 0 L200 0", text: "Hello", fontFamily: "8bit" });
+    expect(path._getContextFont()).toBe('normal normal 12px "8bit"');
   });
 });

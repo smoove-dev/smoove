@@ -8,6 +8,7 @@ import { type Measurement, type MeasureOptions, measure as measureNode } from ".
 import { declaredHeight, declaredWidth, Sized } from "../size.js";
 import { caretEdge, coveredSpans } from "./bidi.js";
 import { Font, type FontFaceRef } from "./font.js";
+import { cssFontFamily } from "./font-family.js";
 import {
   alignOffset,
   buildWordIndex,
@@ -44,23 +45,9 @@ function konvaFontStyle(weight: string, style: string): string {
   return parts.length > 0 ? parts.join(" ") : "normal";
 }
 
-/** One entry of a `fontFamily` list; a comma inside quotes belongs to the name. */
-const FAMILY = /(?:"[^"]*"|'[^']*'|[^,])+/g;
-/** A word CSS can read without quotes. Generic names like `sans-serif` all qualify. */
-const IDENTIFIER = /^-?[a-z_\u0080-\uffff][\w\u0080-\uffff-]*$/i;
-
-/**
- * Build the CSS `font` shorthand (`<style/weight> <size>px <family>`) for
- * `document.fonts`. A name CSS can't read bare, like `Source Sans 3`, gets quotes.
- */
+/** The CSS `font` shorthand for `document.fonts`: `<style/weight> <size>px <family>`. */
 function fontShorthand(fontStyle: string, fontSize: number, fontFamily: string): string {
-  const families = (fontFamily.match(FAMILY) ?? []).map((entry) => {
-    const name = entry.trim();
-    if (/^["']/.test(name)) return name;
-    const words = name.split(/\s+/);
-    return words.every((w) => IDENTIFIER.test(w)) ? words.join(" ") : `"${words.join(" ")}"`;
-  });
-  return `${fontStyle || "normal"} ${fontSize || 16}px ${families.join(", ")}`;
+  return `${fontStyle || "normal"} ${fontSize || 16}px ${cssFontFamily(fontFamily)}`;
 }
 
 /**
