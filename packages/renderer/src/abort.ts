@@ -3,6 +3,12 @@ import { isVideoNode } from "@smoove/core";
 import type Konva from "konva";
 import { MediabunnyVideoSource } from "./video-source-mediabunny.js";
 
+type ImageNode = { _kmCancelLoad(): void };
+
+function hasImageLoad(node: Konva.Node): boolean {
+  return typeof (node as Partial<ImageNode>)._kmCancelLoad === "function";
+}
+
 export function abortError(): Error {
   return new Error("[smoove] render aborted");
 }
@@ -12,10 +18,12 @@ export function throwIfAborted(signal?: AbortSignal): void {
 }
 
 /**
- * End the requests of every video, also of one that isn't on screen. Resolves once
- * the videos have stopped, so that a new render doesn't join the canceled work.
+ * End the requests of every video and image, also of one that isn't on screen.
+ * Resolves once the videos have stopped, so that a new render doesn't join the
+ * canceled work. An image loads again in the next render that shows it.
  */
 export async function cancelMedia(comp: Composition): Promise<void> {
+  for (const node of comp.find(hasImageLoad)) (node as unknown as ImageNode)._kmCancelLoad();
   const stopping: Promise<void>[] = [];
   for (const node of comp.find((n: Konva.Node) => isVideoNode(n))) {
     const { source } = node as unknown as { source?: unknown };

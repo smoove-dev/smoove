@@ -1,0 +1,85 @@
+import Konva from "konva";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Composition } from "../engine/composition.js";
+import type { ImageLoader, LoadedImage } from "../engine/runtime-defaults.js";
+import { Sequence } from "../engine/sequence.js";
+import { Image } from "./image.js";
+
+function bitmap(): LoadedImage {
+  const canvas = Konva.Util.createCanvasElement();
+  Object.defineProperty(canvas, "naturalWidth", { value: 10 });
+  Object.defineProperty(canvas, "naturalHeight", { value: 10 });
+  return canvas as unknown as LoadedImage;
+}
+
+/** A loader whose loads the test settles by hand. It ignores the signal. */
+function manualLoader() {
+  const loads: Array<{ resolve: (img: LoadedImage) => void; reject: (e: Error) => void }> = [];
+  const signals: Array<AbortSignal | undefined> = [];
+  const loader: ImageLoader = (_src, options) => {
+    signals.push(options?.signal);
+    return new Promise((resolve, reject) => loads.push({ resolve, reject }));
+  };
+  return { loader, loads, signals };
+}
+
+function rendering(loader: ImageLoader) {
+  // What a server renderer sets before anything is constructed.
+  vi.stubGlobal("__KONVA_MOTION_RENDERING__", true);
+  const comp = new Composition({ id: "t", width: 10, height: 10, fps: 30, durationInFrames: 10 });
+  const seq = new Sequence({ from: 0, durationInFrames: 10 });
+  const image = new Image({ src: "a", width: 10, height: 10, loader });
+  seq.add(image);
+  comp.add(seq);
+  return { comp, image, shown: () => image.findOne<Konva.Image>("Image")?.image() };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("canceling an Image load", () => {
+  it("frees the frame that waits, also when the loader ignores the signal", async () => {
+    const { loader, signals } = manualLoader();
+    const { comp, image } = rendering(loader);
+    const frame = comp.renderFrame(0);
+    image._kmCancelLoad();
+    await frame;
+    expect(signals.map((s) => s?.aborted)).toEqual([true]);
+  });
+
+  it("loads again on the next frame, and ignores what the first load brings", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { loader, loads } = manualLoader();
+    const { comp, image, shown } = rendering(loader);
+    image._kmCancelLoad();
+    let drawn = false;
+    const frame = comp.renderFrame(0).then(() => {
+      drawn = true;
+    });
+    expect(loads).toHaveLength(2);
+    loads[0]?.resolve(bitmap());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(drawn).toBe(false);
+    expect(shown()).toBeUndefined();
+    const second = bitmap();
+    loads[1]?.resolve(second);
+    await frame;
+    expect(shown()).toBe(second);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("doesn't try again after a load that failed by itself", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { loader, loads } = manualLoader();
+    const { comp, image } = rendering(loader);
+    const frame = comp.renderFrame(0);
+    loads[0]?.reject(new Error("no"));
+    await frame;
+    image._kmCancelLoad();
+    await comp.renderFrame(1);
+    expect(loads).toHaveLength(1);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+});

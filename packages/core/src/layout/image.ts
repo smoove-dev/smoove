@@ -7,10 +7,12 @@ import {
 import Konva from "konva";
 import { findClip, findComposition, findSequence } from "../engine/ancestry.js";
 import { getComposition } from "../engine/composition.js";
+import { detectEnvironment } from "../engine/environment.js";
 import {
   getDefaultImageLoader,
   type ImageCrossOrigin,
   type ImageLoader,
+  type ImageLoadOptions,
   type LoadedImage,
 } from "../engine/runtime-defaults.js";
 import { TICK_MARK } from "../markers.js";
@@ -81,6 +83,14 @@ function pickKonvaConfig(config: ImageConfig): Konva.GroupConfig {
   return out as Konva.GroupConfig;
 }
 
+/** One try to load a string `src`. */
+type ImageLoad = {
+  settled: boolean;
+  /** Resolves when the load succeeds, fails or is canceled. Never rejects. */
+  done: Promise<void>;
+  cancel: () => void;
+};
+
 export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   /** The owning composition, or `null` while detached — like `getStage()`. */
   getComposition(): ReturnType<typeof findComposition> {
@@ -100,9 +110,11 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   readonly _kmRole = "leaf" as const;
   private readonly _img: Konva.Image;
   private _source: LoadedImage | null = null;
-  /** Pending load (string src only); null once resolved or for element sources. */
-  private _loadPromise: Promise<void> | null = null;
-  /** Guards the one-time render gate registered on first tick. */
+  /** Starts the load (string src only); null for element sources. */
+  private _startLoad: (() => ImageLoad) | null = null;
+  /** The last load, also once it settled; null before the first one and after a cancel. */
+  private _load: ImageLoad | null = null;
+  /** Guards the render gate, which each load gets once, on the first tick. */
   private _renderGated = false;
 
   constructor(config: ImageConfig) {
@@ -143,16 +155,38 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
       // captured so `_kmTick` can gate offline rendering on it via delayRender.
       const loader = config.loader ?? getDefaultImageLoader();
       const { src, crossOrigin } = config;
-      this._loadPromise = (crossOrigin === undefined ? loader(src) : loader(src, { crossOrigin }))
-        .then((img) => {
-          this._source = img;
-          this._img.image(img);
-          this._layoutImage();
-          this.getLayer()?.batchDraw();
-        })
-        .catch((err: unknown) => {
-          console.error("[smoove] Image load failed:", err);
+      this._startLoad = () => {
+        const canceled = new AbortController();
+        const { signal } = canceled;
+        const options: ImageLoadOptions = {};
+        if (crossOrigin !== undefined) options.crossOrigin = crossOrigin;
+        if (detectEnvironment().isRendering) options.signal = signal;
+        const loading = Object.keys(options).length === 0 ? loader(src) : loader(src, options);
+        const loaded = loading
+          .then((img) => {
+            if (signal.aborted) return;
+            this._source = img;
+            this._img.image(img);
+            this._layoutImage();
+            this.getLayer()?.batchDraw();
+          })
+          .catch((err: unknown) => {
+            if (!signal.aborted) console.error("[smoove] Image load failed:", err);
+          });
+        // The loader may ignore the signal, so don't leave it to the loader to stop.
+        const stopped = new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve(), { once: true });
         });
+        const load: ImageLoad = {
+          settled: false,
+          done: Promise.race([loaded, stopped]).then(() => {
+            load.settled = true;
+          }),
+          cancel: () => canceled.abort(),
+        };
+        return load;
+      };
+      this._load = this._startLoad();
     } else {
       this._source = config.src;
       this._img.image(config.src);
@@ -162,19 +196,33 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   }
 
   /**
-   * @internal — called by `Sequence` each tick while on-stage. Once, during
-   * offline rendering, registers a `delayRender` gate so `renderFrame` waits for
-   * the image to finish loading before the frame is captured. No-op in preview.
+   * @internal — called by `Sequence` each tick while on-stage. Once per load,
+   * during offline rendering, registers a `delayRender` gate so `renderFrame`
+   * waits for the image to finish loading before the frame is captured. Starts
+   * the load again after {@link _kmCancelLoad}. No-op in preview.
    */
   _kmTick(_localFrame: number): void {
-    if (this._renderGated || !this._loadPromise) return;
+    if (this._renderGated || !this._startLoad) return;
     const stage = this.getStage();
     if (!stage) return;
     const comp = getComposition(stage);
     if (!comp?.environment.isRendering) return;
     this._renderGated = true;
+    this._load ??= this._startLoad();
     const handle = comp.delayRender("load image");
-    this._loadPromise.finally(() => comp.continueRender(handle));
+    this._load.done.finally(() => comp.continueRender(handle));
+  }
+
+  /**
+   * @internal — called when a render is aborted. Ends a load that still runs. The
+   * next tick of an offline render starts it again. A load that failed isn't
+   * tried again.
+   */
+  _kmCancelLoad(): void {
+    if (!this._load || this._load.settled) return;
+    this._load.cancel();
+    this._load = null;
+    this._renderGated = false;
   }
 
   /** @internal — called by `Sequence` when it goes out of range. */

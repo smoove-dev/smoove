@@ -44,6 +44,8 @@
   "dependencies": {
     "@smoove/core": "workspace:^",
     "@smoove/transitions": "workspace:^",
+    "follow-redirects": "^1.15.11",
+    "https-proxy-agent": "^7.0.6",
     "mediabunny": "^1.49.0",
     "skia-canvas": "^3.0.8"
   },
@@ -54,6 +56,7 @@
   "devDependencies": {
     "@smoove/effects": "workspace:^",
     "@smoove/media": "workspace:^",
+    "@types/follow-redirects": "^1.14.4",
     "@types/node": "^22.10.0",
     "tsx": "^4.19.2",
     "vitest": "^3.2.4"
