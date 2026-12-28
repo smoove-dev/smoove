@@ -4,6 +4,7 @@ import { useStudio } from "../../hooks/use-studio.js";
 import { cn } from "../../lib/cn.js";
 import { estMB, FORMATS, prettyMB, QUALITY } from "../../lib/constants.js";
 import { fmtTime } from "../../lib/format.js";
+import { regionFrames } from "../../lib/region.js";
 import { useSignalValue } from "../../signals/signal-bridge.js";
 import { Button } from "../button/button.js";
 import { Icon } from "../icon/icon.js";
@@ -70,9 +71,7 @@ export function RenderDialog({
     setW(clampDim(nh * aspect));
   };
 
-  const den = Math.max(1, total - 1);
-  const inFrame = region.in ?? 0;
-  const outFrame = region.out ?? den;
+  const { from: inFrame, to: outFrame } = regionFrames(region, total);
   const rangeDurSec = range === "region" && hasRegion ? (outFrame - inFrame) / compFps : durSec;
   const frames = Math.max(1, Math.round(rangeDurSec * rfps));
   const qf = QUALITY.find((q) => q.value === quality)?.f ?? 0.16;
