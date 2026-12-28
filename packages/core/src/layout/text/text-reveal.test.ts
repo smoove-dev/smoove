@@ -330,6 +330,36 @@ describe("fading words", () => {
     expect(fading[0]?.rects.reduce((sum, r) => sum + r.width, 0)).toBeGreaterThan(80);
   });
 
+  it("end where the next word starts, also when the letters are kerned", () => {
+    // Stands in for a kerned font: a pair of a space and a capital sits closer.
+    const measure = Konva.Text.prototype.measureSize;
+    vi.spyOn(Konva.Text.prototype, "measureSize").mockImplementation(function (
+      this: Konva.Text,
+      s: string,
+    ) {
+      const m = measure.call(this, s);
+      return { ...m, width: m.width - 7 * (s.match(/ [A-Z]/g)?.length ?? 0) };
+    });
+    const words = "Meet Anna Today and Anna Again";
+    for (const width of [900, 230]) {
+      const { comp, text } = mount({
+        text: words,
+        width,
+        typewriter: { mode: "word", step: 0.1, fade: { durationInFrames: 9 } },
+        highlights: [{ start: 5, end: 10, background: "#ff0" }],
+      });
+      comp.setFrame(23);
+      const line = (text.measure().lines ?? []).find((l) => l.range.start <= 5 && l.range.end > 5);
+      const from = line?.range.start ?? 0;
+      const inner = text.findOne("Text") as Konva.Text;
+      const to = inner.measureSize(words.slice(from, Math.min(10, line?.range.end ?? 0))).width;
+      const [rect] = windows(text)[0]?.rects ?? [];
+      expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeCloseTo(to, 5);
+      const [mark] = marks(text);
+      expect((mark?.x() ?? 0) + (mark?.width() ?? 0)).toBeCloseTo(to, 5);
+    }
+  });
+
   it("follow the easing, and never pass full opacity", () => {
     const opacity = (easing: (t: number) => number) => {
       const fade = { durationInFrames: 10, easing };

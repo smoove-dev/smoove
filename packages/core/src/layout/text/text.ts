@@ -1055,9 +1055,17 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
         });
         return;
       }
-      const x = base + this._charWidth(geo.chars.slice(r.start, segLo).join(""));
-      const w = this._charWidth(geo.chars.slice(segLo, segHi).join(""));
-      out.push({ x, w, li, isStart: segLo === lo, isEnd: segHi === hi });
+      // Both ends from the start of the line: measured alone, the range misses the
+      // kerning with the letter before it and reaches into the one after.
+      const from = this._charWidth(geo.chars.slice(r.start, segLo).join(""));
+      const to = this._charWidth(geo.chars.slice(r.start, segHi).join(""));
+      out.push({
+        x: base + from,
+        w: Math.max(0, to - from),
+        li,
+        isStart: segLo === lo,
+        isEnd: segHi === hi,
+      });
     });
     return out;
   }
