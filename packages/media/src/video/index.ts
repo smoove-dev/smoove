@@ -87,6 +87,7 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
   private readonly _env: Environment;
   private readonly _factory: VideoSourceFactory;
   private _suspended = false;
+  private _destroyed = false;
   private _loadFailed = false;
   private readonly _trimBefore: number;
   private readonly _trimAfter?: number;
@@ -167,7 +168,9 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
     });
     this._loading = this._source.load(this._src);
     this._loading.catch((err: unknown) => {
-      if (this._source === source) this._loadFailed = true;
+      // Dropping a source ends its load too, and that is no failure.
+      if (this._source !== source || this._suspended || this._destroyed) return;
+      this._loadFailed = true;
       console.error("[smoove] Video load failed:", err);
     });
   }
@@ -214,7 +217,7 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
   _kmTick(localFrame: number): void {
     // The file may be there by now, and a studio keeps this node between exports.
     // Preview doesn't try: it ticks all the time, and would ask on every frame.
-    if (this._loadFailed && this._isRendering() && this.isVisible()) {
+    if (this._loadFailed && !this._suspended && this._isRendering() && this.isVisible()) {
       this._kmSuspend();
       this._kmResume();
     }
@@ -366,6 +369,7 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
   }
 
   override destroy(): this {
+    this._destroyed = true;
     this._mixer?.unregister(this);
     this._mixer = null;
     this._driver?.dispose();

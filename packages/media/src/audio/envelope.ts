@@ -285,15 +285,19 @@ function windowValue(table: Float32Array, windowHz: number, seconds: number): nu
 /**
  * Decode `src`'s primary audio track once and fold it into an
  * {@link AudioEnvelope}. Streams PCM through the {@link EnvelopeBuilder};
- * nothing but the windowed table is retained.
+ * nothing but the windowed table is retained. Aborting `signal` stops the
+ * download and rejects.
  */
 export async function buildEnvelope(
   src: string,
-  opts?: { windowHz?: number; bands?: number },
+  opts?: { windowHz?: number; bands?: number; signal?: AbortSignal },
 ): Promise<AudioEnvelope> {
   const windowHz = opts?.windowHz ?? DEFAULT_WINDOW_HZ;
   const input = new Input({ formats: ALL_FORMATS, source: makeInputSource(src) });
+  const stop = () => input.dispose();
+  opts?.signal?.addEventListener("abort", stop);
   try {
+    opts?.signal?.throwIfAborted();
     const track = await input.getPrimaryAudioTrack();
     if (!track) throw new Error(`[smoove] no audio track in: ${src}`);
     // PCM needs no codec. Anything else does in Node, where a renderer brings it.
@@ -312,6 +316,7 @@ export async function buildEnvelope(
     }
     return builder.finish();
   } finally {
+    opts?.signal?.removeEventListener("abort", stop);
     input.dispose();
   }
 }

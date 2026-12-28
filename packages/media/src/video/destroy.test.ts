@@ -47,7 +47,9 @@ function slowSource() {
     },
     onFrame: () => noop,
     destroy: vi.fn(() => {
-      if (!state.careless) readyCbs.clear();
+      if (state.careless) return;
+      readyCbs.clear();
+      settle.reject(new Error("Input has been disposed."));
     }),
   } satisfies VideoSource;
   return {
@@ -106,8 +108,10 @@ async function isDone(frame: Promise<void>): Promise<boolean> {
 }
 
 const crash = vi.fn();
+const logged = vi.fn();
 beforeEach(() => {
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  logged.mockClear();
+  vi.spyOn(console, "error").mockImplementation(logged);
   process.on("unhandledRejection", crash);
 });
 afterEach(async () => {
@@ -187,6 +191,7 @@ it.each([
   expect(source.seek).not.toHaveBeenCalled();
   if (ending === "fails") expect(layout).not.toHaveBeenCalled();
   await comp.renderFrame(1);
+  expect(logged).not.toHaveBeenCalled();
 });
 
 it("keeps waiting for the other videos on the frame", async () => {
@@ -208,6 +213,7 @@ it("still fails the frame when another video can't be loaded", async () => {
   gone.video.destroy();
   broken.fail();
   await expect(frame).rejects.toThrow("no such file");
+  expect(logged).toHaveBeenCalledTimes(1);
 });
 
 it("waits for the new video when one replaces another that still loads", async () => {
@@ -232,6 +238,9 @@ it("renders after a suspend during the load, and waits again after the resume", 
   comp.suspend();
   expect(await isDone(frame)).toBe(true);
   expect(await isDone(comp.renderFrame(1))).toBe(true);
+  // The frame didn't open the file again, and dropping it is no failure.
+  expect(sources).toHaveLength(1);
+  expect(logged).not.toHaveBeenCalled();
   comp.resume();
   expect(sources).toHaveLength(2);
   const resumed = comp.renderFrame(2);
@@ -239,4 +248,17 @@ it("renders after a suspend during the load, and waits again after the resume", 
   sources[1]?.finish();
   expect(await isDone(resumed)).toBe(true);
   expect(sources[1]?.source.seek).toHaveBeenCalled();
+});
+
+it("leaves a video that failed to load alone while suspended", async () => {
+  const { comp, add, sources } = setup();
+  const { fail } = add();
+  const frame = comp.renderFrame(0);
+  fail();
+  await expect(frame).rejects.toThrow("no such file");
+  comp.suspend();
+  await comp.renderFrame(1);
+  expect(sources).toHaveLength(1);
+  comp.resume();
+  expect(sources).toHaveLength(2);
 });

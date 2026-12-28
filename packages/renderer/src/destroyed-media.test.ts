@@ -100,5 +100,10 @@ describe.concurrent("media destroyed during a server render", () => {
     audio.destroy();
     await inTime(frame);
     await inTime(comp.renderFrame(1));
+    // And nobody asks that server again, or Node could never exit.
+    await wait(1500); // for the answer that was on its way
+    const { requests } = server;
+    await wait(4000);
+    expect(server.requests).toBe(requests);
   });
 });

@@ -70,6 +70,8 @@ export class Audio extends Konva.Group implements AudioChannel {
   private _envelopeGated = false;
   /** Ends the wait for the envelope, once there is one. */
   private _releaseGate: (() => void) | null = null;
+  /** Aborted on destroy. */
+  private readonly _destroyed = new AbortController();
 
   constructor(config: AudioConfig) {
     super({ listening: false, visible: false, id: config.id });
@@ -96,11 +98,13 @@ export class Audio extends Konva.Group implements AudioChannel {
     this.envelope = this._envelope;
     if (config.introspect) {
       const opts = config.introspect === true ? {} : config.introspect;
-      this._envelopeLoad = buildEnvelope(config.src, opts)
+      const { signal } = this._destroyed;
+      this._envelopeLoad = buildEnvelope(config.src, { ...opts, signal })
         .then((env) => {
           this._envelope.set(env);
         })
         .catch((err: unknown) => {
+          if (signal.aborted) return;
           console.error("[smoove] Audio envelope decode failed:", err);
         });
     }
@@ -117,10 +121,13 @@ export class Audio extends Konva.Group implements AudioChannel {
    * and again by {@link _kmResume} after {@link _kmSuspend} dropped it.
    */
   private _acquireSource(): void {
-    this._source = this._factory(this._env);
+    const source = this._factory(this._env);
+    this._source = source;
     this._applyAudio(); // honor config/mixer volume+muted before playback
     this._source.setPlaybackRate(this._playbackRate);
     this._source.load(this._src).catch((err: unknown) => {
+      // Dropping a source ends its load too, and that is no failure.
+      if (this._source !== source || this._suspended || this._destroyed.signal.aborted) return;
       console.error("[smoove] Audio load failed:", err);
     });
   }
@@ -178,7 +185,7 @@ export class Audio extends Konva.Group implements AudioChannel {
     // renderFrame() awaits it. Register once, on first driver resolution.
     if (this._envelopeLoad && !this._envelopeGated) {
       this._envelopeGated = true;
-      // The decode goes on after a destroy, and never ends when the server is gone.
+      // An aborted decode can take a while to end when the server is gone.
       const destroyed = new Promise<void>((resolve) => {
         this._releaseGate = resolve;
       });
@@ -341,6 +348,7 @@ export class Audio extends Konva.Group implements AudioChannel {
     this._mixer = null;
     this._driver?.dispose();
     this._driver = null;
+    this._destroyed.abort();
     this._releaseGate?.();
     this._source.destroy();
     return super.destroy();
