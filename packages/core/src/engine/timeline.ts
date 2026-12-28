@@ -1,7 +1,7 @@
 import type Konva from "konva";
 import { withDerivedWrites } from "../effects/dirty.js";
 import { isIndependentLayoutRoot, type KMLayoutNode } from "../layout/contract.js";
-import { shareFontCheck } from "../layout/text/font-version.js";
+import { mayAddFonts, shareFontCheck } from "../layout/text/font-version.js";
 import { MEDIA_MARK, TICK_MARK, TIMELINE_MARK } from "../markers.js";
 import { getComposition } from "./composition.js";
 import { type FrameAnchor, Marker, type MarkerSource, type ScenePlacement } from "./marker.js";
@@ -372,13 +372,16 @@ export function TimelineMixin<TBase extends TimelineBase>(
       // Tick BEFORE layout: a ticked node may change its measured size (e.g. a
       // Text typewriter revealing another line), and the flex pass must see the
       // up-to-date size this frame rather than lagging one behind.
-      for (const v of tickables) {
-        if (!tickMedia && v.getAttr(MEDIA_MARK) === true && v.getAttr(TICK_MARK) !== true) {
-          continue;
+      shareFontCheck(() => {
+        for (const v of tickables) {
+          if (!tickMedia && v.getAttr(MEDIA_MARK) === true && v.getAttr(TICK_MARK) !== true) {
+            continue;
+          }
+          // A clip runs updaters, and a custom node anything at all.
+          if ((v as { _kmRole?: string })._kmRole === "leaf") v._kmTick?.(local, tickMedia);
+          else mayAddFonts(() => v._kmTick?.(local, tickMedia));
         }
-
-        v._kmTick?.(local, tickMedia);
-      }
+      });
 
       // Layout writes are derived from state that already bumped, so they must
       // not count as content changes: otherwise every Flex/Block subtree

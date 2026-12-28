@@ -113,6 +113,8 @@ type Segment = { x: number; w: number; li: number; isStart: boolean; isEnd: bool
 /** The text wrapped in its box: all that has to be measured, and none of what a frame reveals. */
 type Wrapped = {
   geo: Geometry;
+  /** The box it was wrapped in, {@link BIG} for none. */
+  boxW: number;
   /** The width the glyphs are laid out in. */
   width: number;
   /** The width the text needs. */
@@ -452,6 +454,22 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     this.getLayer()?.batchDraw();
   }
 
+  /**
+   * As Konva's: the copy shows what this shows now. Its fading and recolored
+   * letters come from its own copy of the glyphs, not from this node's.
+   */
+  override clone(attrs?: Partial<TextConfig>): this {
+    const copy = super.clone(attrs) as this;
+    const glyphs = this.find((n: Konva.Node) => n instanceof LineText);
+    // The copy's constructor made some of its own, which come first.
+    const copies = copy.find((n: Konva.Node) => n instanceof LineText).slice(-glyphs.length);
+    for (const node of copy.find((n: Konva.Node) => n instanceof GlyphWindows)) {
+      const at = glyphs.indexOf(node.attrs.source);
+      if (at >= 0) node.setAttr("source", copies[at]);
+    }
+    return copy;
+  }
+
   // ----- flex integration -------------------------------------------------
 
   /** @internal — {@link KMLayoutNode}: wrap-aware sizing + intrinsic measure. */
@@ -582,7 +600,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       return ink ? [{ ...ink, left: ink.left - p.textX, right: ink.right + p.textX }] : [];
     });
     if (inks.length === 0) return null;
-    const most = (side: keyof LineInk): number => Math.max(...inks.map((ink) => ink[side]));
+    const most = (side: keyof LineInk): number =>
+      inks.reduce((max, ink) => Math.max(max, ink[side]), Number.NEGATIVE_INFINITY);
     return {
       left: most("left"),
       right: most("right"),
@@ -722,11 +741,12 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   private _wrap(boxW: number, boxH: number): Wrapped {
     const read = ({ note }: LayoutRecord): void => {
       note(fontVersion());
-      note(boxW);
       note(boxH);
       this._noteWrapInputs(note);
     };
-    if (!this._wrapInputs.update(read) && this._wrapped) return this._wrapped;
+    const last = this._wrapInputs.update(read) ? null : this._wrapped;
+    // A text that hugged has its own width as its box on the next layout.
+    if (last && (last.boxW === boxW || (last.boxW === BIG && last.width === boxW))) return last;
     // Until this comes through: an error on the way must not leave a half-made one.
     this._wrapped = null;
 
@@ -737,7 +757,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     const natural = m.longest + (this._text.padding() ?? 0) * 2;
     const width = boxW === BIG ? natural : boxW;
     this._text.width(width);
-    const wrapped = { geo: this._buildGeometry(), width, natural, height: m.height };
+    const wrapped = { geo: this._buildGeometry(), boxW, width, natural, height: m.height };
     // `fitText` writes the font size, which is an input too.
     this._wrapInputs.update(read);
     this._wrapped = wrapped;
@@ -1130,12 +1150,17 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
 
   /** The lines whose ink can reach `rects`: with a tight line height, neighbors overlap. */
   private _linesUnder(geo: Geometry, rects: GlyphWindow["rects"]): { from: number; to: number } {
-    const count = geo.ranges.length;
     geo.spill ??= this._inkSpill(geo);
-    const lines = rects.map((r) => Math.round((r.y - geo.pad) / geo.lineH));
+    let first = Number.POSITIVE_INFINITY;
+    let last = 0;
+    for (const r of rects) {
+      const li = Math.round((r.y - geo.pad) / geo.lineH);
+      first = Math.min(first, li);
+      last = Math.max(last, li);
+    }
     return {
-      from: Math.max(0, Math.min(...lines) - geo.spill),
-      to: Math.min(count, Math.max(...lines) + 1 + geo.spill),
+      from: Math.max(0, first - geo.spill),
+      to: Math.min(geo.ranges.length, last + 1 + geo.spill),
     };
   }
 

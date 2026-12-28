@@ -19,7 +19,7 @@ type PageFace = Pick<
 let watched: PageFonts | null = null;
 /** What {@link facesChanged} read of each face in it, one after the other, as last seen. */
 const seen: unknown[] = [];
-/** The layout pass running now, and whether it has been through the faces. */
+/** The pass running now, and whether it has been through the faces. */
 let pass: { checked: boolean } | null = null;
 
 export function bumpFontVersion(): void {
@@ -42,8 +42,8 @@ export function fontVersion(): number {
 
 /**
  * Run `layouts`, going through the page's faces once for all of them: a page
- * can hold a thousand. Only for layouts that follow each other directly, with
- * no updater in between that could add a face.
+ * can hold a thousand. Only for layouts that follow each other directly. Code
+ * in between that could add a face goes in {@link mayAddFonts}.
  */
 export function shareFontCheck(layouts: () => void): void {
   const outer = pass;
@@ -52,6 +52,18 @@ export function shareFontCheck(layouts: () => void): void {
     layouts();
   } finally {
     pass = outer;
+  }
+}
+
+/** Run `fn`, which may add faces, so that it and all that follows it look again. */
+export function mayAddFonts(fn: () => void): void {
+  const outer = pass;
+  pass = null;
+  try {
+    fn();
+  } finally {
+    pass = outer;
+    if (outer) outer.checked = false;
   }
 }
 

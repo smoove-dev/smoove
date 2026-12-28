@@ -19,7 +19,8 @@ export type GlyphWindow = {
  * text node would have to wrap everything again for each part.
  *
  * Both inputs are attributes, so a change to them counts as one to the node's
- * content, and a clone still finds the text.
+ * content. A clone still draws from the same text: `Text.clone` points it at the
+ * copied one.
  */
 export class GlyphWindows extends Konva.Shape {
   constructor(config: { source: LineText } & Konva.ShapeConfig) {

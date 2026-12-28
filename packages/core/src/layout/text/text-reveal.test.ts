@@ -2,15 +2,22 @@ import Konva from "konva";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { contentVersion } from "../../effects/dirty.js";
 import {
+  Clip,
   Composition,
   Flex,
+  type FlexConfig,
+  type FontFaceRef,
   type HighlightConfig,
+  Rect,
   Sequence,
   Text,
   type TextConfig,
 } from "../../index.js";
 import { dump } from "../../test/random-scene.js";
+import type { BidiLine } from "./bidi.js";
+import type { Geometry } from "./geometry.js";
 import type { GlyphWindow } from "./glyph-windows.js";
+import type { LineInk } from "./ink.js";
 import { LineText } from "./line-text.js";
 
 const LONG =
@@ -23,7 +30,7 @@ afterEach(() => {
 });
 
 let n = 0;
-function mount(config: Partial<TextConfig>, inFlex = false) {
+function mount(config: Partial<TextConfig>, inFlex?: FlexConfig) {
   n += 1;
   const comp = new Composition({
     id: `text-reveal-${n}`,
@@ -42,7 +49,7 @@ function mount(config: Partial<TextConfig>, inFlex = false) {
     ...config,
   });
   if (inFlex) {
-    const flex = new Flex({ width: 600, flexDirection: "column" });
+    const flex = new Flex({ width: 600, flexDirection: "column", ...inFlex });
     flex.add(text);
     seq.add(flex);
   } else {
@@ -69,7 +76,7 @@ const marks = (text: Text) => text.find<Konva.Rect>("Rect");
 const swept = (text: Text) => marks(text).reduce((sum, m) => sum + m.width(), 0);
 
 describe("a typing Text works from one layout", () => {
-  const cases: Record<string, [Partial<TextConfig>, boolean?]> = {
+  const cases: Record<string, [Partial<TextConfig>, FlexConfig?]> = {
     "word mode": [{ typewriter: { mode: "word", durationInFrames: 60, fade: true } }],
     "letter mode": [{ typewriter: { durationInFrames: 60, fade: { durationInFrames: 9 } } }],
     "fitted text": [
@@ -88,7 +95,7 @@ describe("a typing Text works from one layout", () => {
         width: undefined,
         typewriter: { durationInFrames: 60, fade: true, reserveHeight: false },
       },
-      true,
+      {},
     ],
     "right-to-left text": [
       { text: MIXED, direction: "rtl", typewriter: { durationInFrames: 60, fade: true } },
@@ -116,8 +123,27 @@ describe("a typing Text works from one layout", () => {
     expect(wraps).not.toHaveBeenCalled();
   });
 
+  it("doesn't wrap again in a column with no width that something else grows", () => {
+    const { comp, text } = mount(
+      { width: undefined, typewriter: { durationInFrames: 60 } },
+      { width: undefined },
+    );
+    const bar = new Rect({ width: 10, height: 10 });
+    (text.getParent() as Flex).add(bar);
+    comp.setFrame(1);
+    const { x, width } = text.attrs;
+    const wraps = vi.spyOn(LineText.prototype, "_setTextData");
+    for (let f = 2; f < 50; f++) {
+      bar.height(f + 10);
+      comp.setFrame(f);
+    }
+    expect(wraps).not.toHaveBeenCalled();
+    expect(text.attrs.width).toBe(width);
+    expect(text.x()).toBe(x);
+  });
+
   it("measures and changes nothing once it has finished", () => {
-    for (const flex of [false, true]) {
+    for (const flex of [undefined, {}]) {
       const highlights = [{ start: 2, end: 40, background: "#ff0", color: "#f00" }];
       const typewriter = { durationInFrames: 30, fade: true, cursor: { blink: false } };
       const { comp, text } = mount({ highlights, typewriter }, flex);
@@ -193,6 +219,89 @@ describe("a typing Text wraps again when it has to", () => {
     face.status = "loaded";
     comp.setFrame(3);
     expect(wraps).toHaveBeenCalled();
+  });
+
+  it("when a face that loads says so, though nothing we compare changed", async () => {
+    let land = (): void => {};
+    const loading = new Promise<void>((resolve) => {
+      land = resolve;
+    });
+    const font = {
+      family: "Late",
+      weight: "400",
+      style: "normal",
+      isLoaded: false,
+      whenReady: () => loading,
+    } as unknown as FontFaceRef;
+    const { text } = mount({ font });
+    const lines = text.measure().lines?.length ?? 0;
+    const { height } = text._measureForFlex(500);
+
+    type Inner = { _getTextWidth(s: string): number };
+    const inner = LineText.prototype as unknown as Inner;
+    const narrow = inner._getTextWidth;
+    vi.spyOn(inner, "_getTextWidth").mockImplementation(function (this: Inner, s) {
+      return narrow.call(this, s) * 2;
+    });
+    land();
+    await loading;
+    await Promise.resolve();
+    expect(text.measure().lines?.length).toBeGreaterThan(lines);
+    expect(text._measureForFlex(500).height).toBeGreaterThan(height);
+  });
+
+  it("looks through the page's fonts once for all the texts of a sequence", () => {
+    const faces = new Set([{ status: "loaded" }]);
+    const { comp, seq } = mount({ typewriter });
+    for (let i = 0; i < 9; i++) seq.add(new Text({ text: LONG, width: 300, typewriter }));
+    vi.stubGlobal("document", { fonts: faces });
+    comp.setFrame(3);
+    const walk = vi.spyOn(faces, "forEach");
+    comp.setFrame(4);
+    expect(walk).toHaveBeenCalledTimes(1);
+  });
+
+  it("on the frame a clip between two texts adds a face", () => {
+    const faces = new Set([{ status: "loaded" }]);
+    const { comp, seq } = mount({ typewriter });
+    const clip = new Clip({ durationInFrames: 200 });
+    clip.register((frame) => {
+      if (frame === 5) faces.add({ status: "loaded" });
+    });
+    seq.add(clip);
+    const after = new Text({ text: LONG, width: 300, typewriter });
+    seq.add(after);
+    vi.stubGlobal("document", { fonts: faces });
+    comp.setFrame(4);
+    const wraps = vi.spyOn(after.findOne("Text") as LineText, "_setTextData");
+    comp.setFrame(5);
+    expect(wraps).toHaveBeenCalled();
+  });
+
+  it("moves a standing caret along with the letters", () => {
+    const config = { text: "short", typewriter: { step: 100, cursor: { blink: false } } };
+    const { comp, text } = mount(config);
+    const caret = () => text.findOne<Konva.Rect>("Rect")?.x() ?? 0;
+    comp.setFrame(10);
+    const left = caret();
+    text.setAttr("align", "right");
+    comp.setFrame(11);
+    expect(caret()).toBeCloseTo(500, 0);
+    expect(left).toBeLessThan(200);
+  });
+
+  it("puts back a size that was set and taken away again", () => {
+    const { comp, seq, text } = mount(
+      { text: "short", width: undefined, maxWidth: 200 },
+      { alignItems: "flex-start" },
+    );
+    const placed = text.width();
+    expect(placed).not.toBe(200);
+    seq.register((frame) => {
+      if (frame === 5) text.width(200).width("auto");
+    });
+    comp.setFrame(5);
+    expect(text.width()).toBe(placed);
   });
 
   it("redraws fading words in a new fill without wrapping", () => {
@@ -309,11 +418,68 @@ describe("a highlight sweep", () => {
     expect(windows(at(0))).toHaveLength(0);
   });
 
+  it("recolors none of the padding before the first letter", () => {
+    const hl = { color: "#f00", end: 4, paddingStart: 8, paddingEnd: 5 };
+    const ltr = sweep({ text: LONG }, hl)(1);
+    const rtl = sweep({ text: MIXED, direction: "rtl" }, hl)(1);
+    const edges = (text: Text) => {
+      const mark = marks(text)[0] as Konva.Rect;
+      const rect = windows(text)[0]?.rects[0] ?? { x: 0, width: 0 };
+      const before = rect.x - mark.x();
+      return [before, mark.width() - rect.width - before];
+    };
+    expect(edges(ltr)[0]).toBeCloseTo(8, 5);
+    expect(edges(ltr)[1]).toBeCloseTo(0, 5);
+    expect(edges(rtl)[0]).toBeCloseTo(0, 5);
+    expect(edges(rtl)[1]).toBeCloseTo(8, 5);
+  });
+
+  it("draws a line in more pieces than a call takes arguments", () => {
+    const line = {
+      pieces: Array.from({ length: 200_000 }, () => ({ text: "א", rtl: true, textX: 0 })),
+    } as unknown as BidiLine;
+    const { seq, text } = mount({ text: MIXED, width: 1200, direction: "rtl" });
+    const context = Object.getPrototypeOf(seq.getCanvas()._canvas.getContext("2d"));
+    const ink = { actualBoundingBoxLeft: 1, actualBoundingBoxRight: 2 };
+    vi.spyOn(context, "measureText").mockReturnValue({
+      ...ink,
+      actualBoundingBoxAscent: 3,
+      actualBoundingBoxDescent: 4,
+    });
+    const inner = text as unknown as { _geo: Geometry; _lineInk(g: Geometry, li: number): LineInk };
+    const geo = { ...inner._geo, bidi: { ...inner._geo.bidi, lines: [line] } } as Geometry;
+    expect(inner._lineInk(geo, 0)).toEqual({ left: 1, right: 2, ascent: 3, descent: 4 });
+  });
+
   it("stays inside its range when progress overshoots", () => {
     const at = sweep({ text: LONG });
     const total = swept(at(1));
     expect(swept(at(1.3))).toBeCloseTo(total, 5);
     expect(marks(at(-0.2))).toHaveLength(0);
     expect(marks(at(Number.NaN))).toHaveLength(0);
+  });
+});
+
+describe("a cloned Text", () => {
+  it("keeps its own letters when the original changes", () => {
+    const h: HighlightConfig = { start: 0, end: 12, background: "#ff0", color: "#f00" };
+    const { comp, seq, text } = mount({
+      highlights: [h],
+      typewriter: { mode: "word", durationInFrames: 60, fade: true, cursor: true },
+    });
+    comp.setFrame(20);
+    const picture = (node: Konva.Node) => {
+      const canvas = node.toCanvas({ x: 0, y: 0, width: 640, height: 200, pixelRatio: 1 });
+      const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+      return Buffer.from(ctx.getImageData(0, 0, 640, 200).data);
+    };
+    const before = picture(text);
+    const copy = text.clone();
+    const second = copy.clone();
+    seq.add(copy, second);
+    text.setText("Hi");
+    expect(picture(text).equals(before)).toBe(false);
+    expect(picture(copy).equals(before)).toBe(true);
+    expect(picture(second).equals(before)).toBe(true);
   });
 });
