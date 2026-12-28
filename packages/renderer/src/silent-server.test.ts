@@ -2,6 +2,7 @@ import "./register.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { Audio, Video } from "@smoove/media";
 import { AudioSampleSink } from "mediabunny";
@@ -136,11 +137,20 @@ describe("a server that isn't silent", () => {
   it("doesn't count the time in which this process is busy", async () => {
     idleTimeout(100);
     const server = await serve(clip);
+    server.pause = 40;
     const { reader } = await answer(server);
-    for (let i = 0; i < 8; i++) {
-      const read = reader.read();
-      const until = performance.now() + 150;
-      while (performance.now() < until);
+    for (let busy = 0; busy < 5; ) {
+      let waiting = true;
+      const read = reader.read().finally(() => {
+        waiting = false;
+      });
+      await wait(5);
+      // Only a read that still waits for data can time out.
+      if (waiting) {
+        busy++;
+        const until = performance.now() + 150;
+        while (performance.now() < until);
+      }
       expect((await read).value?.length).toBeGreaterThan(0);
     }
   });
@@ -241,6 +251,75 @@ describe("cancelling while the server is silent", { timeout: 5000 }, () => {
     ac.abort();
     await expect(frames.next()).rejects.toThrow("render aborted");
     await vi.waitFor(() => expect(server.open).toBe(0));
+  });
+
+  it("ends that request too when the loop over the frames stops", async () => {
+    const server = await serve(clip);
+    server.fail = "silent";
+    const ac = new AbortController();
+    for await (const _ of renderFrames(makeComp(video(server.url), 10), { signal: ac.signal })) {
+      await vi.waitFor(() => expect(server.open).toBe(1));
+      ac.abort();
+      break;
+    }
+    await vi.waitFor(() => expect(server.open).toBe(0));
+  });
+
+  it("can render the same frame again at once after an abort during a seek", async () => {
+    const comp = makeComp(video(clip));
+    await comp.renderFrame(0);
+    for (const frame of [14, 5, 10]) {
+      const ac = new AbortController();
+      const first = renderStill(comp, { frame, signal: ac.signal });
+      await new Promise((resolve) => setImmediate(resolve));
+      ac.abort();
+      await first.then(
+        () => expect.unreachable(),
+        () => {},
+      );
+      await renderStill(comp, { frame });
+    }
+  });
+
+  it("can render the same frame again at once after an abort during the load", async () => {
+    const server = await serve(clip);
+    for (const ms of [0, 5, 20]) {
+      const comp = makeComp(video(server.url));
+      const ac = new AbortController();
+      const first = renderStill(comp, { frame: 5, signal: ac.signal });
+      await wait(ms);
+      ac.abort();
+      await first.then(
+        () => {},
+        () => {},
+      );
+      await renderStill(comp, { frame: 5 });
+    }
+  });
+
+  it("ends renderToStream while nobody reads the stream", async () => {
+    const ac = new AbortController();
+    const { stream, done } = renderToStream(makeComp(), { signal: ac.signal });
+    stream.on("error", () => {});
+    // Almost full, so the first thing the render writes has to wait for a reader.
+    (stream as PassThrough).write(Buffer.alloc(stream.readableHighWaterMark - 1));
+    const waits = () => (stream as PassThrough).writableLength > 0;
+    await vi.waitFor(() => expect(waits()).toBe(true), { timeout: 4000 });
+    await wait(200);
+    expect(waits()).toBe(true);
+    ac.abort();
+    await expect(done).rejects.toThrow("render aborted");
+  });
+
+  it("forgets a request that Mediabunny ends itself", async () => {
+    const server = await serve(clip);
+    const media = new MediaInput(server.url);
+    onTestFinished(() => media.dispose());
+    const ac = new AbortController();
+    await media._fetch(server.url, { signal: ac.signal });
+    expect(media["_requests"].size).toBe(1);
+    ac.abort();
+    expect(media["_requests"].size).toBe(0);
   });
 
   it("ends a render that waits for its sound", async () => {

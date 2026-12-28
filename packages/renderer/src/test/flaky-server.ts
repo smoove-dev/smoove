@@ -60,8 +60,12 @@ export async function flakyServer(file: string): Promise<FlakyServer> {
       sent += chunk.length;
       // Wait for the client, so it can't buffer the whole file at once.
       await new Promise<void>((resolve) => {
-        res.once("close", resolve);
-        res.write(chunk, () => setTimeout(resolve, state.pause));
+        const next = () => {
+          res.off("close", next);
+          resolve();
+        };
+        res.once("close", next);
+        res.write(chunk, () => setTimeout(next, state.pause));
       });
     }
     res.end();

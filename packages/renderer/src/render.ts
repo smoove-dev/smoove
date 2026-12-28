@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { type Composition, isAudioNode, isVideoNode } from "@smoove/core";
 import Konva from "konva";
 import { Canvas } from "skia-canvas";
-import { cancelMedia, renderFrame, throwIfAborted } from "./abort.js";
+import { abortError, cancelMedia, renderFrame, throwIfAborted } from "./abort.js";
 import { mixAudio } from "./audio-mix.js";
 import { collectAudioTrack } from "./audio-track.js";
 import {
@@ -87,7 +87,12 @@ export async function* renderFrames(
   const from = opts.range?.from ?? 0;
   const to = opts.range?.to ?? total - 1;
   comp.clearAudioAssets();
-  yield* framesBetween(comp, from, to, opts.signal);
+  try {
+    yield* framesBetween(comp, from, to, opts.signal);
+  } finally {
+    // The loop can also stop between two frames.
+    if (opts.signal?.aborted) await cancelMedia(comp);
+  }
 }
 
 /**
@@ -172,7 +177,7 @@ async function runRender(
       hasAudio,
     };
   } catch (err) {
-    if (opts.signal?.aborted) cancelMedia(comp);
+    if (opts.signal?.aborted) await cancelMedia(comp);
     await encoder.cancel().catch(() => {});
     throw err;
   }
@@ -229,7 +234,12 @@ export async function renderComposition(
 export function renderToStream(comp: Composition, opts: StreamOptions): RenderToStreamResult {
   const stream = new PassThrough();
   const target: EncodeTarget = { kind: "stream", writable: stream };
-  const done = runRender(comp, opts, target).then((result) => ({ output: "", ...result }));
+  // While nobody reads the stream, the render waits for it. This ends that wait.
+  const onAbort = () => stream.destroy(abortError());
+  opts.signal?.addEventListener("abort", onAbort);
+  const done = runRender(comp, opts, target)
+    .then((result) => ({ output: "", ...result }))
+    .finally(() => opts.signal?.removeEventListener("abort", onAbort));
   done.catch((err) => stream.destroy(err instanceof Error ? err : new Error(String(err))));
   return { stream, done };
 }

@@ -11,12 +11,19 @@ export function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw abortError();
 }
 
-/** End the requests of every video, also of one that isn't on screen. */
-export function cancelMedia(comp: Composition): void {
+/**
+ * End the requests of every video, also of one that isn't on screen. Resolves once
+ * the videos have stopped, so that a new render doesn't join the canceled work.
+ */
+export async function cancelMedia(comp: Composition): Promise<void> {
+  const stopping: Promise<void>[] = [];
   for (const node of comp.find((n: Konva.Node) => isVideoNode(n))) {
     const { source } = node as unknown as { source?: unknown };
-    if (source instanceof MediabunnyVideoSource) source.cancel(abortError());
+    if (source instanceof MediabunnyVideoSource) stopping.push(source.cancel(abortError()));
   }
+  await Promise.all(stopping);
+  // The video nodes handle that error in promise callbacks of their own.
+  await new Promise((resolve) => setImmediate(resolve));
 }
 
 /**
@@ -30,20 +37,23 @@ export async function renderFrame(
 ): Promise<void> {
   if (!signal) return comp.renderFrame(frame);
   if (signal.aborted) {
-    cancelMedia(comp);
+    await cancelMedia(comp);
     throw abortError();
   }
   let onAbort = () => {};
-  const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => {
-      reject(abortError());
-      cancelMedia(comp);
-    };
+  const aborted = new Promise<void>((resolve) => {
+    onAbort = () => resolve(cancelMedia(comp));
   });
   signal.addEventListener("abort", onAbort);
   try {
     await Promise.race([aborted, comp.renderFrame(frame)]);
+  } catch (error) {
+    if (!signal.aborted) throw error;
   } finally {
     signal.removeEventListener("abort", onAbort);
+  }
+  if (signal.aborted) {
+    await aborted;
+    throw abortError();
   }
 }

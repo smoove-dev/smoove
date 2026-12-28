@@ -145,7 +145,14 @@ function nodeWritableToWeb(node: Writable): WritableStream<Uint8Array> {
   return new WritableStream<Uint8Array>({
     write(chunk) {
       return new Promise((resolve, reject) => {
-        node.write(chunk, (err) => (err ? reject(err) : resolve()));
+        // A destroyed stream never calls back for the chunk it was working on.
+        const onClose = () => reject(node.errored ?? new Error("the stream was closed"));
+        node.once("close", onClose);
+        node.write(chunk, (err) => {
+          node.off("close", onClose);
+          if (err) reject(err);
+          else resolve();
+        });
       });
     },
     close() {

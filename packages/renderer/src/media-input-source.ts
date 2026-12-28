@@ -168,8 +168,12 @@ export class MediaInput {
     const request = new AbortController();
     this._requests.add(request);
     const outer = args[1]?.signal;
-    if (outer?.aborted) request.abort();
-    outer?.addEventListener("abort", () => request.abort(), { once: true });
+    const end = () => {
+      this._requests.delete(request);
+      request.abort();
+    };
+    if (outer?.aborted) end();
+    outer?.addEventListener("abort", end, { once: true });
     try {
       const init = { ...args[1], signal: request.signal };
       const response = await notSilent(this._request(args[0], init), request);
