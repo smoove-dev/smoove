@@ -28,7 +28,8 @@ export function bumpFontVersion(): void {
 
 export function fontVersion(): number {
   const fonts = (globalThis as unknown as { document?: { fonts?: PageFonts } }).document?.fonts;
-  if (!fonts) return version;
+  // Not every stand-in for a page can list its faces.
+  if (!fonts?.forEach) return version;
   if (fonts !== watched) {
     watched = fonts;
     fonts.addEventListener?.("loadingdone", bumpFontVersion);
