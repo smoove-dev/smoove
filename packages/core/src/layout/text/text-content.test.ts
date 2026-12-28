@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Composition } from "../../engine/composition.js";
 import { Sequence } from "../../engine/sequence.js";
+import { Block } from "../block.js";
 import { Text } from "./text.js";
 
 let n = 0;
@@ -50,5 +51,42 @@ describe("Text content", () => {
     comp.setFrame(10);
     expect(clipped.getText()).toBe("TEACHING ONLINE");
     expect(typed.getText()).toBe("types itself out");
+  });
+
+  describe("setText outside a Flex", () => {
+    const LONGER = "a good deal longer than that";
+
+    it("hugs the new text, longer or shorter", () => {
+      const { seq } = makeComp();
+      const label = new Text({ text: "short", fontSize: 40 });
+      seq.add(label);
+      for (const next of [LONGER, "short", "a"]) {
+        label.setText(next);
+        const fresh = new Text({ text: next, fontSize: 40 });
+        expect(label.width()).toBe(fresh.width());
+        expect(label.height()).toBe(40);
+        expect(label.measure().lines).toHaveLength(1);
+      }
+    });
+
+    it("keeps wrapping at a width it was given", () => {
+      const sized = new Text({ text: "short", fontSize: 40, width: 200 });
+      const capped = new Text({ text: "short", fontSize: 40, maxWidth: 200 });
+      for (const label of [sized, capped]) {
+        label.setText(LONGER);
+        expect(label.height()).toBeGreaterThan(40);
+      }
+      expect(sized.width()).toBe(200);
+    });
+  });
+
+  it("stays in its slot in a Flex until the next layout", () => {
+    const block = new Block({ width: 300, flexDirection: "column" });
+    const label = new Text({ text: "short", fontSize: 40, align: "center" });
+    block.add(label);
+    block.computeLayout();
+    label.setText("other");
+    // Raw: `width()` would lay out first.
+    expect(label.attrs.width).toBe(300);
   });
 });

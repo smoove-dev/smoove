@@ -25,6 +25,7 @@ import {
   applySize,
   FlexilyNode,
   flowEdges,
+  layoutRowText,
   parseSize,
   setImageMeasure,
   setTextMeasure,
@@ -161,7 +162,10 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
       rtl,
     });
 
-    layoutWithPercents(pairs, () => root.calculateLayout(w, h, DIRECTION_LTR));
+    const nodes = pairs.map((pair) => pair.flex);
+    layoutWithPercents(pairs, () =>
+      layoutRowText(nodes, () => root.calculateLayout(w, h, DIRECTION_LTR)),
+    );
 
     record.width = root.getComputedWidth();
     record.height = root.getComputedHeight();

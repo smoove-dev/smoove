@@ -287,6 +287,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     const { wordEnds, charWord } = buildWordIndex(this._fullChars);
     this._wordEnds = wordEnds;
     this._charWord = charWord;
+    // In a Flex/Block the box is the layout's, which makes a new one next time.
+    if (!isKMContainer(this.getParent())) this._releaseHug();
     this._layoutText();
     this._loadFontFamily();
     return this;
@@ -396,18 +398,23 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   /**
    * Re-lay-out after the glyph metrics changed (a new size, a new face, or a
    * face that just finished loading) and repaint.
-   *
-   * A hug-width Text pins its box on every layout, and `_relayout` reads a
-   * non-zero width as the box to wrap INSIDE. Release it first, or the new
-   * glyphs would re-wrap (or, with `wrap: "none"`, clip) in the box measured
-   * for the old ones instead of the box re-hugging them.
    */
   private _remeasure(): void {
+    this._releaseHug();
+    this._layoutText();
+    this.getLayer()?.batchDraw();
+  }
+
+  /**
+   * A hug-width Text pins its box on every layout, and `_relayout` reads a
+   * non-zero width as the box to wrap INSIDE. Release it before laying out other
+   * glyphs, or they would wrap (or, with `wrap: "none"`, clip) in the box
+   * measured for the old ones instead of the box re-hugging them.
+   */
+  private _releaseHug(): void {
     if (declaredWidth(this) === undefined && this.attrs.maxWidth === undefined) {
       this._kmBoxWidth(0);
     }
-    this._layoutText();
-    this.getLayer()?.batchDraw();
   }
 
   // ----- flex integration -------------------------------------------------
