@@ -1,4 +1,5 @@
 import { AudioSampleSink } from "mediabunny";
+import { abortError, throwIfAborted } from "./abort.js";
 import { AUDIO_CHANNELS, AUDIO_SAMPLE_RATE } from "./encode.js";
 import { MediaInput } from "./media-input-source.js";
 import { loadServerMedia } from "./media-server.js";
@@ -13,13 +14,15 @@ import type { AudioClip, VolumeKeyframe } from "./types.js";
  * summed. The result is fed to the encoder as {@link AudioSample}s.
  *
  * Returns `null` when nothing decodes to audible PCM (so the caller can skip the
- * audio track entirely).
+ * audio track entirely). When `signal` is aborted, it rejects with the reason that
+ * {@link abortError} gives.
  */
 export async function mixAudio(
   clips: AudioClip[],
   fps: number,
   totalSeconds: number,
   fromFrame = 0,
+  signal?: AbortSignal,
 ): Promise<Float32Array | null> {
   if (clips.length === 0) return null;
   await loadServerMedia();
@@ -28,7 +31,7 @@ export async function mixAudio(
   let mixed = 0;
 
   for (const clip of clips) {
-    mixed += await mixClip(mix, totalFrames, clip, fps, fromFrame);
+    mixed += await mixClip(mix, totalFrames, clip, fps, fromFrame, signal);
   }
   if (mixed === 0) return null;
 
@@ -47,12 +50,16 @@ async function mixClip(
   clip: AudioClip,
   fps: number,
   fromFrame: number,
+  signal?: AbortSignal,
 ): Promise<number> {
+  throwIfAborted(signal);
   const compDurSec = (clip.endFrame - clip.startFrame + 1) / fps;
   const srcDurSec = compDurSec * clip.playbackRate;
   const startSec = (clip.startFrame - fromFrame) / fps;
 
   const media = new MediaInput(clip.src);
+  const cancel = () => media.cancel(abortError());
+  signal?.addEventListener("abort", cancel);
   try {
     const track = await media.wait(media.input.getPrimaryAudioTrack());
     if (!track || !(await media.wait(track.canDecode()))) return 0;
@@ -112,6 +119,7 @@ async function mixClip(
     }
     return written;
   } finally {
+    signal?.removeEventListener("abort", cancel);
     media.dispose();
   }
 }

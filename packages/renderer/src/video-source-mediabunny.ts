@@ -60,6 +60,8 @@ export class MediabunnyVideoSource implements VideoSource {
   private _curTs = Number.NEGATIVE_INFINITY;
 
   private _seeking = false;
+  /** Why the running load or seek has to stop. */
+  private _canceled: Error | null = null;
   private _pending: {
     time: number;
     waiting: Array<{ resolve: () => void; reject: (err: unknown) => void }>;
@@ -68,6 +70,7 @@ export class MediabunnyVideoSource implements VideoSource {
   async load(src: string): Promise<void> {
     await loadServerMedia();
     if (this._disposed) return;
+    if (this._canceled) throw this._canceled;
     const media = new MediaInput(src);
     this._media = media;
     try {
@@ -160,6 +163,7 @@ export class MediabunnyVideoSource implements VideoSource {
     while (this._pending) {
       const { time, waiting } = this._pending;
       this._pending = null;
+      this._canceled = null;
       try {
         await this._satisfy(time);
         for (const { resolve } of waiting) resolve();
@@ -171,6 +175,18 @@ export class MediabunnyVideoSource implements VideoSource {
       }
     }
     this._seeking = false;
+  }
+
+  /**
+   * Make the running load and seeks reject with `reason`, and end their requests.
+   * A later seek works again. After a canceled load, the source needs a new `load()`.
+   */
+  cancel(reason: Error): void {
+    this._canceled = reason;
+    const waiting = this._pending?.waiting ?? [];
+    this._pending = null;
+    for (const { reject } of waiting) reject(reason);
+    this._media?.cancel(reason);
   }
 
   /** Land the owned canvas on the last frame whose start timestamp is <= `t`. */
@@ -208,6 +224,7 @@ export class MediabunnyVideoSource implements VideoSource {
   }
 
   private async _pull(): Promise<VideoSample | null> {
+    if (this._canceled) throw this._canceled;
     if (!this._iter) return null;
     const r = await this._iter.next();
     return r.done ? null : r.value;

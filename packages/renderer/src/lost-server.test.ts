@@ -13,8 +13,11 @@ import { type FlakyServer, flakyServer } from "./test/flaky-server.js";
 import { makeComp, writeWav } from "./test/media-fixtures.js";
 
 const clip = fileURLToPath(new URL("../../docs/src/demos/assets/sync-test-1.mp4", import.meta.url));
-/** Enough to load the clip and draw its first frames, but not to read all of it. */
-const SOME = 3 * 1024 * 1024;
+/**
+ * Enough to load the clip and draw its first frames, but not to read all of it. Every
+ * frame before the end is a decoded 1080p frame, so more makes these tests slow in CI.
+ */
+const SOME = 384 * 1024;
 
 const dir = mkdtempSync(join(tmpdir(), "smoove-lost-"));
 const crash = vi.fn();
@@ -134,7 +137,9 @@ describe.concurrent("media on a server that is gone", () => {
     const comp = makeComp(video(server.url), 0, 600);
     await comp.renderFrame(0);
     const { requests } = server;
-    server.dropEvery = 64 * 1024;
+    // The seek alone needs more than 4 of these. The first frame's read can still be
+    // running too, but how much of it is left depends on timing.
+    server.dropEvery = 32 * 1024;
     const flaky = await renderStill(comp, { frame: 500 });
     expect(server.requests - requests).toBeGreaterThan(4);
     const local = await renderStill(makeComp(video(clip), 0, 600), { frame: 500 });

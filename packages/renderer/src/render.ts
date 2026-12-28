@@ -3,6 +3,7 @@ import { PassThrough } from "node:stream";
 import { type Composition, isAudioNode, isVideoNode } from "@smoove/core";
 import Konva from "konva";
 import { Canvas } from "skia-canvas";
+import { cancelMedia, renderFrame, throwIfAborted } from "./abort.js";
 import { mixAudio } from "./audio-mix.js";
 import { collectAudioTrack } from "./audio-track.js";
 import {
@@ -42,10 +43,6 @@ function resolveQuality(q?: QualityPreset | QualityConfig): QualityConfig {
   return typeof q === "string" ? QUALITY_PRESETS[q] : q;
 }
 
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new Error("[smoove] render aborted");
-}
-
 /** Capture the current frame as a skia Canvas (already composited by core). */
 function capture(comp: Composition): Canvas {
   return comp.captureCanvas() as unknown as Canvas;
@@ -69,8 +66,7 @@ async function* framesBetween(
 ): AsyncGenerator<RenderedFrame> {
   let index = 0;
   for (let f = from; f <= to; f++) {
-    throwIfAborted(signal);
-    await comp.renderFrame(f);
+    await renderFrame(comp, f, signal);
     const canvas = capture(comp);
     const data = canvas.toBufferSync("raw", { colorType: "rgba" });
     yield { index: index++, frame: f, data, width: canvas.width, height: canvas.height };
@@ -140,8 +136,7 @@ async function runRender(
     await encoder.start();
     let i = 0;
     for (let f = from; f <= to; f++) {
-      throwIfAborted(opts.signal);
-      await comp.renderFrame(f);
+      await renderFrame(comp, f, opts.signal);
       let canvas = capture(comp);
       if (resize) canvas = fitCanvas(canvas, size, fit);
       const data = canvas.toBufferSync("raw", { colorType: "rgba" });
@@ -162,7 +157,7 @@ async function runRender(
     let hasAudio = false;
     if (wantAudio) {
       const clips = collectAudioTrack(comp, fps);
-      const mixed = await mixAudio(clips, fps, durationInSeconds, from);
+      const mixed = await mixAudio(clips, fps, durationInSeconds, from, opts.signal);
       hasAudio = mixed !== null;
       await feedAudio(encoder, mixed, durationInSeconds);
     }
@@ -177,6 +172,7 @@ async function runRender(
       hasAudio,
     };
   } catch (err) {
+    if (opts.signal?.aborted) cancelMedia(comp);
     await encoder.cancel().catch(() => {});
     throw err;
   }
@@ -255,7 +251,7 @@ function fitCanvas(src: Canvas, target: Resolution, fit: Fit): Canvas {
 export async function renderStill(comp: Composition, opts: StillOptions): Promise<Buffer> {
   assertRendering(comp);
   registerFonts(opts.fonts);
-  await comp.renderFrame(opts.frame);
+  await renderFrame(comp, opts.frame, opts.signal);
   let canvas = capture(comp);
   if (opts.resolution) canvas = fitCanvas(canvas, opts.resolution, opts.fit ?? "contain");
   const buf =

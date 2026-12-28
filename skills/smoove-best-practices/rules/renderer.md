@@ -47,7 +47,7 @@ settings.
 | `mute` | Skip the audio track. |
 | `fonts` | Fonts for `fontFamily`-only text; `Font` nodes need none (see gotchas). |
 | `onProgress` | `({ frame, total, fps, etaSeconds }) => void`. |
-| `signal` | `AbortSignal` to cancel. |
+| `signal` | `AbortSignal` to cancel. `renderStill` takes it too. |
 
 Related entry points: `renderStill` (one frame → PNG/JPEG buffer),
 `renderToStream` (encode to a stream instead of a file), `renderFrames` (async
