@@ -35,7 +35,7 @@ export type LocalMeasuredLine = {
 
 /**
  * The open contract that lets the flex engine ({@link buildChildren} /
- * {@link writeBack} in `flex/flex.ts`) handle a node without an `instanceof`
+ * {@link collectBoxes} in `flex/flex.ts`) handle a node without an `instanceof`
  * switch. Any wrapper that implements it self-describes how it participates in
  * layout, so adding a new wrapped Konva element never requires editing the
  * engine.

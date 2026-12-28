@@ -14,6 +14,8 @@ import {
   FLEX_DIRECTION_ROW_REVERSE,
   Node as FlexilyNode,
   GUTTER_ALL,
+  GUTTER_COLUMN,
+  GUTTER_ROW,
   JUSTIFY_CENTER,
   JUSTIFY_FLEX_END,
   JUSTIFY_FLEX_START,
@@ -162,6 +164,8 @@ export function applyContainerProps(
   applyMainAxis(node, props.flexDirection ?? "row", props.justifyContent);
   if (props.alignItems) node.setAlignItems(alignItems(props.alignItems));
   if (props.gap !== undefined) node.setGap(GUTTER_ALL, props.gap);
+  if (props.rowGap !== undefined) node.setGap(GUTTER_ROW, props.rowGap);
+  if (props.columnGap !== undefined) node.setGap(GUTTER_COLUMN, props.columnGap);
   applyEdges(node, flowEdges(props.padding, rtl), "setPadding");
   // A `Block`'s border occupies layout space the way CSS's does: it insets the
   // content box without changing the node's own size (flexily sizes

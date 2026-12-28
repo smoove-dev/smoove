@@ -29,6 +29,7 @@ const SIZES = [undefined, "auto", 0, 24, 60.5, "30%", "100%"];
 const EDGES = [undefined, 0, 5, [2, 6], [1, 2, 3, 4], { left: 8, top: 1 }];
 const DIRECTIONS = ["row", "column", "row-reverse", "column-reverse"];
 const JUSTIFY = ["flex-start", "center", "flex-end", "space-between", "space-evenly"];
+const WRAP = [undefined, "nowrap", "wrap", "wrap", "wrap-reverse"];
 const ALIGN = [undefined, "flex-start", "center", "flex-end", "stretch"];
 
 export const DURATION = 40;
@@ -40,7 +41,8 @@ const REMOVABLE = [
   ...["maxLines", "align", "wrap", "trimBy", "ellipsis", "direction", "objectFit"],
 ];
 const REMOVABLE_FROM_BOX = [
-  ...["gap", "padding", "flexDirection", "justifyContent", "alignItems", "borderSize"],
+  ...["gap", "rowGap", "columnGap", "flexWrap", "padding"],
+  ...["flexDirection", "justifyContent", "alignItems", "borderSize"],
   ...["background", "cornerRadius", "overflow", "direction", "width", "height"],
 ];
 
@@ -130,7 +132,10 @@ export function randomScene(
       flexDirection: pick(DIRECTIONS),
       justifyContent: pick(JUSTIFY),
       alignItems: pick(ALIGN),
+      flexWrap: pick(WRAP),
       gap: pick([undefined, 3]),
+      rowGap: pick([undefined, undefined, 6]),
+      columnGap: pick([undefined, undefined, 2]),
       padding: structuredClone(pick(EDGES)),
       direction: pick([undefined, undefined, undefined, "rtl", "ltr"]),
       borderSize: pick([undefined, 2]),
@@ -174,6 +179,9 @@ export function randomScene(
     };
     const kinds: (() => string)[] = [
       () => set(box, "gap", pick([undefined, 0, 4, 9], r)),
+      () => set(box, "rowGap", pick([undefined, 0, 7], r)),
+      () => set(box, "columnGap", pick([undefined, 0, 7], r)),
+      () => set(box, "flexWrap", pick(WRAP, r)),
       () => set(box, "padding", structuredClone(pick(EDGES, r))),
       () => set(box, "direction", pick([undefined, "rtl", "ltr"], r)),
       () => set(box, "flexDirection", pick(DIRECTIONS, r)),

@@ -119,7 +119,10 @@ function readContainer(record: LayoutRecord, group: Konva.Container, rtl: boolea
   note(props.flexDirection);
   note(props.justifyContent);
   note(props.alignItems);
+  note(props.flexWrap);
   note(props.gap);
+  note(props.rowGap);
+  note(props.columnGap);
   readEdges(record, props.padding);
   readEdges(record, props.borderSize);
   for (const child of group.getChildren()) {
