@@ -20,6 +20,7 @@ import type { FlexilyNode } from "./flex/engine.js";
 import { applySize } from "./flex/engine.js";
 import type { FlexChildProps, SizeInput } from "./flex/types.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "./measure.js";
+import type { OriginProps } from "./origin.js";
 import { declaredHeight, declaredWidth, Sized } from "./size.js";
 
 export type ObjectFit = "cover" | "contain" | "fill" | "none";
@@ -35,7 +36,8 @@ export type ObjectPosition =
   | "bottom right";
 
 export type ImageConfig = Omit<Konva.GroupConfig, "width" | "height"> &
-  FlexChildProps & {
+  FlexChildProps &
+  OriginProps & {
     width?: SizeInput;
     height?: SizeInput;
     src: HTMLImageElement | string;

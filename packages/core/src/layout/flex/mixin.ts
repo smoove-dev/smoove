@@ -8,15 +8,17 @@ import {
 } from "../../engine/ancestry.js";
 import { type KMLayoutNode, type LayoutBox, startInSlot } from "../contract.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
+import type { OriginProps } from "../origin.js";
 import { declaredHeight, declaredWidth, Sized, type SizedApi } from "../size.js";
 import { applySize } from "./engine.js";
 import type { FlexChildProps, SizeInput } from "./types.js";
 
 /** Common shape-config shape: a Konva config plus flex-child props + size values. */
-export type LeafConfig = FlexChildProps & {
-  width?: SizeInput;
-  height?: SizeInput;
-} & Record<string, unknown>;
+export type LeafConfig = FlexChildProps &
+  OriginProps & {
+    width?: SizeInput;
+    height?: SizeInput;
+  } & Record<string, unknown>;
 
 // Keys stripped before handing the config to Konva. width/height stay: the
 // `Sized` setters read px, `%` and `"auto"` off them, and only a px size

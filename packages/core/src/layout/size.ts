@@ -2,6 +2,7 @@ import Konva from "konva";
 import { isDerivedWrite, withDerivedWrites } from "../effects/dirty.js";
 import { structureVersion } from "../engine/structure.js";
 import type { SizeInput, SizeValue } from "./flex/types.js";
+import { type OriginApi, Originated } from "./origin.js";
 
 /**
  * One sizing API: `width()` / `height()` on every smoove node.
@@ -134,8 +135,8 @@ function normalize(v: SizeInput): SizeValue | undefined {
   return v === "auto" ? undefined : v;
 }
 
-/** The sizing surface {@link Sized} adds to a node. */
-export interface SizedApi {
+/** The sizing surface {@link Sized} adds to a node, `origin()` included. */
+export interface SizedApi extends OriginApi {
   /** Read the laid-out width in px, or set the size you want: px, `"50%"` or `"auto"`. */
   width(): number;
   width(v: SizeInput): this;
@@ -169,7 +170,7 @@ export function Sized<B extends NodeCtor>(Base: B): B & MixinCtor<SizedApi> {
     getHeight(): number;
   };
 
-  abstract class SizedNode extends Base {
+  abstract class SizedNode extends Originated(Base) {
     setWidth(v: SizeInput): this {
       const d = normalize(v);
       this._setAttr(DECLARED_WIDTH, d);
@@ -192,6 +193,17 @@ export function Sized<B extends NodeCtor>(Base: B): B & MixinCtor<SizedApi> {
     getHeight(): number {
       flushLayout(this);
       return base.getHeight.call(this);
+    }
+
+    /** @internal The box as last laid out: a transform read never starts a layout. */
+    _kmOriginBox(): { x: number; y: number; width: number; height: number } {
+      enterLayout();
+      try {
+        if (this instanceof Konva.Shape) return this.getSelfRect();
+        return { x: 0, y: 0, width: this.width(), height: this.height() };
+      } finally {
+        exitLayout();
+      }
     }
 
     /** @internal Write the laid-out width, leaving the declared size alone. */

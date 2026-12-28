@@ -1,6 +1,8 @@
+import * as core from "@smoove/core";
 import { Composition, type GlCompositor, setCompositorFactory } from "@smoove/core";
 import Konva from "konva";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as transitions from "./index.js";
 import { fade } from "./presentations/fade.js";
 import { none } from "./presentations/none.js";
 import { slide } from "./presentations/slide.js";
@@ -57,6 +59,14 @@ function buildSeries(comp: Composition, presentation: () => ReturnType<typeof zo
   if (!layerA || !layerB) throw new Error("scene layers not found");
   return { comp, layerA, layerB, overlay };
 }
+
+describe("the spring exports", () => {
+  it("are core's own, so there is one implementation", () => {
+    expect(transitions.spring).toBe(core.spring);
+    expect(transitions.measureSpring).toBe(core.measureSpring);
+    expect(transitions.defaultSpringConfig).toBe(core.defaultSpringConfig);
+  });
+});
 
 describe("TransitionSeries — Tier B (GL) scene visibility", () => {
   beforeEach(() => setCompositorFactory(stubCompositor));

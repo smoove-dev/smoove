@@ -45,7 +45,7 @@ Top-level `tsconfig.json` is a solution file; per-package `tsconfig.json` uses
 `core/src` is grouped by domain: `engine/` (composition, sequence, series,
 signal, emitter, environment), `layout/` (block, image, `shapes`, `contract`,
 `flex/`, `text/`), `animation/` (interpolate, interpolate-colors, color,
-easing), and `media/` (media-time, media-marker, `audio/`, `video/`).
+easing, spring), and `media/` (media-time, media-marker, `audio/`, `video/`).
 `index.ts` is the single public barrel. The package only exports `.`, so
 consumers never deep-import; internal moves just need the barrel repointed.
 

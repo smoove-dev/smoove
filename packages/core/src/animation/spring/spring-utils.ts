@@ -1,4 +1,3 @@
-// TODO: promote to @smoove/core (a general-purpose spring() solver).
 // Self-contained physics spring, ported from Remotion's packages/core/src/spring.
 // Analytic solution to the damped harmonic oscillator — pure & deterministic.
 
@@ -41,13 +40,13 @@ export function springCalculation({
 }): AdvanceResult {
   const cfg: SpringConfig = { ...defaultSpringConfig, ...config };
   if (cfg.damping <= 0) {
-    throw new Error(`springTiming: config.damping must be > 0 (got ${cfg.damping})`);
+    throw new Error(`spring: config.damping must be > 0 (got ${cfg.damping})`);
   }
   if (cfg.mass <= 0) {
-    throw new Error(`springTiming: config.mass must be > 0 (got ${cfg.mass})`);
+    throw new Error(`spring: config.mass must be > 0 (got ${cfg.mass})`);
   }
   if (cfg.stiffness <= 0) {
-    throw new Error(`springTiming: config.stiffness must be > 0 (got ${cfg.stiffness})`);
+    throw new Error(`spring: config.stiffness must be > 0 (got ${cfg.stiffness})`);
   }
 
   let value = from;

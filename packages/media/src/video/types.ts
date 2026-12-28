@@ -2,6 +2,7 @@ import type {
   FlexChildProps,
   ObjectFit,
   ObjectPosition,
+  OriginProps,
   SizeInput,
   VideoSourceFactory,
 } from "@smoove/core";
@@ -13,7 +14,8 @@ import type Konva from "konva";
  * `playbackRate`) and a `sourceFactory` dependency-injection seam.
  */
 export type VideoConfig = Omit<Konva.GroupConfig, "width" | "height"> &
-  FlexChildProps & {
+  FlexChildProps &
+  OriginProps & {
     width?: SizeInput;
     height?: SizeInput;
     src: string;

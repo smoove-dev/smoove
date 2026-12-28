@@ -1,0 +1,79 @@
+---
+title: Scale and rotation
+description: Choose the point a node scales and rotates around with origin.
+---
+
+`scale` and `rotation` turn a node around one point. Without an `origin`, that
+point is the top left corner for most nodes, so a card that scales up grows down
+and to the right. Set `origin` to choose another point. It works like
+`transform-origin` in CSS.
+
+This card grows from its middle:
+
+```ts
+import { Block, spring } from "@smoove/core";
+
+const card = new Block({ width: 320, height: 200, background: "#1f6feb", origin: "center" });
+
+scene.register((frame, { fps }) => {
+  const s = spring({ frame, fps });
+  card.scale({ x: s, y: s });
+});
+```
+
+<Demo name="spring-origin" label="three cards pop in one after another, each around a different point" />
+
+## Name the point
+
+`origin` takes a side or a corner: `"center"`, `"top"`, `"bottom"`, `"left"`,
+`"right"`, `"top left"`, `"top right"`, `"bottom left"` or `"bottom right"`. A
+side means the middle of that side.
+
+For any other point, pass a pair: first how far across, then how far down, both
+from the top left of the node's box. Each is a number of pixels or a percentage
+of the node's size. This needle turns around a point near its lower end:
+
+```ts
+const needle = new Rect({ width: 8, height: 120, origin: ["50%", 110] });
+```
+
+Change it later by calling `origin` with a new value. `node.origin(undefined)`
+goes back to the default.
+
+## The node stays in its place
+
+`origin` never moves a node that isn't scaled or rotated. `x` and `y` keep their
+meaning, and a `Flex` or `Block` gives the node the same place with any origin.
+Neighbours don't move when it scales.
+
+Sides and percentages follow the node's size. When a card grows because its text
+got longer, `"center"` is the middle of the new box.
+
+## Round shapes
+
+A `Circle`, `Star` or other round shape already turns around its centre, so it
+needs no `origin` to spin in place. When you set one, it is measured on the
+shape's box like any other node's: `origin: "bottom"` on a circle is the lowest
+point of the circle.
+
+## Groups
+
+A plain `Group` or `Clip` has no size of its own, so `"center"` has nothing to
+measure. Give the group a `width` and `height`, or pass the point in pixels:
+
+```ts
+const dial = new Group({ x: 200, y: 200, origin: [60, 60] });
+```
+
+A `Flex` or `Block` always has a size, so any origin works there.
+
+## With offset
+
+Konva's `offsetX` and `offsetY` still work. Without an `origin` they shift the
+node and also choose the point it turns around. With one, they only shift the
+node, and `origin` chooses the point.
+
+## Next steps
+
+- [Springs](/docs/spring): scale with a bounce, and stagger it with `delay`.
+- [Flex](/docs/layout/flex): lay out the nodes you animate.

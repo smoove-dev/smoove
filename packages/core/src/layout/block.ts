@@ -13,6 +13,7 @@ import { normalizeEdges } from "./flex/engine.js";
 import { layoutRoot } from "./flex/flex.js";
 import type { EdgeValue, FlexChildProps, FlexProps, SizeInput } from "./flex/types.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "./measure.js";
+import type { OriginProps } from "./origin.js";
 import { Sized } from "./size.js";
 
 type DrawCanvas = SceneCanvas | HitCanvas;
@@ -49,7 +50,8 @@ export type Overflow = "visible" | "hidden";
 
 export type BlockConfig = Omit<Konva.GroupConfig, "width" | "height"> &
   FlexProps &
-  FlexChildProps & {
+  FlexChildProps &
+  OriginProps & {
     width?: SizeInput;
     height?: SizeInput;
     borderSize?: EdgeValue;

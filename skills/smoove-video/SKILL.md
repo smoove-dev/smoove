@@ -108,8 +108,9 @@ is z-order: later sequences paint on top. Details:
 
 `interpolate(frame, inputRange, outputRange, { easing, extrapolateLeft,
 extrapolateRight })` + `Easing` (`Easing.in/out/inOut(Easing.cubic|quad|...)`,
-`Easing.bezier(...)`, `Easing.spring`-style timings live in
-`@smoove/transitions`). **Gotcha:** a `Flex`/`Block` child's `x()`/`y()` are
+`Easing.bezier(...)`), and `spring({ frame, fps, delay })` for motion that
+bounces and settles. Set `origin: "center"` on a node that scales or rotates,
+or it turns around its top left corner. **Gotcha:** a `Flex`/`Block` child's `x()`/`y()` are
 overwritten every tick by the layout pass that runs *after* updaters, so
 animate `opacity()`, `scale()`, `rotation()`, its size, or flex props
 (`flexGrow`, `gap`, `padding`, `alignSelf`) instead. Size is `width()`/

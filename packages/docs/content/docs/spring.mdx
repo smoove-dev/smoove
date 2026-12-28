@@ -1,0 +1,109 @@
+---
+title: Springs
+description: Move a value with a physics spring, delay it, and work out how long it takes to settle.
+---
+
+`spring` gives a value the motion of a weight on a spring: it speeds up, usually
+goes a little past its target, and settles. Call it with the current frame and
+the composition's `fps`, and it returns a number that goes from 0 to 1.
+
+This example pops a badge in from nothing. `origin: "center"` makes it grow from
+its middle, as [Scale and rotation](/docs/scale-and-rotation) explains.
+
+```ts
+import { Rect, spring } from "@smoove/core";
+
+const badge = new Rect({ x: 80, y: 80, width: 200, height: 200, fill: "#7c5cff", origin: "center" });
+scene.add(badge);
+
+scene.register((frame, { fps }) => {
+  const s = spring({ frame, fps });
+  badge.scale({ x: s, y: s });
+});
+```
+
+The value depends only on what you pass in, so seeking to a frame gives the same
+picture as playing to it.
+
+<Demo name="spring-origin" label="three cards pop in one after another, each around a different point" />
+
+## Move between other values
+
+Pass `from` and `to` to get a value in your own range. Here a title drops from
+40 pixels above its place:
+
+```ts
+title.y(spring({ frame, fps, from: 160, to: 200 }));
+```
+
+The value can pass `to` on its way. That suits a position or a scale. For
+opacity, stop the overshoot with `config: { overshootClamping: true }`.
+
+## Start later with delay
+
+`delay` is a number of frames to wait. The spring holds its first value until
+then, and plays the same curve after it. Multiply it by an index to bring a list
+in one item at a time:
+
+```ts
+cards.forEach((card, i) => {
+  const s = spring({ frame, fps, delay: i * 5 });
+  card.scale({ x: s, y: s });
+});
+```
+
+A negative `delay` starts the spring part of the way in.
+
+## Shape the bounce
+
+`config` holds the physics. Every field is optional:
+
+- `damping` is how quickly the motion dies down. A higher number bounces less. The default is 10.
+- `mass` is the weight. A higher number moves slower. The default is 1.
+- `stiffness` is how hard the spring pulls. A higher number moves faster. The default is 100.
+- `overshootClamping` stops the value at its target when set to `true`. The default is `false`.
+
+This one is quick and hardly bounces:
+
+```ts
+spring({ frame, fps, config: { damping: 20, stiffness: 180 } });
+```
+
+## Set the length
+
+A spring takes as long as its physics say. Pass `durationInFrames` to stretch or
+squeeze the same curve into a length you choose. A `delay` is added on top, so
+this spring starts at frame 10 and settles at frame 40:
+
+```ts
+spring({ frame, fps, durationInFrames: 30, delay: 10 });
+```
+
+To find the natural length, call `measureSpring` with the same `fps` and
+`config`. It returns the frame where the spring has settled, without any delay.
+Add the delay yourself when something has to wait for the end:
+
+```ts
+import { measureSpring } from "@smoove/core";
+
+const settled = delay + measureSpring({ fps, config });
+```
+
+"Settled" means within 0.005 of the target. Pass a different `threshold` to
+`measureSpring`, or `durationRestThreshold` to `spring`, to change that.
+
+## Play it backwards
+
+`reverse: true` runs the curve from the end to the start, for an exit that
+mirrors the entrance. With a `delay`, the value stays at `to` until the delay is
+over, then moves back to `from`:
+
+```ts
+const s = spring({ frame, fps, reverse: true, delay: 60 });
+```
+
+## Next steps
+
+- [Scale and rotation](/docs/scale-and-rotation): choose the point a node grows and turns around.
+- [Easing](/docs/easing): curves with a fixed length, for `interpolate`.
+- [Transitions](/docs/transitions): `springTiming` runs a scene change on the same spring.
