@@ -10,18 +10,24 @@ import { holdPlayerSignals } from "../signals/signal-bridge.js";
  * paints.
  */
 export function ensurePixelRatio(comp: Composition, ratio: number): () => void {
-  const changed: Array<[ReturnType<Composition["getLayers"]>[number], number]> = [];
+  const changed: Array<[Konva.Layer, number]> = [];
   for (const layer of comp.getLayers()) {
-    const canvas = layer.getCanvas();
-    const current = canvas.getPixelRatio();
+    const current = layer.getCanvas().getPixelRatio();
     if (current + 1e-6 < ratio) {
       changed.push([layer, current]);
-      canvas.setPixelRatio(ratio);
+      setPixelRatio(layer, ratio);
     }
   }
   return () => {
-    for (const [layer, old] of changed) layer.getCanvas().setPixelRatio(old);
+    for (const [layer, old] of changed) setPixelRatio(layer, old);
   };
+}
+
+function setPixelRatio(layer: Konva.Layer, ratio: number): void {
+  layer.getCanvas().setPixelRatio(ratio);
+  // That resizes the canvas, which resets its context, so put the layer's
+  // smoothing setting back.
+  layer.getContext()._context.imageSmoothingEnabled = layer.imageSmoothingEnabled();
 }
 
 /** Synchronously redraw every visible layer, so its canvas is current. */
