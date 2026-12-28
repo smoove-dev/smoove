@@ -444,12 +444,13 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
    * for the old ones instead of the box re-hugging them.
    */
   private _remeasure(): void {
+    // A face can load without any value we compare changing. This comes first:
+    // releasing the width lays out right away.
+    this._wrapped = null;
+    this._measured.clear();
     if (declaredWidth(this) === undefined && this.attrs.maxWidth === undefined) {
       this._kmBoxWidth(0);
     }
-    // A face can load without any value we compare changing.
-    this._wrapped = null;
-    this._measured.clear();
     this._layoutText();
     this.getLayer()?.batchDraw();
   }

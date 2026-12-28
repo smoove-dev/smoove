@@ -234,6 +234,8 @@ describe("a typing Text wraps again when it has to", () => {
       whenReady: () => loading,
     } as unknown as FontFaceRef;
     const { text } = mount({ font });
+    const hugging = mount({ font, text: "short", width: undefined }).text;
+    const hugged = hugging.width();
     const lines = text.measure().lines?.length ?? 0;
     const { height } = text._measureForFlex(500);
 
@@ -248,6 +250,7 @@ describe("a typing Text wraps again when it has to", () => {
     await Promise.resolve();
     expect(text.measure().lines?.length).toBeGreaterThan(lines);
     expect(text._measureForFlex(500).height).toBeGreaterThan(height);
+    expect(hugging.width()).toBeCloseTo(hugged * 2, 5);
   });
 
   it("looks through the page's fonts once for all the texts of a sequence", () => {
