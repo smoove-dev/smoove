@@ -154,6 +154,9 @@ export function dropPercent(node: FlexilyNode, axis: Axis): void {
  */
 export type Shrinkable = ReadonlySet<FlexilyNode>;
 
+/** For each container: how much its children stick out, and the size of those that give way. */
+export type Squeezes = Map<FlexilyNode, { missing: number; giving: number }>;
+
 /**
  * The most room there is for `node`, or `Infinity` when nothing limits it.
  *
@@ -162,13 +165,15 @@ export type Shrinkable = ReadonlySet<FlexilyNode>;
  * wraps has to be cut back, or it would never wrap. Next to siblings, the
  * nodes in `shrinkable` give up the missing space in proportion to their size.
  *
- * `alone` is a container whose children each count as the only one.
+ * `alone` is a container whose children each count as the only one. `squeezes`
+ * keeps the sums over siblings, and is good for as long as nothing is laid out.
  */
 export function roomFor(
   node: FlexilyNode,
   axis: Axis,
   shrinkable: Shrinkable,
   alone: FlexilyNode | null,
+  squeezes: Squeezes,
 ): number {
   if (isSized(node, axis)) return computed(node, axis);
   const parent = node.getParent();
@@ -176,20 +181,25 @@ export function roomFor(
   const main = isMainAxis(parent, axis);
   // Only a width is held to the space across its container.
   if (!main && axis === "height") return Number.POSITIVE_INFINITY;
-  const inner = roomFor(parent, axis, shrinkable, alone) - insets(parent, axis);
+  const inner = roomFor(parent, axis, shrinkable, alone, squeezes) - insets(parent, axis);
   if (!Number.isFinite(inner)) return Number.POSITIVE_INFINITY;
   if (!main || parent === alone) return inner - margins(node, axis);
   if (!shrinkable.has(node)) return Number.POSITIVE_INFINITY;
 
-  const count = parent.getChildCount();
-  let used = parent.getGap(axis === "width" ? GUTTER_COLUMN : GUTTER_ROW) * (count - 1);
-  let giving = 0;
-  for (let i = 0; i < count; i++) {
-    const child = parent.getChild(i) as FlexilyNode;
-    used += computed(child, axis) + margins(child, axis);
-    if (shrinkable.has(child)) giving += computed(child, axis);
+  let squeeze = squeezes.get(parent);
+  if (!squeeze) {
+    const count = parent.getChildCount();
+    let used = parent.getGap(axis === "width" ? GUTTER_COLUMN : GUTTER_ROW) * (count - 1);
+    let giving = 0;
+    for (let i = 0; i < count; i++) {
+      const child = parent.getChild(i) as FlexilyNode;
+      used += computed(child, axis) + margins(child, axis);
+      if (shrinkable.has(child)) giving += computed(child, axis);
+    }
+    squeeze = { missing: used - inner, giving };
+    squeezes.set(parent, squeeze);
   }
+  const { missing, giving } = squeeze;
   const own = computed(node, axis);
-  const missing = used - inner;
   return missing > 0 && giving > 0 ? own - (missing * own) / giving : Number.POSITIVE_INFINITY;
 }

@@ -35,6 +35,7 @@ import {
   parseSize,
   setImageMeasure,
   setTextMeasure,
+  textMeasure,
 } from "./engine.js";
 import {
   type Axis,
@@ -63,6 +64,7 @@ import {
   outerSize,
   placeLines,
   roomFor,
+  type Squeezes,
   setContentBox,
   setSize,
 } from "./wrap.js";
@@ -296,41 +298,95 @@ function settle(tree: Tree, line?: Line): void {
   const { root, size, pairs, wraps } = tree;
   const layout = () => root.calculateLayout(size.width, size.height, DIRECTION_LTR);
   for (const wrap of wraps) setNaturalWidth(wrap, tree.measured);
-  if (line) measureByWidth(pairs);
-  if (line?.column) fitColumnItems(tree, line);
+  const texts = line ? widthsFirst(pairs) : null;
+  if (line?.column) {
+    // What is inside the items has to count before the items get their widths.
+    holdFilledText(
+      pairs.filter(({ parent }) => parent.flex !== root),
+      true,
+    );
+    fitColumnItems(tree, line);
+  }
   holdFilledText(pairs, line !== undefined);
   layout();
   if (cutToRoom(tree, "width", line)) layout();
   resolveWidths(pairs, layout);
   if (line && !line.column) fitRowItems(tree, line);
   if (line) pinFilled(pairs, "width", layout);
-  if (wraps.length > 0 || (line && !line.column)) {
+  if (wraps.length > 0 || line) {
     for (const wrap of wraps) setContentHeight(wrap, tree.measured);
+    texts?.wrap();
     layout();
     if (cutToRoom(tree, "height", line)) layout();
   }
   resolveHeights(pairs, layout);
   if (widenColumns(tree)) {
+    texts?.unwrap();
     layout();
     if (cutToRoom(tree, "width", line)) layout();
+    if (texts) {
+      texts.wrap();
+      layout();
+    }
   }
   if (line) pinFilled(pairs, "height", layout);
 }
 
 /**
- * flexily workaround: when a row has a height but no width, text in it takes the
- * height for the width to wrap at. A line always has a height, however deep the
- * text is, so give the text a width it can't fill instead.
+ * flexily workaround: it works out widths and heights together, and asks a text
+ * how tall it is before the text has its width, or with a height for the width
+ * to wrap at. In a line, let the text say how wide it is first. Once the widths
+ * are settled, `wrap` makes it as tall as it is at the width it got.
  */
-function measureByWidth(pairs: Pair[]): void {
+function widthsFirst(pairs: Pair[]): { wrap: () => void; unwrap: () => void } {
+  const texts: { flex: FlexNode; at: number | undefined }[] = [];
   for (const { flex, parent } of pairs) {
     const measure = flex.measureFunc;
-    if (!measure || isColumn(parent.attrs) || isSized(flex, "width")) continue;
-    flex.setMeasureFunc((width, widthMode, height, heightMode) => {
-      const known = Number.isFinite(width) && width > 0;
-      return measure(known ? width : UNLIMITED, widthMode, height, heightMode);
+    if (!measure) continue;
+    const column = isColumn(parent.attrs);
+    const measureAt = textMeasure(flex);
+    if (!measureAt) {
+      if (column || isSized(flex, "width")) continue;
+      flex.setMeasureFunc((width, widthMode, height, heightMode) =>
+        measure(isWidth(width) ? width : UNLIMITED, widthMode, height, heightMode),
+      );
+      continue;
+    }
+    const known = new Map<number, ReturnType<typeof measureAt>>();
+    const sizeAt = (width: number) => {
+      let size = known.get(width);
+      if (!size) {
+        size = measureAt(width);
+        known.set(width, size);
+      }
+      return size;
+    };
+    const text: (typeof texts)[number] = { flex, at: undefined };
+    texts.push(text);
+    flex.setMeasureFunc((width) => {
+      const own = sizeAt(isWidth(width) ? width : Number.POSITIVE_INFINITY);
+      return text.at === undefined ? own : { width: own.width, height: sizeAt(text.at).height };
     });
   }
+  return {
+    wrap: () => {
+      for (const text of texts) {
+        const width = computed(text.flex, "width");
+        text.at = isWidth(width) ? width : Number.POSITIVE_INFINITY;
+        text.flex.markDirty();
+      }
+    },
+    unwrap: () => {
+      for (const text of texts) {
+        text.at = undefined;
+        text.flex.markDirty();
+      }
+    },
+  };
+}
+
+function isWidth(value: number): boolean {
+  return Number.isFinite(value) && value > 0;
 }
 
 /** A line of a wrapping container, laid out as a container that doesn't wrap. */
@@ -528,12 +584,13 @@ function cutToRoom(tree: Tree, axis: Axis, line: Line | undefined): boolean {
     }
   }
   const alone = line?.measuring ? tree.root : null;
+  const squeezes: Squeezes = new Map();
   const cuts = cuttable
     .map(({ flex, content }) => ({
       flex,
       content,
       size: computed(flex, axis),
-      room: roomFor(flex, axis, shrinkable, alone),
+      room: roomFor(flex, axis, shrinkable, alone, squeezes),
     }))
     .filter(({ size, room }) => size > room);
   for (const { flex, content, room } of cuts) {
@@ -700,6 +757,12 @@ export function buildChildren(
         held = holdPercents(node, declaredWidth(child), declaredHeight(child));
         settleShares();
         if (isWrapping(props)) {
+          // It gives way like its siblings do, or they would lose all the
+          // missing space before it wraps.
+          const cuttable = parentIsColumn
+            ? isColumn(props) && !isSized(node, "height")
+            : !isSized(node, "width");
+          if (cuttable && child.attrs.flexShrink === undefined) node.setFlexShrink(1);
           wraps.push({
             group,
             attrs: props,

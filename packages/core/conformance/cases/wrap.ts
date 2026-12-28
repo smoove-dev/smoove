@@ -140,6 +140,22 @@ export const wrapCases: LayoutCase[] = [
     },
   },
   {
+    id: "wrap-column-text",
+    group: "Wrapping",
+    title: 'flexDirection: "column", flexWrap: "wrap" with text',
+    note: "The text has the whole width of the column, so it stays on one line. The box starts right below it.",
+    build: (root) => {
+      root.setAttrs({ flexDirection: "column", flexWrap: "wrap" });
+      const text = "Some longer words that wrap over lines";
+      root.add(new Text({ name: "a", text, fontSize: 24, lineHeight: 1, fill: "#e6edf3" }));
+      root.add(new Block({ name: "b", height: 50, background: "#7ee787" }));
+    },
+    expect: (p) => {
+      expect(p.box(".a")).toMatchObject({ x: 0, y: 0, width: 480, height: 24 });
+      expect(p.box(".b")).toMatchObject({ x: 0, y: 24, width: 480 });
+    },
+  },
+  {
     id: "wrap-rtl",
     group: "Wrapping",
     title: 'flexWrap: "wrap", direction: "rtl"',

@@ -324,6 +324,15 @@ describe("a wrapping container inside another", () => {
     expect(stiff.width()).toBe(260);
   });
 
+  it("shares missing room with a sibling that shrinks", () => {
+    const inner = wrap({ gap: 10 }, ...Array.from({ length: 5 }, () => rect(70, 20)));
+    const root = flex({ width: 300, gap: 10 }, rect(80, 80, { flexShrink: 1 }), inner);
+    const [title, tags] = layout(root);
+    // 80 and 390 give up 180 in proportion.
+    expect(title).toEqual([0, 0, 49, 80]);
+    expect(tags).toEqual([59, 0, 241, 50]);
+  });
+
   it("hugs its lines through a card that hugs it", () => {
     const list = tags({ width: 180 });
     const card = block({ padding: 10, flexDirection: "column" }, list);
@@ -395,6 +404,93 @@ describe("text in a wrapping row", () => {
 
 // flexily takes the margins of such a container off twice once it has a height,
 // and a line always has one.
+describe("text in a wrapping column", () => {
+  const long = (props: object = {}) =>
+    text("Some longer words that wrap over lines", { lineHeight: 1, ...props });
+  const short = (props: object = {}) => text("x", { lineHeight: 1, ...props });
+  const column = (config: FlexConfig, ...children: Child[]) =>
+    wrap({ flexDirection: "column", ...config }, ...children);
+
+  it("moves what comes after it down by all of its lines", () => {
+    const root = column({ width: 300 }, long(), short());
+    expect(layout(root)).toEqual([
+      [0, 0, 300, 40],
+      [0, 40, 300, 20],
+    ]);
+    expect(root.height()).toBe(60);
+  });
+
+  it("wraps at the width of the column, not at its height", () => {
+    const root = column({ width: 420, height: 200 }, long(), short());
+    expect(layout(root)).toEqual([
+      [0, 0, 420, 20],
+      [0, 20, 420, 20],
+    ]);
+  });
+
+  it("only starts a new column when the text really doesn't fit", () => {
+    const three = (height: number) =>
+      layout(
+        column(
+          { width: 900, height, gap: 10 },
+          ...["one two three", "four five six", "seven eight nine"].map((t) =>
+            text(t, { lineHeight: 1 }),
+          ),
+        ),
+      );
+    expect(three(80).map(([, y]) => y)).toEqual([0, 30, 60]);
+    expect(three(79).map(([, y]) => y)).toEqual([0, 30, 0]);
+  });
+
+  it("wraps inside a card that is held to the width of the column", () => {
+    for (const height of [undefined, 200]) {
+      const words = long();
+      const card = block({ flexDirection: "column", padding: 5 }, words);
+      const root = column({ width: 300, height }, card, short());
+      expect(layout(root)).toEqual([
+        [0, 0, 300, 50],
+        [0, 50, 300, 20],
+      ]);
+      expect(box(words)).toEqual([5, 5, 290, 40]);
+    }
+  });
+
+  it("makes a card in a row as tall as its text turns out", () => {
+    const words = long();
+    const root = column({ width: 300, height: 200 }, block({ padding: 5 }, words), short());
+    expect(layout(root)).toEqual([
+      [0, 0, 300, 50],
+      [0, 50, 300, 20],
+    ]);
+    expect(words.height()).toBe(40);
+  });
+
+  it("stays inside a reversed column that hugs it", () => {
+    const words = text("beta gamma", { lineHeight: 1 });
+    const inner = column({ flexDirection: "column-reverse" }, words);
+    flex({ flexDirection: "column", width: 420, height: 80 }, inner).computeLayout();
+    expect(box(inner)).toEqual([0, 0, 420, 20]);
+    expect(box(words)).toEqual([0, 0, 420, 20]);
+  });
+
+  it("keeps one column in a row, where the height comes from the text", () => {
+    const inner = column({ width: 200 }, long(), short());
+    const root = flex({ width: 420 }, inner, rect(50, 50));
+    expect(layout(root)[0]).toEqual([0, 0, 200, 60]);
+    expect(boxes(inner.getChildren())).toEqual([
+      [0, 0, 200, 40],
+      [0, 40, 200, 20],
+    ]);
+  });
+
+  it("does the same for a plain Konva.Text", () => {
+    const raw = new Konva.Text({ text: "Some longer words that wrap over lines", fontSize: 20 });
+    const root = column({ width: 420, height: 200 }, raw, short());
+    root.computeLayout();
+    expect(root.getChildren().map((n) => n.y())).toEqual([0, 20]);
+  });
+});
+
 it("lines items up inside a container with a margin inside an item", () => {
   const icon = rect(20, 30);
   layout(wrap({ width: 200 }, flex({}, flex({ margin: 10, alignItems: "flex-end" }, icon))));
