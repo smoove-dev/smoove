@@ -1,5 +1,58 @@
 # @smoove/core
 
+## 0.7.0
+
+### Patch Changes
+
+- [#94](https://github.com/smoove-dev/smoove/pull/94) [`36e7119`](https://github.com/smoove-dev/smoove/commit/36e71197a3f65390b1729fb654ffb454fccaea97) Thanks [@shemi](https://github.com/shemi)! - `renderFrames` and `renderStill` no longer need the video encoder. `@smoove/renderer` now installs and renders frames on Node 20 and on Alpine, where `node-av` has no build. The encoder loads the first time you write a video, decode a `Video`, or analyze compressed audio. If it can't load, the error says what is missing.
+
+  `@mediabunny/server`, which brings `node-av`, is now an optional dependency. Package managers install it by default, so nothing changes unless you leave optional dependencies out.
+
+  `@smoove/cli` treats the encoder the same way, so it also installs on Node 20. Its image and file info commands work there. Mapping the audio of a WAV file works there too. The commands that decode video or compressed audio give an error that says what is missing.
+
+  **Breaking:** `setupServerRendering()` and `@smoove/renderer/register` no longer make Mediabunny ready for your own code. If you decode or encode with Mediabunny directly in Node, await `registerServerMedia()` first. It now returns a promise. A custom video source that uses Mediabunny should await it in its `load()`.
+
+  ```ts
+  import { registerServerMedia } from "@smoove/renderer";
+
+  await registerServerMedia();
+  ```
+
+  A frame that shows a `Video` that fails to load now throws, also with a custom source or when you call `comp.renderFrame()` yourself. Before, the render waited forever. Frames without the video still render afterwards.
+
+- [#97](https://github.com/smoove-dev/smoove/pull/97) [`83a29c2`](https://github.com/smoove-dev/smoove/commit/83a29c24f3f5a8e42746a5b029c7162a5b6a55c9) Thanks [@shemi](https://github.com/shemi)! - A server render no longer retries forever when a `Video` or `Audio` is on a server that can't be reached. After four failed requests in a row that bring no data, the frame or the export throws an error that names the file. A connection that drops now and then is fine as long as data keeps coming. A file the server refuses, such as a 404, fails on the first request. A server that accepts the connection and then never answers can still hold a render for a long time.
+
+  This also covers a server that goes away in the middle of a render. Once the server is back, the same composition renders again. A video that failed to load is loaded again on the next frame that shows it.
+
+  **Breaking:** in a server render, a `Video` whose seek fails now fails the frame. Before, the error was only logged and the frame kept an older picture. This includes custom video sources: when `seek()` rejects, `renderFrame()` rejects with the same error. An export that used to finish with wrong frames can throw now. To keep the old behavior in a custom source, catch the error in its `seek()` and resolve.
+
+  Errors about a file on a server leave out the password and the query string of its URL.
+
+  An `Audio` with `introspect` on is not covered yet: analyzing its file still retries without a limit.
+
+- [#99](https://github.com/smoove-dev/smoove/pull/99) [`0e9d2df`](https://github.com/smoove-dev/smoove/commit/0e9d2dfd6002c91855c689fb6b57d18e7c0783ca) Thanks [@shemi](https://github.com/shemi)! - Changing the `weight`, `style`, `stretch`, `unicodeRange` or `family` of a `FontFace` that is already loaded lays out the text again. Since 0.7.0 the old layout stayed.
+
+  A font loader set with `setDefaultFontLoader` may return nothing. `font.load()` threw an error before.
+
+  `renderComposition` no longer locks out the group of an existing file when you aren't in that group and it has other permissions than everyone else, such as with mode 640. The finished video is then copied into the file instead of replacing it. If the process is killed during the copy, or if the copy fails and the file can't be replaced either, the file is left incomplete. The whole video is then in the hidden `.smoove-<id>.tmp` file next to it.
+
+  When a finished video can't be put in place, the error only says that the old file may be damaged if it was opened.
+
+  Errors about a video or sound that can't be read no longer show passwords and query strings from addresses that don't start with `http`, such as `rtsp://` or `//host/clip.mp4`. The log line for an `Audio` with `introspect` on still shows the whole address. For a URL that isn't valid, the error now says which one it is.
+
+- [#95](https://github.com/smoove-dev/smoove/pull/95) [`11e72a9`](https://github.com/smoove-dev/smoove/commit/11e72a9313105fde7cc637f956c0626093d8abd6) Thanks [@shemi](https://github.com/shemi)! - `Flex` and `Block` skip their layout on frames where nothing it depends on changed. Text is no longer measured again while a slide holds still, fades, scales, moves as a whole or types itself out. Compositions come out the same, and there is nothing to turn on.
+
+  If you wrote a node with its own `_kmMeasure`, its layout still runs every frame. Say what the size depends on and it can be skipped too:
+
+  ```ts
+  class Badge extends Konva.Group implements KMLayoutNode {
+    // ...
+    _kmLayoutInputs(note: (value: unknown) => void) {
+      note(this.label);
+    }
+  }
+  ```
+
 ## 0.6.0
 
 ### Minor Changes
