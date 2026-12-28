@@ -35,6 +35,7 @@ beforeEach(() => {
   writeFileSync(path, "the old video");
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   chmodSync(dir, 0o755);
   rmSync(dir, { recursive: true, force: true });
 });
@@ -135,22 +136,70 @@ it("copies the video over a file that can't be replaced", async () => {
   expectSaved();
 });
 
-/** A group this process is in, other than the one new files here get. */
-const otherGroup = posix ? process.getgroups?.().find((g) => g !== statSync(tmpdir()).gid) : null;
+/** Another group of this process than the one its new files get in `dir`. */
+function otherGroup(): number | undefined {
+  const { gid } = statSync(path);
+  return process.getgroups?.().find((g) => g !== gid);
+}
 
-it.runIf(otherGroup != null)("keeps the file itself when its owner can't be copied", async () => {
-  chownSync(path, -1, otherGroup as number);
-  const { ino } = statSync(path);
+/** Make the next `chown` fail, as on a file of another user. */
+async function failChown() {
   const handle = await open(path, "r");
   const chown = vi
     .spyOn(Object.getPrototypeOf(handle), "chown")
     .mockRejectedValueOnce(Object.assign(new Error("EPERM: chown"), { code: "EPERM" }));
   await handle.close();
+  return chown;
+}
+
+it.runIf(posix)("keeps the file itself when its owner can't be copied", async (ctx) => {
+  const group = otherGroup();
+  if (group === undefined) return ctx.skip();
+  chownSync(path, -1, group);
+  const { ino } = statSync(path);
+  const chown = await failChown();
   await saveFile(video(), path);
   expect(chown).toHaveBeenCalledOnce();
-  chown.mockRestore();
-  expect(statSync(path)).toMatchObject({ ino, gid: otherGroup });
+  expect(statSync(path)).toMatchObject({ ino, gid: group });
   expectSaved();
+});
+
+it.runIf(posix)("copies the file that was downloaded", async (ctx) => {
+  const group = otherGroup();
+  if (group === undefined) return ctx.skip();
+  chownSync(path, -1, group);
+  await failChown();
+  const secret = join(dir, "secret.txt");
+  writeFileSync(secret, "private");
+  async function* swapped() {
+    yield Buffer.from("the new ");
+    const temp = join(dir, readdirSync(dir).find((f) => f.endsWith(".tmp")) as string);
+    rmSync(temp);
+    symlinkSync(secret, temp);
+    yield Buffer.from("video");
+  }
+  await saveFile(swapped(), path);
+  expectSaved(["out.mp4", "secret.txt"]);
+});
+
+it.runIf(posix)("follows links before going up a folder", async () => {
+  // out.mp4 is next to the link, but "sub/.." is the folder above real/deep.
+  mkdirSync(join(dir, "real", "deep"), { recursive: true });
+  symlinkSync("real/deep", join(dir, "sub"));
+  const link = join(dir, "latest.mp4");
+  symlinkSync("sub/../out.mp4", link);
+  await saveFile(video(), link);
+  expect(readFileSync(path, "utf8")).toBe("the old video");
+  expect(readFileSync(join(dir, "real", "out.mp4"), "utf8")).toBe("the new video");
+});
+
+it.runIf(permissionsApply)("names the output when no file can be created", async () => {
+  const fresh = join(dir, "new.mp4");
+  chmodSync(dir, 0o555);
+  const err = await saveFile(video(), fresh).catch((e: Error) => e);
+  expect(String(err)).toContain(`"${fresh}"`);
+  expect(String(err)).toContain("EACCES");
+  expect(String(err)).not.toContain(".tmp");
 });
 
 it("removes the temporary file when the move fails", async () => {

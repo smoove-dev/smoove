@@ -11,8 +11,7 @@ import {
   rm,
   stat,
 } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
-import { pipeline } from "node:stream/promises";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 /** Errors that mean "no file can be created here", though an existing one may be writable. */
 const CANT_CREATE = ["EACCES", "EPERM", "EROFS"];
@@ -50,20 +49,26 @@ export async function saveFile(data: AsyncIterable<Uint8Array>, output: string):
   let handle: FileHandle;
   try {
     // Private until it has the owner of the file it replaces.
-    handle = await open(temp, "wx", existing ? 0o600 : 0o666);
+    handle = await open(temp, "wx+", existing ? 0o600 : 0o666);
   } catch (err) {
     if (existing && hasCode(err, CANT_CREATE)) return writeInto(path, data);
-    throw err;
+    const why = (err as NodeJS.ErrnoException).code ?? err;
+    throw new Error(`Can't save to "${output}": no file can be created in its folder (${why}).`, {
+      cause: err,
+    });
   }
 
   try {
     const sameOwner = !existing || (await copyOwner(handle, existing));
-    await pipeline(data, handle.createWriteStream());
-    await moveInto(temp, path, sameOwner);
+    await writeAll(handle, data);
+    // Some disks only report here that the last bytes weren't stored.
+    await handle.sync();
+    await moveInto(handle, temp, path, sameOwner);
   } catch (err) {
-    await handle.close().catch(() => {});
     if (!(err instanceof CopyError)) await rm(temp, { force: true }).catch(() => {});
     throw err;
+  } finally {
+    await handle.close().catch(() => {});
   }
 }
 
@@ -71,9 +76,32 @@ export async function saveFile(data: AsyncIterable<Uint8Array>, output: string):
 async function writeInto(path: string, data: AsyncIterable<Uint8Array>): Promise<void> {
   const handle = await open(path, "w");
   try {
-    await pipeline(data, handle.createWriteStream());
-  } finally {
+    await writeAll(handle, data);
+  } catch (err) {
     await handle.close().catch(() => {});
+    throw err;
+  }
+  await handle.close();
+}
+
+async function writeAll(handle: FileHandle, data: AsyncIterable<Uint8Array>): Promise<void> {
+  for await (const chunk of data) {
+    // A disk that fills up can store part of a chunk, and only fail the next write.
+    for (let done = 0; done < chunk.byteLength; ) {
+      const { bytesWritten } = await handle.write(chunk, done);
+      if (bytesWritten === 0) throw new Error("The disk stopped storing the video.");
+      done += bytesWritten;
+    }
+  }
+}
+
+/** All bytes of an open file. A read stream would keep the handle from closing. */
+async function* readAll(handle: FileHandle): AsyncGenerator<Uint8Array> {
+  for (let position = 0; ; ) {
+    const { bytesRead, buffer } = await handle.read(Buffer.alloc(65536), 0, 65536, position);
+    if (bytesRead === 0) return;
+    position += bytesRead;
+    yield buffer.subarray(0, bytesRead);
   }
 }
 
@@ -84,7 +112,16 @@ async function findFile(path: string): Promise<string> {
   const folder = await realpath(dirname(path));
   const file = join(folder, basename(path));
   const target = await readlink(file).catch(() => null);
-  return target === null ? file : findFile(resolve(folder, target));
+  return target === null ? file : findFile(toAbsolute(target, folder));
+}
+
+/**
+ * Keeps any `..`: the system follows links before going up, so after a linked
+ * folder, `resolve()` leads to a different file. Windows goes up first.
+ */
+function toAbsolute(path: string, from: string): string {
+  if (process.platform === "win32") return resolve(from, path);
+  return isAbsolute(path) ? path : `${from}/${path}`;
 }
 
 /** Give the file the owner, group and permissions of `from`. False if it can't have that owner. */
@@ -107,9 +144,15 @@ class CopyError extends Error {}
 
 /**
  * Move `temp` over `path`. Copies where a rename isn't possible, as on a single
- * mounted file, or where it would change the owner of the file.
+ * mounted file, or where it would change the owner of the file. The copy reads
+ * from `handle`, so it is always the file that was downloaded.
  */
-async function moveInto(temp: string, path: string, canRename: boolean): Promise<void> {
+async function moveInto(
+  handle: FileHandle,
+  temp: string,
+  path: string,
+  canRename: boolean,
+): Promise<void> {
   if (canRename) {
     try {
       return await rename(temp, path);
@@ -118,13 +161,7 @@ async function moveInto(temp: string, path: string, canRename: boolean): Promise
     }
   }
   try {
-    // Opened first, so the old file stays whole if the new one can't be read.
-    const source = await open(temp, "r");
-    try {
-      await writeInto(path, source.createReadStream());
-    } finally {
-      await source.close().catch(() => {});
-    }
+    await writeInto(path, readAll(handle));
   } catch (err) {
     throw new CopyError(
       `The render is finished, but it couldn't be copied to "${path}", which may now hold only part of it. The whole video is at "${temp}". The original error: ${err instanceof Error ? err.message : err}`,

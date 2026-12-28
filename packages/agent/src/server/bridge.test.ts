@@ -39,6 +39,8 @@ let root: string;
 let bridge: AgentBridge;
 let server: Server;
 let origin: string;
+/** Whether the client dropped the "/download/open.mp4" response. */
+let downloadDropped = false;
 
 async function start(
   opts: {
@@ -69,6 +71,16 @@ async function start(
       if (req.url === "/download/cut.mp4") {
         res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": "1000000" });
         res.write(Buffer.alloc(100_000, "x"), () => setTimeout(() => res.destroy(), 50));
+        return;
+      }
+      // Never ends.
+      if (req.url === "/download/open.mp4") {
+        downloadDropped = false;
+        res.on("close", () => {
+          downloadDropped = true;
+        });
+        res.writeHead(200, { "Content-Type": "video/mp4" });
+        res.write("fake");
         return;
       }
       res.statusCode = 404;
@@ -900,12 +912,13 @@ describe("renders", () => {
     expect(state?.ok && state.data.status).toBe("error");
   });
 
-  /** Render over an existing `out/clip.mp4`, with `result` as the download URL. */
-  async function renderOver(old: Buffer, result: string): Promise<RenderData> {
+  /** Render over an existing `out/clip.mp4`, or a folder, with `result` as the download URL. */
+  async function renderOver(old: Buffer | "folder", result: string): Promise<RenderData> {
     await start();
     bridge.listening(origin);
     mkdirSync(join(root, "out"));
-    writeFileSync(join(root, "out", "clip.mp4"), old);
+    if (old === "folder") mkdirSync(join(root, "out", "clip.mp4"));
+    else writeFileSync(join(root, "out", "clip.mp4"), old);
     const tab = await FakeTab.connect({ composition: "clip" });
     const pending = agent("render", { json: { composition: "clip" } });
     const req = await tab.nextRequest();
@@ -943,6 +956,12 @@ describe("renders", () => {
     expect(readdirSync(join(root, "out"))).toEqual(["clip.mp4"]);
     expect(job.status).toBe("error");
     expect(job.error).toMatch(/download.*broke off/i);
+  });
+
+  it("drops the download when the file can't be opened", async () => {
+    const job = await renderOver("folder", "/download/open.mp4");
+    expect(job.status).toBe("error");
+    await expect.poll(() => downloadDropped).toBe(true);
   });
 
   it("replaces the existing file when the download is complete", async () => {
