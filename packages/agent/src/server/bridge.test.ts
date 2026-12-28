@@ -1,4 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -54,6 +63,12 @@ async function start(
       if (req.url === "/download/clip.mp4") {
         res.writeHead(200, { "Content-Type": "video/mp4" });
         res.end(Buffer.from("fake mp4 bytes"));
+        return;
+      }
+      // Sends a part of the file, then cuts the connection.
+      if (req.url === "/download/cut.mp4") {
+        res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": "1000000" });
+        res.write(Buffer.alloc(100_000, "x"), () => setTimeout(() => res.destroy(), 50));
         return;
       }
       res.statusCode = 404;
@@ -883,6 +898,58 @@ describe("renders", () => {
       await new Promise((r) => setTimeout(r, 10));
     }
     expect(state?.ok && state.data.status).toBe("error");
+  });
+
+  /** Render over an existing `out/clip.mp4`, with `result` as the download URL. */
+  async function renderOver(old: Buffer, result: string): Promise<RenderData> {
+    await start();
+    bridge.listening(origin);
+    mkdirSync(join(root, "out"));
+    writeFileSync(join(root, "out", "clip.mp4"), old);
+    const tab = await FakeTab.connect({ composition: "clip" });
+    const pending = agent("render", { json: { composition: "clip" } });
+    const req = await tab.nextRequest();
+    await tab.reply(req.id, {
+      ok: true,
+      data: { jobId: "job-3", composition: "clip", format: "mp4" },
+    });
+    await pending;
+    await fetch(`${origin}/__smoove/agent/tab/job`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tabId: tab.id,
+        jobId: "job-3",
+        status: "done",
+        progress: 1,
+        result,
+      }),
+    });
+    for (let i = 0; i < 200; i++) {
+      const state = (await (await agent("render/job-3")).json()) as AgentResponse<RenderData>;
+      if (state.ok && (state.data.status === "done" || state.data.status === "error")) {
+        tab.close();
+        return state.data;
+      }
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error("The job never ended.");
+  }
+
+  it("keeps the existing file when the download breaks off", async () => {
+    const old = Buffer.from([0, 255, 1, 254, 13, 10]);
+    const job = await renderOver(old, "/download/cut.mp4");
+    expect(readFileSync(join(root, "out", "clip.mp4")).equals(old)).toBe(true);
+    expect(readdirSync(join(root, "out"))).toEqual(["clip.mp4"]);
+    expect(job.status).toBe("error");
+    expect(job.error).toMatch(/download.*broke off/i);
+  });
+
+  it("replaces the existing file when the download is complete", async () => {
+    const job = await renderOver(Buffer.from("a much longer old video"), "/download/clip.mp4");
+    expect(job).toMatchObject({ status: "done", error: null });
+    expect(readFileSync(join(root, "out", "clip.mp4"), "utf8")).toBe("fake mp4 bytes");
+    expect(readdirSync(join(root, "out"))).toEqual(["clip.mp4"]);
   });
 
   it("refuses an output path outside the project and a half range", async () => {
