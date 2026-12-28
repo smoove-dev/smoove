@@ -18,6 +18,7 @@ import type { BidiLine } from "./bidi.js";
 import type { Geometry } from "./geometry.js";
 import type { GlyphWindow } from "./glyph-windows.js";
 import type { LineInk } from "./ink.js";
+import * as inkModule from "./ink.js";
 import { LineText } from "./line-text.js";
 
 const LONG =
@@ -471,17 +472,13 @@ describe("a highlight sweep", () => {
     const line = {
       pieces: Array.from({ length: 200_000 }, () => ({ text: "א", rtl: true, textX: 0 })),
     } as unknown as BidiLine;
-    const { seq, text } = mount({ text: MIXED, width: 1200, direction: "rtl" });
-    const context = Object.getPrototypeOf(seq.getCanvas()._canvas.getContext("2d"));
-    const ink = { actualBoundingBoxLeft: 1, actualBoundingBoxRight: 2 };
-    vi.spyOn(context, "measureText").mockReturnValue({
-      ...ink,
-      actualBoundingBoxAscent: 3,
-      actualBoundingBoxDescent: 4,
-    });
+    const { text } = mount({ text: MIXED, width: 1200, direction: "rtl" });
     const inner = text as unknown as { _geo: Geometry; _lineInk(g: Geometry, li: number): LineInk };
     const geo = { ...inner._geo, bidi: { ...inner._geo.bidi, lines: [line] } } as Geometry;
-    expect(inner._lineInk(geo, 0)).toEqual({ left: 1, right: 2, ascent: 3, descent: 4 });
+    // Measuring is the slow part, and not what this is about.
+    const ink = { left: 1, right: 2, ascent: 3, descent: 4 };
+    vi.spyOn(inkModule, "measureLineInk").mockReturnValue(ink);
+    expect(inner._lineInk(geo, 0)).toEqual(ink);
   });
 
   it("stays inside its range when progress overshoots", () => {
