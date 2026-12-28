@@ -68,6 +68,8 @@ export class Audio extends Konva.Group implements AudioChannel {
   private readonly _envelope: Signal<AudioEnvelope | null>;
   private _envelopeLoad: Promise<void> | null = null;
   private _envelopeGated = false;
+  /** Ends the wait for the envelope, once there is one. */
+  private _releaseGate: (() => void) | null = null;
 
   constructor(config: AudioConfig) {
     super({ listening: false, visible: false, id: config.id });
@@ -176,11 +178,16 @@ export class Audio extends Konva.Group implements AudioChannel {
     // renderFrame() awaits it. Register once, on first driver resolution.
     if (this._envelopeLoad && !this._envelopeGated) {
       this._envelopeGated = true;
+      // The decode goes on after a destroy, and never ends when the server is gone.
+      const destroyed = new Promise<void>((resolve) => {
+        this._releaseGate = resolve;
+      });
+      const gate = Promise.race([this._envelopeLoad, destroyed]);
       if (getEnvironment(stage).isRendering) {
         const handle = comp.delayRender("audio-envelope");
-        void this._envelopeLoad.finally(() => comp.continueRender(handle));
+        void gate.finally(() => comp.continueRender(handle));
       } else {
-        comp.registerAsset(this._envelopeLoad, "audio-envelope");
+        comp.registerAsset(gate, "audio-envelope");
       }
     }
 
@@ -334,6 +341,7 @@ export class Audio extends Konva.Group implements AudioChannel {
     this._mixer = null;
     this._driver?.dispose();
     this._driver = null;
+    this._releaseGate?.();
     this._source.destroy();
     return super.destroy();
   }

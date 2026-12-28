@@ -262,6 +262,8 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
 
   private _ensureDriver(): VideoDriver | null {
     if (this._driver) return this._driver;
+    // The source is gone. A driver made now would wait for it, also after the resume.
+    if (this._suspended) return null;
     const stage = this.getStage();
     if (!stage) return null;
     const comp = getComposition(stage);
