@@ -68,9 +68,7 @@ export class Audio extends Konva.Group implements AudioChannel {
   private readonly _envelope: Signal<AudioEnvelope | null>;
   private _envelopeLoad: Promise<void> | null = null;
   private _envelopeGated = false;
-  /** Ends the wait for the envelope, once there is one. */
-  private _releaseGate: (() => void) | null = null;
-  /** Aborted on destroy. */
+  /** Aborted on destroy, which also ends the envelope's decode. */
   private readonly _destroyed = new AbortController();
 
   constructor(config: AudioConfig) {
@@ -185,16 +183,11 @@ export class Audio extends Konva.Group implements AudioChannel {
     // renderFrame() awaits it. Register once, on first driver resolution.
     if (this._envelopeLoad && !this._envelopeGated) {
       this._envelopeGated = true;
-      // An aborted decode can take a while to end when the server is gone.
-      const destroyed = new Promise<void>((resolve) => {
-        this._releaseGate = resolve;
-      });
-      const gate = Promise.race([this._envelopeLoad, destroyed]);
       if (getEnvironment(stage).isRendering) {
         const handle = comp.delayRender("audio-envelope");
-        void gate.finally(() => comp.continueRender(handle));
+        void this._envelopeLoad.finally(() => comp.continueRender(handle));
       } else {
-        comp.registerAsset(gate, "audio-envelope");
+        comp.registerAsset(this._envelopeLoad, "audio-envelope");
       }
     }
 
@@ -349,7 +342,6 @@ export class Audio extends Konva.Group implements AudioChannel {
     this._driver?.dispose();
     this._driver = null;
     this._destroyed.abort();
-    this._releaseGate?.();
     this._source.destroy();
     return super.destroy();
   }

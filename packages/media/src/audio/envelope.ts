@@ -286,37 +286,53 @@ function windowValue(table: Float32Array, windowHz: number, seconds: number): nu
  * Decode `src`'s primary audio track once and fold it into an
  * {@link AudioEnvelope}. Streams PCM through the {@link EnvelopeBuilder};
  * nothing but the windowed table is retained. Aborting `signal` stops the
- * download and rejects.
+ * download and rejects with the signal's reason.
  */
 export async function buildEnvelope(
   src: string,
   opts?: { windowHz?: number; bands?: number; signal?: AbortSignal },
 ): Promise<AudioEnvelope> {
-  const windowHz = opts?.windowHz ?? DEFAULT_WINDOW_HZ;
-  const input = new Input({ formats: ALL_FORMATS, source: makeInputSource(src) });
-  const stop = () => input.dispose();
-  opts?.signal?.addEventListener("abort", stop);
+  const { signal } = opts ?? {};
+  signal?.throwIfAborted();
+  const input = new Input({ formats: ALL_FORMATS, source: makeInputSource(src, signal) });
+  let stop = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    stop = () => {
+      input.dispose(); // or it would send the aborted request again
+      reject(signal?.reason);
+    };
+  });
+  signal?.addEventListener("abort", stop);
   try {
-    opts?.signal?.throwIfAborted();
-    const track = await input.getPrimaryAudioTrack();
-    if (!track) throw new Error(`[smoove] no audio track in: ${src}`);
-    // PCM needs no codec. Anything else does in Node, where a renderer brings it.
-    if (!(await track.canDecode())) await loadMediaCodecs();
-    if (!(await track.canDecode())) {
-      throw new Error(`[smoove] cannot decode audio track in: ${src}`);
-    }
-    const duration = await track.computeDuration();
-    const builder = new EnvelopeBuilder(windowHz, duration, { bands: opts?.bands });
-    const sink = new AudioSampleSink(track);
-    for await (const s of sink.samples()) {
-      const data = new Float32Array(s.allocationSize({ planeIndex: 0, format: "f32" }) / 4);
-      s.copyTo(data, { planeIndex: 0, format: "f32" });
-      builder.add(data, s.numberOfFrames, s.numberOfChannels, s.sampleRate, s.timestamp);
-      s.close();
-    }
-    return builder.finish();
+    return await Promise.race([decodeEnvelope(input, src, opts), aborted]);
   } finally {
-    opts?.signal?.removeEventListener("abort", stop);
+    signal?.removeEventListener("abort", stop);
     input.dispose();
   }
+}
+
+async function decodeEnvelope(
+  input: Input,
+  src: string,
+  opts?: { windowHz?: number; bands?: number },
+): Promise<AudioEnvelope> {
+  const track = await input.getPrimaryAudioTrack();
+  if (!track) throw new Error(`[smoove] no audio track in: ${src}`);
+  // PCM needs no codec. Anything else does in Node, where a renderer brings it.
+  if (!(await track.canDecode())) await loadMediaCodecs();
+  if (!(await track.canDecode())) {
+    throw new Error(`[smoove] cannot decode audio track in: ${src}`);
+  }
+  const duration = await track.computeDuration();
+  const builder = new EnvelopeBuilder(opts?.windowHz ?? DEFAULT_WINDOW_HZ, duration, {
+    bands: opts?.bands,
+  });
+  const sink = new AudioSampleSink(track);
+  for await (const s of sink.samples()) {
+    const data = new Float32Array(s.allocationSize({ planeIndex: 0, format: "f32" }) / 4);
+    s.copyTo(data, { planeIndex: 0, format: "f32" });
+    builder.add(data, s.numberOfFrames, s.numberOfChannels, s.sampleRate, s.timestamp);
+    s.close();
+  }
+  return builder.finish();
 }

@@ -1,21 +1,13 @@
 import { type AudioSource, Composition, Sequence } from "@smoove/core";
-import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 // The engine looks for this once, when it is imported.
 vi.hoisted(() => {
   globalThis.requestAnimationFrame = () => 1;
   globalThis.cancelAnimationFrame = () => {};
 });
-// A decode that never ends, as when the server is gone.
-const signals: Array<AbortSignal | undefined> = [];
-vi.mock("./envelope.js", async (original) => ({
-  ...(await original<typeof import("./envelope.js")>()),
-  buildEnvelope: (_src: string, opts?: { signal?: AbortSignal }) => {
-    signals.push(opts?.signal);
-    return new Promise(() => {});
-  },
-}));
 
+import { stuckServer } from "../test/stuck-server.js";
 import { Audio } from "./index.js";
 
 const errors = vi.spyOn(console, "error");
@@ -47,8 +39,10 @@ function pendingSource(): AudioSource {
   };
 }
 
-/** A preview that waits for the sound's envelope. */
-function setup(id: string) {
+/** A preview that waits for the envelope of a sound whose server never answers. */
+async function setup(id: string) {
+  const server = await stuckServer("silent");
+  onTestFinished(() => server.close());
   const comp = new Composition({
     id,
     width: 8,
@@ -58,30 +52,32 @@ function setup(id: string) {
     mode: "preview",
   });
   const seq = new Sequence();
-  const audio = new Audio({ src: "tone.wav", introspect: true, sourceFactory: pendingSource });
+  const audio = new Audio({ src: server.url, introspect: true, sourceFactory: pendingSource });
   seq.add(audio);
   comp.add(seq);
   comp.setFrame(1);
   expect(comp.buffer.get()).toBe("buffering");
-  return { comp, audio };
+  await vi.waitFor(() => expect(server.open).toBe(1));
+  return { comp, audio, server };
 }
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 it("lets the preview go on when a sound is destroyed while it decodes", async () => {
-  const { comp, audio } = setup("audio");
+  const { comp, audio, server } = await setup("audio");
   comp.play();
   audio.destroy();
   await settled();
   expect(comp.buffer.get()).toBe("ready");
   expect(comp.isPlaying.get()).toBe(true);
-  expect(signals.at(-1)?.aborted).toBe(true);
+  await vi.waitFor(() => expect(server.open).toBe(0));
   comp.destroy();
 });
 
 it("doesn't play a composition that was destroyed while its sound decodes", async () => {
-  const { comp } = setup("comp");
+  const { comp, server } = await setup("comp");
   comp.play();
   comp.destroy();
+  await vi.waitFor(() => expect(server.open).toBe(0));
   await settled();
   expect(comp.isPlaying.get()).toBe(false);
 });
