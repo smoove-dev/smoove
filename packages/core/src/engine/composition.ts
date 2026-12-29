@@ -566,9 +566,10 @@ export class Composition<
 
   /**
    * Apply a frame and wait until all {@link delayRender} handles registered
-   * during that application clear. Rejects when the frame can't be drawn, for
-   * example because a video on it failed to load. This is the offline / server
-   * render entrypoint — e.g. `for (f) { await comp.renderFrame(f); capture(); }`.
+   * during that application clear, then lay out again what changed size
+   * meanwhile. Updaters run once, before the wait. Rejects when the frame can't
+   * be drawn, for example because a video on it failed to load. This is the
+   * offline / server render entrypoint — e.g. `for (f) { await comp.renderFrame(f); capture(); }`.
    */
   async renderFrame(target: number): Promise<void> {
     const clamped = Math.max(0, Math.min(this.durationInFrames.get() - 1, Math.floor(target)));
@@ -582,6 +583,11 @@ export class Composition<
     });
     // A handle from before this call held some other frame: not this one's error.
     for (const [handle, error] of errors) if (handle >= firstHandle) throw error;
+    // An image or a font that loaded while the frame waited changed what layout
+    // measures. Updaters don't run again: one may do more than set attributes.
+    for (const child of this.getChildren()) {
+      if (child instanceof Sequence) child._kmLayOutAgain();
+    }
   }
 
   /**
