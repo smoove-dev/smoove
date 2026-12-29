@@ -119,13 +119,20 @@ export async function renderFrame(
     await videosStopped(comp);
     throw abortError();
   }
+  const { done, giveUp } = comp._kmStartFrame(frame);
   let onAbort = () => {};
   const aborted = new Promise<void>((resolve) => {
-    onAbort = resolve;
+    onAbort = () => {
+      // Otherwise the frames of other renders wait for the media of this one.
+      giveUp();
+      resolve();
+    };
   });
   signal.addEventListener("abort", onAbort);
+  // Drawing the frame can abort the render itself.
+  if (signal.aborted) onAbort();
   try {
-    await Promise.race([aborted, comp.renderFrame(frame)]);
+    await Promise.race([aborted, done]);
   } catch (error) {
     if (!signal.aborted) throw error;
   } finally {

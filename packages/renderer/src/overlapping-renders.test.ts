@@ -1,11 +1,13 @@
 import "./register.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+import { Image } from "@smoove/core";
 import { Audio, Video } from "@smoove/media";
+import { Canvas } from "skia-canvas";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { renderComposition, renderFrames, renderStill } from "./index.js";
 import { MediaInput } from "./media-input-source.js";
@@ -197,6 +199,114 @@ describe("overlapping renders of one composition with a video", { timeout: 10_00
   });
 });
 
+describe("a render that doesn't show the media of an aborted one", { timeout: 10_000 }, () => {
+  const png = join(dir, "dot.png");
+  beforeAll(() => writeFileSync(png, new Canvas(8, 8).toBufferSync("png")));
+
+  it.each([
+    ["video", () => serve(clip), video],
+    ["image", () => serve(png), (src: string) => new Image({ src, width: 64, height: 48 })],
+  ])("draws its next frame at once when the %s's server is silent", async (_name, start, node) => {
+    const server = await start();
+    server.fail = "silent";
+    const comp = makeComp(node(server.url), 10);
+    const others = renderFrames(comp);
+    await others.next();
+    const ac = new AbortController();
+    const lost = expect(renderStill(comp, { frame: 12, signal: ac.signal })).rejects.toThrow(
+      "render aborted",
+    );
+    await vi.waitFor(() => expect(server.open).toBe(1));
+    ac.abort();
+    await lost;
+    const next = await Promise.race([others.next(), wait(1000)]);
+    expect(next).toMatchObject({ value: { frame: 1 } });
+    await others.return(undefined);
+  });
+
+  it("goes on when the frame it draws started before the abort", async () => {
+    const server = await serve(clip);
+    server.fail = "silent";
+    const comp = makeComp(video(server.url), 10);
+    const others = renderFrames(comp);
+    const ac = new AbortController();
+    const lost = expect(renderStill(comp, { frame: 12, signal: ac.signal })).rejects.toThrow(
+      "render aborted",
+    );
+    await vi.waitFor(() => expect(server.open).toBe(1));
+    const next = others.next();
+    // Drawn by now, and waiting for the hold of the still.
+    await wait(50);
+    ac.abort();
+    await lost;
+    expect(await Promise.race([next, wait(1000)])).toMatchObject({ value: { frame: 0 } });
+    await others.return(undefined);
+  });
+
+  it("doesn't fail for the video of stills that were aborted", async () => {
+    idleTimeout(100);
+    const server = await serve(clip);
+    server.fail = "silent";
+    const comp = makeComp(video(server.url), 10);
+    const others = renderFrames(comp);
+    await others.next();
+    let drawn = 1;
+    // Longer than the four requests after which the video fails to load.
+    for (const until = Date.now() + 5000; Date.now() < until && drawn < 9; drawn++) {
+      const ac = new AbortController();
+      const lost = expect(renderStill(comp, { frame: 12, signal: ac.signal })).rejects.toThrow(
+        "render aborted",
+      );
+      await wait(300);
+      ac.abort();
+      await lost;
+      expect(await others.next()).toMatchObject({ value: { frame: drawn } });
+    }
+    expect(drawn).toBe(9);
+    await others.return(undefined);
+  });
+
+  it("still waits for that video once it shows it", async () => {
+    const server = await serve(clip);
+    server.pause = 20;
+    const comp = makeComp(video(server.url), 1);
+    const others = renderFrames(comp);
+    await others.next();
+    const ac = new AbortController();
+    const lost = expect(renderStill(comp, { frame: 12, signal: ac.signal })).rejects.toThrow(
+      "render aborted",
+    );
+    await vi.waitFor(() => expect(server.open).toBe(1));
+    ac.abort();
+    await lost;
+    const { value } = await others.next();
+    const expected = renderFrames(makeComp(video(clip), 1), { range: { from: 1, to: 1 } });
+    expect(value?.data.equals((await expected.next()).value?.data as Buffer)).toBe(true);
+    await expected.return(undefined);
+    await others.return(undefined);
+  });
+
+  it("still waits for a hold of your own that only the aborted frame made", async () => {
+    const comp = makeComp();
+    let load: (() => void) | null = null;
+    comp.on("time", () => {
+      if (load) return;
+      const handle = comp.delayRender("data for every frame");
+      load = () => comp.continueRender(handle);
+    });
+    const ac = new AbortController();
+    const lost = expect(renderStill(comp, { frame: 1, signal: ac.signal })).rejects.toThrow(
+      "render aborted",
+    );
+    const kept = renderStill(comp, { frame: 2 });
+    ac.abort();
+    await lost;
+    expect(await Promise.race([kept, wait(200)])).toBeUndefined();
+    (load as unknown as () => void)();
+    expect(await kept).toBeInstanceOf(Buffer);
+  });
+});
+
 describe("overlapping renders of one composition with a sound", { timeout: 10_000 }, () => {
   it("keeps the sound of an export when another one is aborted while it mixes", async () => {
     idleTimeout(1000);
@@ -237,5 +347,24 @@ describe("a renderFrames generator that is dropped", () => {
       expect(comp.deref() === undefined).toBe(true);
     });
     controller?.abort();
+  });
+
+  it("no longer counts as running once it is garbage", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const server = await serve(clip);
+    server.fail = "silent";
+    const comp = makeComp(video(server.url), 10);
+    await (async () => void (await renderFrames(comp).next()))();
+    const ac = new AbortController();
+    const others = renderFrames(comp, { signal: ac.signal });
+    await others.next();
+    await vi.waitFor(() => expect(server.open).toBe(1));
+    ac.abort();
+    await expect(others.next()).rejects.toThrow("render aborted");
+    await vi.waitFor(() => {
+      gc();
+      expect(server.open).toBe(0);
+    });
   });
 });
