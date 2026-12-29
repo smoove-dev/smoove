@@ -1,5 +1,42 @@
 # @smoove/media
 
+## 0.8.0
+
+### Patch Changes
+
+- [#108](https://github.com/smoove-dev/smoove/pull/108) [`43968c3`](https://github.com/smoove-dev/smoove/commit/43968c3bb445b8b439ec9237a780de959ec5d146) Thanks [@shemi](https://github.com/shemi)! - Destroying a `Video` while its file loads, or during a seek, no longer makes a server render wait forever. The frame finishes without the video, and later frames render.
+
+  Related fixes:
+
+  - Suspending the composition while a video loads no longer makes a render wait, and a render of a suspended composition no longer opens the video again.
+  - Destroying an `Audio` that uses `introspect` stops its download. When its server can't be reached, the frame no longer waits, and the requests end. `buildEnvelope` takes a `signal`: aborting it stops the download and rejects, also when the server never answers.
+  - A `play()` that waits for assets no longer starts the clock after the composition was destroyed.
+  - Destroying or suspending media while it loads no longer logs a failed load.
+
+- [#111](https://github.com/smoove-dev/smoove/pull/111) [`8ece51d`](https://github.com/smoove-dev/smoove/commit/8ece51d4572f88e581f13a6ca47f9b7d5f3333fc) Thanks [@shemi](https://github.com/shemi)! - `spring`, `measureSpring` and `defaultSpringConfig` are now in `@smoove/core`, next to `interpolate`. `@smoove/transitions` still exports them, so your imports keep working.
+
+  `spring` takes a `delay` in frames. It holds its first value until then, which makes a stagger one number:
+
+  ```ts
+  const s = spring({ frame, fps, delay: i * 5 });
+  ```
+
+  Every node takes an `origin`: the point it scales and rotates around, like `transform-origin` in CSS. Pass a side or corner, or a pair in pixels or percent. It never changes where a `Flex` or `Block` places the node, and it follows the node's size.
+
+  ```ts
+  const card = new Block({ width: 320, height: 200, origin: "center" });
+  card.scale({ x: s, y: s });
+  ```
+
+  `config.overshootClamping` now works. It was accepted and ignored before. With `true`, a `spring` or `springTiming` stops at its target the first time it gets there. It also settles sooner, so a `springTiming` that sets it without a `durationInFrames` makes a shorter transition than before.
+
+  A reversed `spring` now also holds its first value on frames before 0. A `durationInFrames` of 0 jumps to the end value.
+
+  `spring` now throws an error that names the option when it can't work with a value. A `durationRestThreshold` of 0 with `reverse` or `durationInFrames` used to hang. A `frame` of `NaN`, and a `durationInFrames` that is negative, `NaN` or infinite, used to return a number.
+
+- Updated dependencies [[`43968c3`](https://github.com/smoove-dev/smoove/commit/43968c3bb445b8b439ec9237a780de959ec5d146), [`3263853`](https://github.com/smoove-dev/smoove/commit/32638536e2944c410db3a71c9996ac59abb551ea), [`afbe311`](https://github.com/smoove-dev/smoove/commit/afbe311635fbba0703f292edb24eb986675de529), [`8ece51d`](https://github.com/smoove-dev/smoove/commit/8ece51d4572f88e581f13a6ca47f9b7d5f3333fc), [`f700002`](https://github.com/smoove-dev/smoove/commit/f700002c48c410962f2cd7f76cca889affac7f9b), [`7eaded6`](https://github.com/smoove-dev/smoove/commit/7eaded6e804128f6510f0b6e518952e090980af8)]:
+  - @smoove/core@0.8.0
+
 ## 0.7.0
 
 ### Minor Changes

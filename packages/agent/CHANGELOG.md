@@ -1,5 +1,13 @@
 # @smoove/agent
 
+## 0.8.0
+
+### Patch Changes
+
+- [#105](https://github.com/smoove-dev/smoove/pull/105) [`6b34c29`](https://github.com/smoove-dev/smoove/commit/6b34c296ed8ec783ba9d82b59436fca562da2a3f) Thanks [@shemi](https://github.com/shemi)! - `smoove render` no longer loses the file that was already at the output path when the download of the finished video breaks off. The video goes to a hidden temporary file in the same folder and replaces the old file once it is complete, so the disk needs room for both. If the download fails, the temporary file is removed and the error says that the download broke off.
+
+  If the folder isn't writable but the existing file is, the video is still written straight into that file, and a failure can damage it.
+
 ## 0.7.0
 
 ## 0.6.0
