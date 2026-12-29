@@ -210,9 +210,10 @@ for await (const { index, frame, data, width, height } of renderFrames(comp, { r
 ```
 
 A `for await` loop ends the render for you, also when you `break` out of it. If you call
-`next()` yourself, read all the frames or call `return()` on the generator. Otherwise it
-counts as a render that is still running, and aborting another render of the same composition
-doesn't end its image and video requests.
+`next()` yourself, keep going until it gives `done: true`, which is one call after the last
+frame, or call `return()` on the generator. Otherwise it counts as a render that is still
+running, and aborting another render of the same composition doesn't end its image and video
+requests.
 
 Frames don't need the video encoder, so this also runs on Node 20 and on Alpine. See
 [Requirements](/docs/rendering/install#requirements).
