@@ -5,6 +5,13 @@ import { fontVersion } from "../text/font-version.js";
 import { imageSize, normalizeEdges } from "./engine.js";
 import type { EdgeValue, FlexChildProps, FlexProps } from "./types.js";
 
+/** A node, the box layout computed for it, and the attributes it had once placed there. */
+export type PlacedNode = {
+  konva: Konva.Node;
+  box: LayoutBox;
+  wrote?: { x?: number; y?: number; width?: number; height?: number };
+};
+
 /**
  * Skipping a layout that would come out the same.
  *
@@ -25,7 +32,7 @@ export class LayoutRecord {
   /** How many times flexily ran for this root. See {@link layoutVersion}. */
   version = 0;
   /** What the last layout computed, or null when it can't be reused. */
-  boxes: { konva: Konva.Node; box: LayoutBox }[] | null = null;
+  boxes: PlacedNode[] | null = null;
   width = 0;
   height = 0;
 

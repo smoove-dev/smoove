@@ -51,7 +51,7 @@ import {
   resolveHeights,
   resolveWidths,
 } from "./percent.js";
-import { type LayoutRecord, layoutRecord, placeAgain, readInputs, takesPart } from "./record.js";
+import { layoutRecord, type PlacedNode, placeAgain, readInputs, takesPart } from "./record.js";
 import type { EdgeValue, FlexChildProps, FlexConfig, FlexProps, SizeValue } from "./types.js";
 import {
   breakLines,
@@ -173,15 +173,23 @@ export class Flex extends Sized(Konva.Group) implements KMLayoutNode {
 export function layoutRoot(group: Konva.Group & SizedApi): void {
   enterLayout();
   try {
+    const w = rootSize(group, declaredWidth(group), "width");
+    const h = rootSize(group, declaredHeight(group), "height");
+
+    const rtl = resolveDirection(group) === "rtl";
     const record = layoutRecord(group);
     const { boxes } = record;
     // Stays null if anything below throws, so a half-done layout is never reused.
     record.boxes = null;
-    const { changed, w, h, rtl } = readRoot(record, group);
+    const changed = record.update((r) => readInputs(r, group, w, h, rtl));
     if (!changed && boxes) {
+      if (again) {
+        record.boxes = boxes;
+        return;
+      }
       group._kmBoxWidth(record.width);
       group._kmBoxHeight(record.height);
-      for (const { konva, box } of boxes) place(konva, box, true);
+      for (const node of boxes) place(node, true);
       record.boxes = boxes;
       markLaidOut(group);
       return;
@@ -194,7 +202,12 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
     record.height = laidOut.height;
     group._kmBoxWidth(record.width);
     group._kmBoxHeight(record.height);
-    for (const { konva, box } of laidOut.boxes) place(konva, box, false);
+    if (again && boxes) {
+      const last = new Map(boxes.map((node) => [node.konva, node]));
+      for (const node of laidOut.boxes) placeKeeping(node, last.get(node.konva));
+    } else {
+      for (const node of laidOut.boxes) place(node, false);
+    }
     record.boxes = laidOut.boxes;
   } finally {
     exitLayout();
@@ -202,28 +215,43 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
   markLaidOut(group);
 }
 
-/** Read everything the layout of `group` depends on into `record`. */
-function readRoot(record: LayoutRecord, group: Konva.Group & SizedApi) {
-  const w = rootSize(group, declaredWidth(group), "width");
-  const h = rootSize(group, declaredHeight(group), "height");
-  const rtl = resolveDirection(group) === "rtl";
-  const changed = record.update((r) => readInputs(r, group, w, h, rtl));
-  return { changed, w, h, rtl };
-}
+/** Whether {@link layOutAgain} runs. */
+let again = false;
 
 /**
- * @internal Whether laying `group` out now would run flexily, because something
- * it reads changed since the last time. Doesn't move any node.
+ * @internal Run `layouts` as the second layout of one frame, after a load told
+ * a size. Updaters and listeners may have moved or resized nodes since the
+ * first one, and that stays: a layout whose inputs didn't change does nothing,
+ * and in one that did, a node keeps each value that isn't the one layout wrote.
  */
-export function layoutChanged(group: Konva.Group & SizedApi): boolean {
-  enterLayout();
+export function layOutAgain(layouts: () => void): void {
+  again = true;
   try {
-    const record = layoutRecord(group);
-    // The record now holds the new values, so tell the next layout to run.
-    if (readRoot(record, group).changed) record.boxes = null;
-    return record.boxes === null;
+    layouts();
   } finally {
-    exitLayout();
+    again = false;
+  }
+}
+
+/** Place a node, except for what something else wrote on it since `last`. */
+function placeKeeping(node: PlacedNode, last: PlacedNode | undefined): void {
+  const { konva } = node;
+  const { x, y, width, height } = konva.attrs;
+  place(node, false);
+  const was = last?.wrote;
+  if (!was) return;
+  if (!Object.is(x, was.x)) konva.x(x);
+  if (!Object.is(y, was.y)) konva.y(y);
+  // Text sizes itself when its font loads.
+  if (isKMLayoutNode(konva) && konva._kmMeasureLines) return;
+  const sized = konva as Konva.Node & Partial<SizedApi>;
+  if (!Object.is(width, was.width)) {
+    if (sized._kmBoxWidth) sized._kmBoxWidth(width);
+    else konva.width(width);
+  }
+  if (!Object.is(height, was.height)) {
+    if (sized._kmBoxHeight) sized._kmBoxHeight(height);
+    else konva.height(height);
   }
 }
 
@@ -251,8 +279,6 @@ type ParentRef = {
    */
   line?: Size;
 };
-
-type PlacedNode = { konva: Konva.Node; box: LayoutBox };
 
 type Size = { width?: number | undefined; height?: number | undefined };
 
@@ -945,12 +971,25 @@ function collectBoxes(tree: Tree, rootWidth: number): PlacedNode[] {
   return boxes;
 }
 
-/** Write a computed box onto `konva`. `again`: the same box as last time. */
-function place(konva: Konva.Node, box: LayoutBox, again: boolean): void {
+/** Write its computed box onto a node, and note what that wrote. `same`: the box of last time. */
+function place(node: PlacedNode, same: boolean): void {
+  const { konva } = node;
+  writeBox(konva, node.box, same);
+  const { attrs } = konva;
+  if (same && node.wrote) {
+    // The same box gives the same size. A shape can still have moved in its box.
+    node.wrote.x = attrs.x;
+    node.wrote.y = attrs.y;
+  } else {
+    node.wrote = { x: attrs.x, y: attrs.y, width: attrs.width, height: attrs.height };
+  }
+}
+
+function writeBox(konva: Konva.Node, box: LayoutBox, same: boolean): void {
   if (isKMLayoutNode(konva)) {
     // Wrapper handles its own position/size/restyle (origin-corrected per shape).
     // It gets a copy: `box` may be used again, and the node may change it.
-    if (again) placeAgain(konva, { ...box });
+    if (same) placeAgain(konva, { ...box });
     else konva._kmPlace({ ...box });
     return;
   }

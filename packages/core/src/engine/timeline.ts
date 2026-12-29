@@ -1,8 +1,7 @@
 import type Konva from "konva";
 import { withDerivedWrites } from "../effects/dirty.js";
 import { isIndependentLayoutRoot, type KMLayoutNode } from "../layout/contract.js";
-import { layoutChanged } from "../layout/flex/flex.js";
-import type { SizedApi } from "../layout/size.js";
+import { layOutAgain } from "../layout/flex/flex.js";
 import { mayAddFonts, shareFontCheck } from "../layout/text/font-version.js";
 import { isClipNode, MEDIA_MARK, TICK_MARK, TIMELINE_MARK } from "../markers.js";
 import { getComposition } from "./composition.js";
@@ -389,18 +388,15 @@ export function TimelineMixin<TBase extends TimelineBase>(
       this._kmLayOut();
     }
 
-    /** Lay out the layout roots this timeline owns: all, or only those that changed. */
-    private _kmLayOut(onlyChanged = false): void {
+    /** Lay out every layout root this timeline owns. */
+    private _kmLayOut(): void {
       // Layout writes are derived from state that already bumped, so they must
       // not count as content changes: otherwise every Flex/Block subtree
       // invalidates its cached effect data on every frame.
       withDerivedWrites(() => {
         // Read after updaters and ticks: either may have added a layout.
         shareFontCheck(() => {
-          for (const r of this._kmLayoutRoots()) {
-            if (onlyChanged && !layoutChanged(r as unknown as Konva.Group & SizedApi)) continue;
-            r._kmComputeLayout();
-          }
+          for (const r of this._kmLayoutRoots()) r._kmComputeLayout();
         });
       });
     }
@@ -408,8 +404,7 @@ export function TimelineMixin<TBase extends TimelineBase>(
     /**
      * @internal lay the current frame out again, in the clips on screen too,
      * for a size that is only known since the frame pass ran. No updater and no
-     * tick runs. A layout whose inputs didn't change isn't touched, not even to
-     * put its boxes back: a later sequence's updater may have moved a node in it.
+     * tick runs, and what they moved since the layout stays. See {@link layOutAgain}.
      */
     _kmLayOutAgain(): void {
       if (!this._kmActive) return;
@@ -417,7 +412,7 @@ export function TimelineMixin<TBase extends TimelineBase>(
       for (const v of this._kmTickables()) {
         if (isClipNode(v)) (v as unknown as TimelineFace)._kmLayOutAgain();
       }
-      this._kmLayOut(true);
+      layOutAgain(() => this._kmLayOut());
     }
 
     /** @internal deactivate every tickable this timeline drives (recurses via clips). */

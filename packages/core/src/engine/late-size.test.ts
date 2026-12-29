@@ -3,6 +3,7 @@ import Konva from "konva";
 import { FontLibrary } from "skia-canvas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Flex } from "../layout/flex/flex.js";
+import { layoutVersion } from "../layout/flex/record.js";
 import { Image } from "../layout/image.js";
 import { Rect } from "../layout/shapes.js";
 import { Font } from "../layout/text/font.js";
@@ -34,6 +35,18 @@ function lateImage() {
       }),
   });
   return { image, load: () => load() };
+}
+
+/** A font that loads a moment after the frame was laid out. */
+function lateFont(family: string): Font {
+  const font = new Font({ family, faces: [{ src: LORA }] });
+  // Core has no font loader for Node of its own.
+  return Object.assign(font, {
+    loadFace: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      FontLibrary.use(family, [LORA]);
+    },
+  });
 }
 
 function composition(): Composition {
@@ -96,14 +109,7 @@ describe("a size that is only known once a frame has waited", () => {
     const build = (family: string) => {
       const comp = composition();
       const seq = new Sequence();
-      const font = new Font({ family, faces: [{ src: LORA }] });
-      // Core has no font loader for Node of its own.
-      Object.assign(font, {
-        loadFace: async () => {
-          await new Promise((resolve) => setTimeout(resolve, 5));
-          FontLibrary.use(family, [LORA]);
-        },
-      });
+      const font = lateFont(family);
       const flex = row();
       const rect = box();
       flex.add(new Text({ text: "Hello wide world", fontSize: 20, font }), rect);
@@ -163,10 +169,71 @@ describe("a size that is only known once a frame has waited", () => {
     });
     comp.add(seq);
     comp.add(later);
-    const layout = vi.spyOn(flex, "_kmComputeLayout");
+    comp.setFrame(3);
+    const ran = layoutVersion(flex);
     await comp.renderFrame(3);
-    expect(layout).toHaveBeenCalledTimes(1);
+    expect(layoutVersion(flex)).toBe(ran);
     expect(rect.attrs.x).toBe(33);
+  });
+
+  describe.each(["sequence", "clip", "listener"] as const)("a node a later %s moves", (by) => {
+    /** Render frame 3 twice, with `change` run after the layout of `flex`. */
+    async function render(late: "font" | "image", change: (rect: Rect) => void, props = {}) {
+      const comp = composition();
+      const seq = new Sequence();
+      const flex = row();
+      const { image, load } = lateImage();
+      const rect = new Rect({ width: 20, height: 20, ...props });
+      const after = box();
+      if (late === "font") seq.add(lateFont(`LateMoved${by}${Math.random()}`));
+      else flex.add(image);
+      flex.add(rect, after);
+      const later = by === "clip" ? new Clip() : new Sequence();
+      if (by === "listener") comp.on("time", () => change(rect));
+      else later.register(() => change(rect));
+      if (by === "clip") {
+        const first = new Clip();
+        first.add(flex);
+        seq.add(first, later as Clip);
+      } else seq.add(flex);
+      comp.add(seq);
+      if (by === "sequence") comp.add(later as Sequence);
+
+      const read = () => {
+        const { x, y, width, height } = rect.attrs;
+        return { x, y, width, height, after: after.attrs.x };
+      };
+      const frame = comp.renderFrame(3);
+      setTimeout(load, 5);
+      await frame;
+      const first = read();
+      await comp.renderFrame(3);
+      return { first, second: read() };
+    }
+
+    it("stays where it was moved when a font loads", async () => {
+      const { first, second } = await render("font", (rect) => rect.x(150));
+      expect(first).toMatchObject({ x: 150, y: 0 });
+      expect(first).toEqual(second);
+    });
+
+    it("stays where it was moved when an image in the same Flex loads", async () => {
+      const { first, second } = await render("image", (rect) => rect.x(150));
+      expect(first).toMatchObject({ x: 150, y: 0, after: 80 });
+      expect(first).toEqual(second);
+    });
+
+    it("still gets its place in the direction it wasn't moved in", async () => {
+      const { first, second } = await render("image", (rect) => rect.y(30));
+      expect(first).toMatchObject({ x: 60, y: 30 });
+      expect(first).toEqual(second);
+    });
+
+    it("keeps a size it was given over the one layout grows it to", async () => {
+      const { first, second } = await render("image", (rect) => rect.width(50), { flexGrow: 1 });
+      expect(first).toMatchObject({ x: 60, width: 50 });
+      expect(first).toEqual(second);
+    });
   });
 
   it("doesn't lay out a frame twice when it waited for nothing", async () => {
