@@ -40,13 +40,39 @@ afterEach(() => {
 });
 
 describe("canceling an Image load", () => {
-  it("frees the frame that waits, also when the loader ignores the signal", async () => {
+  it("fails every frame that waits, also when the loader ignores the signal", async () => {
     const { loader, signals } = manualLoader();
     const { comp, image } = rendering(loader);
-    const frame = comp.renderFrame(0);
+    const frames = [comp.renderFrame(0), comp.renderFrame(0)];
     image._kmCancelLoad();
-    await frame;
+    const results = await Promise.allSettled(frames);
+    expect(results.map((r) => r.status === "rejected" && String(r.reason))).toEqual([
+      "Error: [smoove] the image load was canceled",
+      "Error: [smoove] the image load was canceled",
+    ]);
     expect(signals.map((s) => s?.aborted)).toEqual([true]);
+  });
+
+  it("reports a loader that throws on every render, not only on the first", async () => {
+    let calls = 0;
+    const { comp, image } = rendering(() => {
+      if (++calls > 1) throw new Error("no loader");
+      return new Promise(() => {});
+    });
+    image._kmCancelLoad();
+    await expect(comp.renderFrame(0)).rejects.toThrow("no loader");
+    await expect(comp.renderFrame(0)).rejects.toThrow("no loader");
+  });
+
+  it("ends the load when the image or its parent is destroyed, and frees the frame", async () => {
+    for (const destroy of ["image", "comp"] as const) {
+      const { loader, signals } = manualLoader();
+      const nodes = rendering(loader);
+      const frame = nodes.comp.renderFrame(0);
+      nodes[destroy].destroy();
+      await frame;
+      expect(signals.map((s) => s?.aborted)).toEqual([true]);
+    }
   });
 
   it("loads again on the next frame, and ignores what the first load brings", async () => {

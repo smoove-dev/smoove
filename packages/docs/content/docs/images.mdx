@@ -119,7 +119,8 @@ element yourself, before its `src`.
 DOM `<img>` loader in the browser, or whatever a server renderer registered. When
 you set `crossOrigin`, the loader receives it in a second argument, as
 `{ crossOrigin }`, and decides what to do with it. In a server render, that argument
-also holds a `signal`, which aborts when the render is canceled. Pass it to `fetch`
+also holds a `signal`, which aborts when the render is canceled or the
+image is destroyed. Pass it to `fetch`
 to end the request then. For
 headless render you usually do not set it per node: you map asset URLs to file
 paths and register a loader once. See

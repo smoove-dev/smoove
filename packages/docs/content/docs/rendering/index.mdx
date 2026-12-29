@@ -128,7 +128,8 @@ await renderComposition(comp, {
 Pass an `AbortSignal` to stop a render in flight. Aborting rejects the promise, ends the
 running video, audio and image requests, and tears down the encoder. It works the same way
 for `renderStill`, `renderFrames` and `renderToStream`. You can render the same composition
-again afterwards. An image that was still loading is then loaded again:
+again afterwards. An image that was still loading is then loaded again. While another render
+of the same composition is running, image requests stay open until that one ends:
 
 ```ts
 const controller = new AbortController();

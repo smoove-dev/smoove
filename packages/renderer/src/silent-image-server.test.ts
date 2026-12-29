@@ -1,10 +1,10 @@
 import "./register.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { type AddressInfo, connect } from "node:net";
+import { type AddressInfo, connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Image } from "@smoove/core";
+import { Flex, Image, Rect } from "@smoove/core";
 import { Canvas } from "skia-canvas";
 import {
   afterAll,
@@ -183,7 +183,7 @@ describe("cancelling while the image server is silent", { timeout: 5000 }, () =>
     expect((await renderStill(comp, { frame: 5 })).equals(await withImage())).toBe(true);
   });
 
-  it("ends the request of an image that isn't on screen yet, and loads it once it is", async () => {
+  it("ends the request of an image that isn't on screen yet, and loads it again", async () => {
     const server = await serve();
     server.fail = "silent";
     const comp = makeComp(image(server.url), 10);
@@ -195,8 +195,6 @@ describe("cancelling while the image server is silent", { timeout: 5000 }, () =>
     await expect(frames.next()).rejects.toThrow("render aborted");
     await vi.waitFor(() => expect(server.open).toBe(0));
     server.fail = null;
-    await renderStill(comp, { frame: 5 });
-    expect(server.requests).toBe(1);
     const recovered = await renderStill(comp, { frame: 12 });
     const local = await renderStill(makeComp(image(png), 10), { frame: 12 });
     expect(recovered.equals(local)).toBe(true);
@@ -226,6 +224,122 @@ describe("cancelling while the image server is silent", { timeout: 5000 }, () =>
   });
 });
 
+describe("overlapping renders of one composition", { timeout: 5000 }, () => {
+  /** A server that takes a while, so the renders overlap while the image loads. */
+  async function slow() {
+    const server = await serve();
+    server.pause = 40;
+    return { server, comp: makeComp(image(server.url)) };
+  }
+
+  it("keeps the image of a still when another still of the same frame is aborted", async () => {
+    for (const abortFirst of [true, false]) {
+      const { server, comp } = await slow();
+      const ac = new AbortController();
+      const aborted = () => renderStill(comp, { frame: 5, signal: ac.signal });
+      const other = () => renderStill(comp, { frame: 5 });
+      const [a, b] = abortFirst ? [aborted(), other()] : [other(), aborted()];
+      const [lost, kept] = abortFirst ? [a, b] : [b, a];
+      const done = expect(lost).rejects.toThrow("render aborted");
+      await vi.waitFor(() => expect(server.open).toBe(1));
+      ac.abort();
+      await done;
+      expect((await kept).equals(await withImage())).toBe(true);
+      expect(server.requests).toBe(1);
+    }
+  });
+
+  it("keeps the image of a still that starts right after an abort in onProgress", async () => {
+    const server = await serve();
+    server.pause = 40;
+    const comp = makeComp(image(server.url), 10);
+    const ac = new AbortController();
+    let still: Promise<Buffer> | undefined;
+    const onProgress = () => {
+      if (still) return;
+      ac.abort();
+      still = renderStill(comp, { frame: 12 });
+    };
+    await expect(
+      renderComposition(comp, { output, signal: ac.signal, onProgress }),
+    ).rejects.toThrow("render aborted");
+    const local = await renderStill(makeComp(image(png), 10), { frame: 12 });
+    expect((await still)?.equals(local)).toBe(true);
+  });
+
+  it("keeps the image of a still when old frames that were aborted finish late", async () => {
+    const server = await serve();
+    server.pause = 40;
+    const comp = makeComp(image(server.url), 10);
+    const ac = new AbortController();
+    const frames = renderFrames(comp, { signal: ac.signal });
+    await frames.next();
+    ac.abort();
+    const still = renderStill(comp, { frame: 12 });
+    await expect(frames.next()).rejects.toThrow("render aborted");
+    const local = await renderStill(makeComp(image(png), 10), { frame: 12 });
+    expect((await still).equals(local)).toBe(true);
+  });
+
+  it("ends the requests once the last render that wants them is over", async () => {
+    const server = await serve();
+    server.fail = "silent";
+    const comp = makeComp(image(server.url), 10);
+    const ac = new AbortController();
+    const frames = renderFrames(comp, { signal: ac.signal });
+    const others = renderFrames(comp);
+    await frames.next();
+    await others.next();
+    await vi.waitFor(() => expect(server.open).toBe(1));
+    ac.abort();
+    await wait(100);
+    expect(server.open).toBe(1);
+    await others.return(undefined);
+    await vi.waitFor(() => expect(server.open).toBe(0));
+  });
+});
+
+describe("an image without a size, after an abort", { timeout: 5000 }, () => {
+  it("is laid out right on the first frame of a scene that starts later", async () => {
+    const server = await serve();
+    const scene = () => {
+      const row = new Flex({
+        width: 64,
+        height: 48,
+        flexDirection: "row",
+        alignItems: "flex-start",
+      });
+      row.add(new Image({ src: server.url }), new Rect({ width: 20, height: 20, fill: "#00ff00" }));
+      return makeComp(row, 10);
+    };
+    /** Frame 10, with the image loaded while the earlier frames were drawn. */
+    const firstShown = async (comp: ReturnType<typeof scene>) => {
+      for await (const { frame, data } of renderFrames(comp)) {
+        if (frame === 0) {
+          await vi.waitFor(() => expect([server.requests, server.open]).toEqual([before + 1, 0]));
+          await wait(100);
+        }
+        if (frame === 10) return data;
+      }
+      throw new Error("frame 10 was never drawn");
+    };
+    let before = server.requests;
+    const expected = await firstShown(scene());
+
+    server.fail = "silent";
+    const comp = scene();
+    const ac = new AbortController();
+    const frames = renderFrames(comp, { signal: ac.signal });
+    await frames.next();
+    await vi.waitFor(() => expect(server.open).toBe(1));
+    ac.abort();
+    await expect(frames.next()).rejects.toThrow("render aborted");
+    server.fail = null;
+    before = server.requests;
+    expect((await firstShown(comp)).equals(expected)).toBe(true);
+  });
+});
+
 describe("loading an image from a server", () => {
   async function listen(server: Server): Promise<number> {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -246,7 +360,7 @@ describe("loading an image from a server", () => {
   it("rejects when the server answers with an error", async () => {
     const server = await serve();
     server.fail = 404;
-    await expect(loadImageNode(server.url)).rejects.toThrow("the server answered 404 Not Found");
+    await expect(loadImageNode(server.url)).rejects.toThrow(/: the server answered 404$/);
     await vi.waitFor(() => expect(server.open).toBe(0));
   });
 
@@ -254,6 +368,54 @@ describe("loading an image from a server", () => {
     const server = await serve();
     server.dropEvery = 128 * 1024;
     await expect(loadImageNode(server.url)).rejects.toThrow(`can't read ${server.url}`);
+  });
+
+  it("prints only the code of an error answer, not the text the server sent with it", async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(403, "\x9b31m token=secret").end();
+    });
+    const port = await listen(server);
+    const url = `http://127.0.0.1:${port}/a.png`;
+    await expect(loadImageNode(url)).rejects.toThrow(
+      new Error(`[smoove] can't read ${url}: the server answered 403`),
+    );
+    const media = new MediaInput(url);
+    await expect(media.wait(media.input.getPrimaryVideoTrack())).rejects.toThrow(
+      new Error(`[smoove] can't read ${url}: the server answered 403`),
+    );
+    media.dispose();
+  });
+
+  function useProxy(address: string): void {
+    for (const name of ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"]) {
+      vi.stubEnv(name, undefined);
+    }
+    vi.stubEnv("HTTPS_PROXY", address);
+    onTestFinished(() => void vi.unstubAllEnvs());
+  }
+
+  it.each([
+    "abort",
+    "timeout",
+  ])("closes a proxy connection that never answers on %s", async (how) => {
+    const sockets = new Set<Socket>();
+    const proxy = createServer().on("connect", (_req, socket) => {
+      socket.once("end", () => socket.end()).resume();
+    });
+    proxy.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.on("error", () => {}).once("close", () => sockets.delete(socket));
+    });
+    useProxy(`http://127.0.0.1:${await listen(proxy)}`);
+    if (how === "timeout") idleTimeout(200);
+    const ac = new AbortController();
+    const done = expect(
+      loadImageNode("http://127.0.0.1:9/a.png", { signal: ac.signal }),
+    ).rejects.toThrow("can't read");
+    await vi.waitFor(() => expect(sockets.size).toBe(1));
+    if (how === "abort") ac.abort();
+    await done;
+    await vi.waitFor(() => expect(sockets.size).toBe(0));
   });
 
   it("goes through the proxy from the environment", async () => {
@@ -271,11 +433,7 @@ describe("loading an image from a server", () => {
       socket.on("error", () => out.destroy());
     });
     const port = await listen(proxy);
-    for (const name of ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"]) {
-      vi.stubEnv(name, undefined);
-    }
-    vi.stubEnv("HTTPS_PROXY", `http://127.0.0.1:${port}`);
-    onTestFinished(() => void vi.unstubAllEnvs());
+    useProxy(`http://127.0.0.1:${port}`);
     expect((await loadImageNode(target.url)).naturalWidth).toBe(640);
     expect(tunnels).toEqual([new URL(target.url).host]);
   });

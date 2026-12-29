@@ -28,8 +28,9 @@ export type ImageLoadOptions = {
   /** Unset means `"anonymous"`. Loaders that don't run in a browser ignore it. */
   crossOrigin?: ImageCrossOrigin;
   /**
-   * Set while rendering offline. It aborts when the render is canceled: end the
-   * request then. The image is loaded again when a later render needs it.
+   * Set while rendering offline. It aborts when the render is canceled or the
+   * image is destroyed: end the request then. After a cancel, the next render loads
+   * the image again.
    */
   signal?: AbortSignal;
 };

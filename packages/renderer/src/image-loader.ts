@@ -43,9 +43,10 @@ async function download(url: string, signal?: AbortSignal): Promise<Buffer> {
   signal?.addEventListener("abort", end, { once: true });
   try {
     const response = await notSilent(get(url, request.signal), request);
-    const { statusCode = 0, statusMessage } = response;
+    const { statusCode = 0 } = response;
     if (statusCode < 200 || statusCode >= 300) {
-      throw new Error(`the server answered ${statusCode} ${statusMessage}`.trim());
+      // Without the status text: the server can put anything in it.
+      throw new Error(`the server answered ${statusCode}`);
     }
     const body: AsyncIterator<Buffer> = response[Symbol.asyncIterator]();
     const chunks: Buffer[] = [];
@@ -55,12 +56,11 @@ async function download(url: string, signal?: AbortSignal): Promise<Buffer> {
       chunks.push(value);
     }
   } catch (error) {
+    end();
     // Without the cause, which can hold the whole URL with its secrets.
     throw new Error(`[smoove] can't read ${withoutQuery(url)}: ${explain(error)}`);
   } finally {
     signal?.removeEventListener("abort", end);
-    // After a complete answer this does nothing.
-    end();
   }
 }
 
@@ -75,7 +75,9 @@ function get(url: string, signal: AbortSignal): Promise<IncomingMessage> {
       {
         signal,
         headers: { "User-Agent": "Skia Canvas" },
-        agent: proxy ? new HttpsProxyAgent(proxy) : undefined,
+        // The agent needs the signal too: until the proxy answers, the request
+        // doesn't have the connection yet, and can't close it.
+        agent: proxy ? new HttpsProxyAgent(proxy, { signal }) : undefined,
       },
       resolve,
     )

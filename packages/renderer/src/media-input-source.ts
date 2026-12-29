@@ -196,8 +196,9 @@ export class MediaInput {
     if (!response.ok) {
       // Mediabunny would throw this one itself, also when nothing can catch it.
       await response.body?.cancel();
-      const { status, statusText } = response;
-      const message = `the server answered ${status} ${statusText}`.trim();
+      const { status } = response;
+      // Without the status text: the server can put anything in it.
+      const message = `the server answered ${status}`;
       const temporary = status >= 500 || status === 408 || status === 429;
       throw temporary ? new Error(message) : new FinalError(message);
     }

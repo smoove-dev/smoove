@@ -405,8 +405,8 @@ importers:
         specifier: workspace:^
         version: link:../transitions
       follow-redirects:
-        specifier: ^1.15.11
-        version: 1.16.0(debug@4.4.3)
+        specifier: ^1.16.2
+        version: 1.16.3
       https-proxy-agent:
         specifier: ^7.0.6
         version: 7.0.6
@@ -3224,6 +3224,15 @@ packages:
 
   follow-redirects@1.16.0:
     resolution: {integrity: sha512-y5rN/uOsadFT/JfYwhxRS5R7Qce+g3zG97+JrtFZlC9klX/W5hD7iiLzScI4nZqUS7DNUdhPgw4xI8W2LuXlUw==}
+    engines: {node: '>=4.0'}
+    peerDependencies:
+      debug: '*'
+    peerDependenciesMeta:
+      debug:
+        optional: true
+
+  follow-redirects@1.16.3:
+    resolution: {integrity: sha512-toOSoqN6d51Wjf1aOFJYcoVv1aND9rj/CwjLU0Vz40oDuSpWDayCeKe4JpL5NL0WdFvoOOCI3BRo69HahjbR1A==}
     engines: {node: '>=4.0'}
     peerDependencies:
       debug: '*'
@@ -8014,6 +8023,8 @@ snapshots:
   follow-redirects@1.16.0(debug@4.4.3):
     optionalDependencies:
       debug: 4.4.3
+
+  follow-redirects@1.16.3: {}
 
   foreground-child@3.3.1:
     dependencies:

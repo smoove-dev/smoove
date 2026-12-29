@@ -86,9 +86,13 @@ function pickKonvaConfig(config: ImageConfig): Konva.GroupConfig {
 /** One try to load a string `src`. */
 type ImageLoad = {
   settled: boolean;
-  /** Resolves when the load succeeds, fails or is canceled. Never rejects. */
+  /**
+   * Resolves when the load succeeds or fails. Rejects only with the reason given
+   * to `cancel`, so a frame that waits for the image isn't drawn without it.
+   */
   done: Promise<void>;
-  cancel: () => void;
+  /** Without a reason, `done` resolves. */
+  cancel: (reason?: Error) => void;
 };
 
 export class Image extends Sized(Konva.Group) implements KMLayoutNode {
@@ -110,12 +114,10 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   readonly _kmRole = "leaf" as const;
   private readonly _img: Konva.Image;
   private _source: LoadedImage | null = null;
-  /** Starts the load (string src only); null for element sources. */
+  /** Starts the load (string src only); null for element sources and once destroyed. */
   private _startLoad: (() => ImageLoad) | null = null;
   /** The last load, also once it settled; null before the first one and after a cancel. */
   private _load: ImageLoad | null = null;
-  /** Guards the render gate, which each load gets once, on the first tick. */
-  private _renderGated = false;
 
   constructor(config: ImageConfig) {
     super(pickKonvaConfig(config));
@@ -174,16 +176,22 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
             if (!signal.aborted) console.error("[smoove] Image load failed:", err);
           });
         // The loader may ignore the signal, so don't leave it to the loader to stop.
-        const stopped = new Promise<void>((resolve) => {
-          signal.addEventListener("abort", () => resolve(), { once: true });
+        let stop: (reason?: Error) => void = () => {};
+        const stopped = new Promise<void>((resolve, reject) => {
+          stop = (reason) => (reason ? reject(reason) : resolve());
         });
         const load: ImageLoad = {
           settled: false,
           done: Promise.race([loaded, stopped]).then(() => {
             load.settled = true;
           }),
-          cancel: () => canceled.abort(),
+          cancel: (reason) => {
+            stop(reason);
+            canceled.abort();
+          },
         };
+        // Often no frame waits for the image when it is canceled.
+        load.done.catch(() => {});
         return load;
       };
       this._load = this._startLoad();
@@ -196,33 +204,49 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   }
 
   /**
-   * @internal — called by `Sequence` each tick while on-stage. Once per load,
-   * during offline rendering, registers a `delayRender` gate so `renderFrame`
-   * waits for the image to finish loading before the frame is captured. Starts
-   * the load again after {@link _kmCancelLoad}. No-op in preview.
+   * @internal — called by `Sequence` each tick while on-stage. During offline
+   * rendering, registers a `delayRender` gate for each frame drawn while the image
+   * loads, so `renderFrame` waits for it before the frame is captured. Starts the
+   * load again after {@link _kmCancelLoad}. No-op in preview.
    */
   _kmTick(_localFrame: number): void {
-    if (this._renderGated || !this._startLoad) return;
+    if (!this._startLoad || this._load?.settled) return;
     const stage = this.getStage();
     if (!stage) return;
     const comp = getComposition(stage);
     if (!comp?.environment.isRendering) return;
-    this._renderGated = true;
     this._load ??= this._startLoad();
     const handle = comp.delayRender("load image");
-    this._load.done.finally(() => comp.continueRender(handle));
+    this._load.done.then(
+      () => comp.continueRender(handle),
+      (error: unknown) => comp._kmFailRender(handle, error),
+    );
   }
 
   /**
-   * @internal — called when a render is aborted. Ends a load that still runs. The
-   * next tick of an offline render starts it again. A load that failed isn't
-   * tried again.
+   * @internal — called when a render is aborted. Ends a load that still runs, and
+   * fails the frames that wait for it. {@link _kmRestartLoad} or the next tick of an
+   * offline render starts it again. A load that failed isn't tried again.
    */
   _kmCancelLoad(): void {
     if (!this._load || this._load.settled) return;
-    this._load.cancel();
+    this._load.cancel(new Error("[smoove] the image load was canceled"));
     this._load = null;
-    this._renderGated = false;
+  }
+
+  /**
+   * @internal — called when a render starts. Starts a canceled load again, also of
+   * an image that isn't on screen yet, so its size is known once it is.
+   */
+  _kmRestartLoad(): void {
+    if (this._startLoad) this._load ??= this._startLoad();
+  }
+
+  /** Also ends a load that still runs. A frame that waits for it goes on without the image. */
+  override destroy(): this {
+    if (!this._load?.settled) this._load?.cancel();
+    this._startLoad = null;
+    return super.destroy();
   }
 
   /** @internal — called by `Sequence` when it goes out of range. */
