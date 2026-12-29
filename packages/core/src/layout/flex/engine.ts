@@ -199,8 +199,11 @@ type RowText = {
   measure: (avail: number) => TextSize;
   avail: number;
   settled: number | null;
-  /** The answer that decided the height, and the width it was for. */
-  answer: (TextSize & { avail: number }) | null;
+  /**
+   * Every height answered without a width. Any of them can be the one a row kept:
+   * a column measures a hugging row at its own width before laying it out wider.
+   */
+  heights: Set<number>;
 };
 
 const rowTexts = new WeakMap<FlexilyNode, RowText>();
@@ -230,7 +233,7 @@ function setWrapMeasure(
     return;
   }
   // In a row the first arg is the width on every path. The third is a height.
-  const text: RowText = { measure, avail: UNLIMITED, settled: null, answer: null };
+  const text: RowText = { measure, avail: UNLIMITED, settled: null, heights: new Set() };
   rowTexts.set(node, text);
   node.setMeasureFunc((width) => {
     if (width > 0 && width < UNLIMITED) {
@@ -239,17 +242,16 @@ function setWrapMeasure(
     }
     // `NaN` is a row that doesn't know its width yet.
     if (Number.isNaN(width)) text.avail = UNLIMITED;
-    const avail = text.settled ?? text.avail;
-    const size = measure(avail);
-    text.answer = { ...size, avail };
+    const size = measure(text.settled ?? text.avail);
+    text.heights.add(size.height);
     return size;
   });
 }
 
 /**
  * Run `layout`, and again if a text in a row came out at a width where it has
- * another height than flexily was told. That takes a text that shrank, or one
- * with a `flexBasis`.
+ * another height than flexily was told. That takes a text that shrank, one with a
+ * `flexBasis`, or a hugging row wider than the column it is in.
  */
 export function layoutRowText(nodes: readonly FlexilyNode[], layout: () => void): void {
   const texts = nodes.flatMap((node) => {
@@ -261,7 +263,7 @@ export function layoutRowText(nodes: readonly FlexilyNode[], layout: () => void)
     if (text.settled !== null) node.markDirty();
     text.avail = UNLIMITED;
     text.settled = null;
-    text.answer = null;
+    text.heights.clear();
   }
   layout();
   let stale = false;
@@ -273,12 +275,11 @@ export function layoutRowText(nodes: readonly FlexilyNode[], layout: () => void)
 
 /** Note the width `node` came out at. Returns whether its height is wrong for it. */
 function settleRowText(node: FlexilyNode, text: RowText): boolean {
-  const { answer } = text;
-  const width = node.getComputedWidth();
-  if (!answer || !(width > 0)) return false;
-  // Between its longest line and the width it was wrapped at, the lines are the same.
-  if (width >= answer.width && width <= answer.avail) return false;
-  if (text.measure(width).height === answer.height) return false;
+  if (text.heights.size === 0) return false;
+  // Text squeezed to nothing isn't wrapped at every letter, it runs over.
+  const width = node.getComputedWidth() || UNLIMITED;
+  const { height } = text.measure(width);
+  if (text.heights.size === 1 && text.heights.has(height)) return false;
   text.settled = width;
   node.markDirty();
   return true;

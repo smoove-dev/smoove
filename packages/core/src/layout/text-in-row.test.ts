@@ -99,4 +99,40 @@ describe("text in a row", () => {
     row({ width: 300, height: 400, alignItems: "center" }, sized.label, ...sized.others);
     expect(sized.label.y()).toBe((400 - linesHeight(sized.label)) / 2);
   });
+
+  // The column first measures the row at its own width, where the text wraps.
+  it.each([
+    "center",
+    "flex-start",
+  ] as const)("keeps a hugging row wider than its %s column one line tall", (alignItems) => {
+    const pill = new Block({ padding: 30 });
+    const label = text("one two three");
+    pill.add(label);
+    const after = new Rect({ width: 20, height: 20 });
+    row({ width: 300, flexDirection: "column", alignItems }, pill, after);
+    expect(pill.width()).toBeGreaterThan(300);
+    expect(linesHeight(label)).toBe(SIZE);
+    expect(pill.height()).toBe(SIZE + 60);
+    expect(after.y()).toBe(SIZE + 60);
+  });
+
+  it("keeps an icon and a label wider than their column one line tall", () => {
+    const line = new Block({ gap: 10, alignItems: "center" });
+    const icon = new Rect({ width: 60, height: 20 });
+    const label = text("one two three");
+    line.add(icon);
+    line.add(label);
+    row({ width: 300, flexDirection: "column", alignItems: "center" }, line);
+    expect(line.width()).toBeGreaterThan(300);
+    expect(line.height()).toBe(SIZE);
+    expect(icon.y()).toBe(10);
+  });
+
+  it("doesn't grow a row for text squeezed to nothing", () => {
+    const label = text(LONG, { flexShrink: 1 });
+    const squares = [200, 100].map((width) => new Rect({ width, height: 20, flexShrink: 0 }));
+    const [left, right] = squares as [Rect, Rect];
+    const squeezed = row({ width: 300 }, left, label, right);
+    expect(squeezed.height()).toBe(SIZE);
+  });
 });
