@@ -80,8 +80,8 @@ from the internal groups smoove builds inside `Text`/`Flex`. Reach for raw
 Radius/points-based shapes (`Circle`, `Star`, `Ring`, `RegularPolygon`, …)
 report their **intrinsic** size inside a flex layout. A shape with one radius
 follows its height: `flexGrow` in a row leaves the radius alone, but in a column
-it makes the radius up to half the height of the slot, so the shape can get
-wider than the column. `Ellipse` stretches in both directions. Leave `flexGrow`
+it makes the radius up to half the height of the slot. A column without a
+width gets as wide as the shape then; one with a width can be too narrow. `Ellipse` stretches in both directions. Leave `flexGrow`
 off, or put the shape in a `Block` that grows, when the radius has to stay.
 Positioning is origin-corrected: a centered-origin shape like `Circle` lands
 its *bounding box* at the flex slot, not its center, so it lines up flush

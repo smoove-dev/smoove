@@ -67,6 +67,12 @@ export interface KMLayoutNode {
    */
   _kmLayoutInputs?(note: (value: unknown) => void): void;
   /**
+   * Leaf-only: for a node whose width follows from its height, the width it is
+   * drawn at in a slot `height` high, and at its `own` height. Layout reads it
+   * once the heights are settled and then makes room for that width.
+   */
+  _kmDrawnWidth?(height: number): { own: number; drawn: number } | undefined;
+  /**
    * Write the computed box back onto the Konva node (+ internal relayout). The
    * box is the node's own copy, so changing it is fine.
    */

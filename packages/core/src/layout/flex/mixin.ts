@@ -138,6 +138,28 @@ function fitLength(own: number, bounds: number, box: number): number {
 }
 
 /**
+ * The attribute both `width` and `height` of a shape write in Konva, for a shape
+ * with one radius. The height is written last, so it decides.
+ */
+function radiusKey(shape: Konva.Shape): "radius" | "outerRadius" | undefined {
+  if (declaredWidth(shape) !== undefined || declaredHeight(shape) !== undefined) return undefined;
+  if ("radiusX" in shape) return undefined;
+  if ("outerRadius" in shape) return "outerRadius";
+  return "radius" in shape ? "radius" : undefined;
+}
+
+/** How wide `shape`, in its own geometry, is with another radius. */
+function widthAt(shape: Konva.Shape, key: string, radius: number): number {
+  const { attrs } = shape;
+  shape.attrs = { ...attrs, [key]: radius };
+  try {
+    return shape.getSelfRect().width;
+  } finally {
+    shape.attrs = attrs;
+  }
+}
+
+/**
  * Build a smoove leaf wrapper class over a concrete Konva shape. The
  * returned base implements {@link KMLayoutNode} (leaf role + measure + place)
  * and handles config stripping, so a shape wrapper is just:
@@ -169,9 +191,27 @@ export function FlexShape<N extends Konva.Shape, C extends LeafConfig = LeafConf
     }
     _kmLayoutInputs(note: (value: unknown) => void): void {
       if (declaredWidth(this) !== undefined || declaredHeight(this) !== undefined) return;
-      const r = withOwnGeometry(this, () => this.getSelfRect());
-      note(r.width);
-      note(r.height);
+      withOwnGeometry(this, () => {
+        const r = this.getSelfRect();
+        note(r.width);
+        note(r.height);
+        const key = radiusKey(this);
+        if (!key) return;
+        // The width grows evenly with the radius, so two points say all of
+        // `_kmDrawnWidth` without listing what each shape's bounds depend on.
+        const radius = this.attrs[key] ?? 0;
+        note(radius);
+        note(widthAt(this, key, radius + 1));
+      });
+    }
+    _kmDrawnWidth(height: number): { own: number; drawn: number } | undefined {
+      const key = radiusKey(this);
+      if (!key) return undefined;
+      const size = konvaSize(this, { left: 0, top: 0, width: 0, height });
+      return withOwnGeometry(this, () => ({
+        own: widthAt(this, key, this.attrs[key] ?? 0),
+        drawn: widthAt(this, key, size.height / 2),
+      }));
     }
     _kmPlace(box: LayoutBox): void {
       leafPlace(this, box);
