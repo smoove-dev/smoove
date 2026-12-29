@@ -174,6 +174,14 @@ describe("a change that moves the layout", () => {
     "the parent a percentage is a share of": (s) => s.root.width(300),
     "a size back to auto": (s) => s.inner.width("auto"),
     gap: (s) => s.root.setAttr("gap", 11),
+    columnGap: (s) => s.root.setAttr("columnGap", 11),
+    rowGap: (s) => {
+      s.root.setAttrs({ flexDirection: "column", rowGap: 11 });
+    },
+    flexWrap: (s) => {
+      s.rect.width(250);
+      s.root.setAttr("flexWrap", "wrap");
+    },
     padding: (s) => s.inner.setAttr("padding", 9),
     "padding edited in place": (s) => {
       s.root.attrs.padding[3] = 70;

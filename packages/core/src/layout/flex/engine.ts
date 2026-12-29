@@ -14,6 +14,8 @@ import {
   FLEX_DIRECTION_ROW_REVERSE,
   Node as FlexilyNode,
   GUTTER_ALL,
+  GUTTER_COLUMN,
+  GUTTER_ROW,
   JUSTIFY_CENTER,
   JUSTIFY_FLEX_END,
   JUSTIFY_FLEX_START,
@@ -162,6 +164,8 @@ export function applyContainerProps(
   applyMainAxis(node, props.flexDirection ?? "row", props.justifyContent);
   if (props.alignItems) node.setAlignItems(alignItems(props.alignItems));
   if (props.gap !== undefined) node.setGap(GUTTER_ALL, props.gap);
+  if (props.rowGap !== undefined) node.setGap(GUTTER_ROW, props.rowGap);
+  if (props.columnGap !== undefined) node.setGap(GUTTER_COLUMN, props.columnGap);
   applyEdges(node, flowEdges(props.padding, rtl), "setPadding");
   // A `Block`'s border occupies layout space the way CSS's does: it insets the
   // content box without changing the node's own size (flexily sizes
@@ -183,20 +187,29 @@ type KonvaTextInternal = Konva.Text & {
   textArr: { text: string; width: number }[];
 };
 
-export function setTextMeasure(node: FlexilyNode, text: Konva.Text, parentIsColumn: boolean): void {
-  if (text.attrs.wrap === undefined) text.wrap("word");
+type Measure = (avail: number) => { width: number; height: number };
+
+const textMeasures = new WeakMap<FlexilyNode, Measure>();
+
+/** How big the text on `node` is when it wraps at a width, `Infinity` for no limit. */
+export function textMeasure(node: FlexilyNode): Measure | undefined {
+  return textMeasures.get(node);
+}
+
+function measureText(node: FlexilyNode, parentIsColumn: boolean, measure: Measure): void {
+  textMeasures.set(node, measure);
   node.setMeasureFunc((arg0, _wMode, arg2) => {
     // flexily quirk: from the flex-basis path, args are (mainAxis, mainMode, crossAxis, crossMode).
     // For a column parent, the cross-axis (width we want to wrap to) is the THIRD arg.
-    const widthCandidates = parentIsColumn ? [arg2, arg0] : [arg0, arg2];
-    let avail = 0;
-    for (const c of widthCandidates) {
-      if (Number.isFinite(c) && c > 0) {
-        avail = c;
-        break;
-      }
-    }
-    const w = avail > 0 ? avail : 1e9;
+    const widths = parentIsColumn ? [arg2, arg0] : [arg0, arg2];
+    return measure(widths.find((c) => Number.isFinite(c) && c > 0) ?? Number.POSITIVE_INFINITY);
+  });
+}
+
+export function setTextMeasure(node: FlexilyNode, text: Konva.Text, parentIsColumn: boolean): void {
+  if (text.attrs.wrap === undefined) text.wrap("word");
+  measureText(node, parentIsColumn, (avail) => {
+    const w = Number.isFinite(avail) ? avail : 1e9;
     const prevWidth = text.attrs.width;
     text.width(w);
     const ti = text as KonvaTextInternal;
@@ -230,22 +243,11 @@ export function setTextWrapperMeasure(
   wrapper: TextWrapper,
   parentIsColumn: boolean,
 ): void {
-  node.setMeasureFunc((arg0, _wMode, arg2) => {
-    // Same flexily arg quirk as setTextMeasure: for a column parent the wrap
-    // width is the cross-axis (third) arg.
-    const widthCandidates = parentIsColumn ? [arg2, arg0] : [arg0, arg2];
-    let avail = 0;
-    for (const c of widthCandidates) {
-      if (Number.isFinite(c) && c > 0) {
-        avail = c;
-        break;
-      }
-    }
-    const { width, height } = wrapper._measureForFlex(avail > 0 ? avail : 1e9);
+  measureText(node, parentIsColumn, (avail) => {
+    const { width, height } = wrapper._measureForFlex(Number.isFinite(avail) ? avail : 1e9);
     // flexily rounds a laid-out width to whole pixels. Rounded down, the text no
     // longer fits its own box and wraps again, so ask for a whole width.
-    const whole = Math.ceil(width);
-    return { width: avail > 0 ? Math.min(whole, avail) : whole, height };
+    return { width: Math.min(Math.ceil(width), avail), height };
   });
 }
 

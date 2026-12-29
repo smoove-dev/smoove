@@ -47,8 +47,9 @@ Set these on the `Flex` itself to control how its children are arranged.
 them up on the cross axis. To spread children across the row you need room to
 spread into, so give the container a `width` (or `height` in a column).
 
-There is one more container prop, `direction`, for
-[right-to-left layouts](#right-to-left-layouts).
+Four more container props have sections of their own. `flexWrap`, `rowGap` and
+`columnGap` are for [wrapping onto more lines](#wrapping-onto-more-lines), and
+`direction` is for [right-to-left layouts](#right-to-left-layouts).
 
 ## Child props
 
@@ -69,6 +70,57 @@ row.add(new Rect({ width: 120, height: 120, fill: "#4ea1ff" }));
 row.add(new Rect({ flexGrow: 1, height: 120, fill: "#b5179e" }));
 row.add(new Rect({ width: 120, height: 120, fill: "#80ffdb" }));
 ```
+
+## Wrapping onto more lines
+
+A row puts all its children on one line, even when they stick out. Set
+`flexWrap` to `"wrap"` and a child that no longer fits starts a new line. This
+list of tags fills as many lines as it needs, and is as tall as all of them:
+
+```ts
+import { Block, Flex, Text } from "@smoove/core";
+
+const tags = new Flex({ width: 480, flexWrap: "wrap", gap: 12 });
+
+for (const label of ["layout", "animation", "typography", "video", "canvas"]) {
+  const tag = new Block({ padding: [6, 14], cornerRadius: 8, background: "#4ea1ff" });
+  tag.add(new Text({ text: label, fontSize: 28 }));
+  tags.add(tag);
+}
+```
+
+`flexWrap` takes three values:
+
+- `"nowrap"` is the default. Everything stays on one line.
+- `"wrap"` puts the next line below. In a column, the next line is a column to
+  the right, or to the left under `direction: "rtl"`.
+- `"wrap-reverse"` stacks the lines the other way, so the first one is at the
+  bottom.
+
+`gap` is the space in both directions. To make the two differ, set `rowGap` for
+the vertical space or `columnGap` for the horizontal space. Each one replaces
+`gap` in its own direction:
+
+```ts
+tags.setAttrs({ gap: 12, rowGap: 24 }); // 12 between tags, 24 between lines
+```
+
+The names keep their meaning when the layout turns. In a column, `rowGap` is
+the space between children and `columnGap` is the space between the lines. Both
+work without wrapping too, and you can animate them from the frame.
+
+A few things to know:
+
+- A row wraps at its width, so it needs one: its own `width`, or room its parent
+  gives it. A column wraps at its height in the same way. With neither, the
+  children stay on one line.
+- Every line is laid out by itself. `justifyContent` and `flexGrow` share the
+  space left on that line, and `alignItems` lines children up within it.
+- A percentage is still a share of the whole container, not of the line.
+- When the container is taller than its lines, they share the extra space
+  equally. Leave out the `height` to keep the lines together.
+- A wrapping container inside another `Flex` shrinks to the room it has. Give it
+  `flexShrink: 0` to stop that.
 
 ## Sizing in pixels or percent
 

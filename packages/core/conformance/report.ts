@@ -51,16 +51,13 @@ function card(r: CaseResult): string {
 }
 
 const GAPS = `<section id="gaps"><h2>Not supported yet</h2>
-<p class="lede">flexily, the layout engine underneath smoove, implements every one of these.
-smoove does not surface them on <code>FlexProps</code> or <code>FlexChildProps</code>, so they
+<p class="lede">smoove does not surface these on <code>FlexProps</code> or <code>FlexChildProps</code>, so they
 are the natural candidates for a future release.</p>
 <ul class="gaps">
-<li><code>flexWrap</code> — multi-line flex containers</li>
-<li><code>alignContent</code> — cross-axis distribution of wrapped lines</li>
+<li><code>alignContent</code> — where wrapped lines go when there is room to spare; they always share it, which is <code>stretch</code></li>
 <li><code>minWidth</code> / <code>maxWidth</code> / <code>minHeight</code> / <code>maxHeight</code> — <code>Text</code> has <code>maxWidth</code> and <code>maxHeight</code> of its own, but flex children do not</li>
 <li><code>aspectRatio</code></li>
 <li><code>position: absolute</code> with edge offsets</li>
-<li>separate row and column gaps — flexily has <code>GUTTER_ROW</code> and <code>GUTTER_COLUMN</code>; smoove always sets <code>GUTTER_ALL</code></li>
 <li><code>auto</code> margins</li>
 <li>percent <code>flexBasis</code> — <code>flexBasis</code> takes a number only</li>
 <li>baseline alignment — <code>alignItems</code> stops at <code>stretch</code></li>
