@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Video } from "@smoove/media";
+import { Audio, Video } from "@smoove/media";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mixAudio } from "./audio-mix.js";
 import { renderStill } from "./index.js";
@@ -120,6 +120,13 @@ describe.skipIf(process.platform === "win32")("the file of a local source", () =
       node.destroy();
     }
     await expectClosed(clip);
+  });
+
+  it("closes when a sound with introspect is destroyed while the file opens", async () => {
+    const wav = join(dir, "introspect.wav");
+    writeWav(wav, 60);
+    for (let i = 0; i < 50; i++) new Audio({ src: wav, introspect: true }).destroy();
+    await expectClosed(wav);
   });
 
   it("closes when a mix is aborted while the file opens", async () => {

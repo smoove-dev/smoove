@@ -7,7 +7,7 @@
  */
 
 import { loadMediaCodecs } from "@smoove/core";
-import { ALL_FORMATS, AudioSampleSink, Input } from "mediabunny";
+import { ALL_FORMATS, AudioSampleSink, FilePathSource, Input } from "mediabunny";
 import { makeInputSource } from "../input-source.js";
 import { fft, nextPow2 } from "./fft.js";
 
@@ -294,29 +294,34 @@ export async function buildEnvelope(
 ): Promise<AudioEnvelope> {
   const { signal } = opts ?? {};
   signal?.throwIfAborted();
-  const input = new Input({ formats: ALL_FORMATS, source: makeInputSource(src, signal) });
+  const source = makeInputSource(src, signal);
+  const input = new Input({ formats: ALL_FORMATS, source });
   let stop = () => {};
   const aborted = new Promise<never>((_, reject) => {
     stop = () => {
-      input.dispose(); // or it would send the aborted request again
+      // A URL has to stop now, or it would send the aborted request again. A file
+      // can't yet: one that is still opening would stay open. The decode ends soon.
+      if (!(source instanceof FilePathSource)) input.dispose();
       reject(signal?.reason);
     };
   });
   signal?.addEventListener("abort", stop);
+  const decoded = decodeEnvelope(input, src, opts).finally(() => input.dispose());
   try {
-    return await Promise.race([decodeEnvelope(input, src, opts), aborted]);
+    return await Promise.race([decoded, aborted]);
   } finally {
     signal?.removeEventListener("abort", stop);
-    input.dispose();
   }
 }
 
 async function decodeEnvelope(
   input: Input,
   src: string,
-  opts?: { windowHz?: number; bands?: number },
+  opts?: { windowHz?: number; bands?: number; signal?: AbortSignal },
 ): Promise<AudioEnvelope> {
+  const { signal } = opts ?? {};
   const track = await input.getPrimaryAudioTrack();
+  signal?.throwIfAborted();
   if (!track) throw new Error(`[smoove] no audio track in: ${src}`);
   // PCM needs no codec. Anything else does in Node, where a renderer brings it.
   if (!(await track.canDecode())) await loadMediaCodecs();
@@ -324,6 +329,7 @@ async function decodeEnvelope(
     throw new Error(`[smoove] cannot decode audio track in: ${src}`);
   }
   const duration = await track.computeDuration();
+  signal?.throwIfAborted();
   const builder = new EnvelopeBuilder(opts?.windowHz ?? DEFAULT_WINDOW_HZ, duration, {
     bands: opts?.bands,
   });
@@ -333,6 +339,7 @@ async function decodeEnvelope(
     s.copyTo(data, { planeIndex: 0, format: "f32" });
     builder.add(data, s.numberOfFrames, s.numberOfChannels, s.sampleRate, s.timestamp);
     s.close();
+    signal?.throwIfAborted();
   }
   return builder.finish();
 }
