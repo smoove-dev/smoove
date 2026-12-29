@@ -228,7 +228,7 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
     const comp = getComposition(stage);
     if (!comp?.environment.isRendering) return;
     this._load ??= this._startLoad();
-    const handle = comp.delayRender("load image");
+    const handle = comp._kmDelayFrame("load image");
     this._load.done.then(
       () => comp.continueRender(handle),
       (error: unknown) => comp._kmFailRender(handle, error),
