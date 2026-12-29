@@ -3,7 +3,10 @@ import { ALL_FORMATS, FilePathSource, Input, type Source, UrlSource } from "medi
 /** A read fails after this many requests in a row that failed and brought no data. */
 const MAX_FAILED_REQUESTS = 4;
 
-type Read = { failed: number; fail: (error: unknown) => void };
+/** The silence of a server is measured in this many steps. */
+const IDLE_STEPS = 10;
+
+type Read = { failed: number; fail: (error: unknown) => void; cancel: (reason: Error) => void };
 
 /**
  * A Mediabunny {@link Input} that gives up on a server it can't reach.
@@ -15,9 +18,18 @@ type Read = { failed: number; fail: (error: unknown) => void };
  * the next read, a failed request waits instead of trying again.
  *
  * That only works if every read goes through {@link wait} or {@link each}.
+ *
+ * A server can also accept a request and then go silent. After {@link idleTimeout}
+ * without any data, that request counts as failed.
  */
 export class MediaInput {
+  /** How many milliseconds a server may stay silent while a request waits for it. */
+  static idleTimeout = 30_000;
+
   readonly input: Input;
+  /** The requests that are still running. */
+  private readonly _requests = new Set<AbortController>();
+  private _disposed = false;
   private readonly _reads = new Set<Read>();
   /** Requests on hold until something reads again. */
   private _held: Array<() => void> = [];
@@ -46,6 +58,10 @@ export class MediaInput {
         fail: (error) => {
           this._reads.delete(read);
           reject(this._readError(error));
+        },
+        cancel: (reason) => {
+          this._reads.delete(read);
+          reject(reason);
         },
       };
       this._reads.add(read);
@@ -102,9 +118,26 @@ export class MediaInput {
     }
   }
 
+  /**
+   * Stop everything that runs now: reads reject with `reason`, and requests end.
+   * The next read starts them again.
+   */
+  cancel(reason: Error): void {
+    this._lastFailed = true;
+    for (const read of this._reads) read.cancel(reason);
+    this._abortRequests();
+  }
+
   dispose(): void {
     this._held = [];
+    this._disposed = true;
     this.input.dispose();
+    this._abortRequests();
+  }
+
+  private _abortRequests(): void {
+    for (const request of this._requests) request.abort();
+    this._requests.clear();
   }
 
   /**
@@ -122,13 +155,36 @@ export class MediaInput {
     return new FilePathSource(src);
   }
 
-  private async _fetch(...args: Parameters<typeof fetch>): Promise<Response> {
+  /** @internal */
+  async _fetch(...args: Parameters<typeof fetch>): Promise<Response> {
+    // Nothing reads any more, so don't answer: an error would only make it ask again.
+    if (this._disposed) return new Promise<never>(() => {});
     if (this._lastFailed && this._reads.size === 0) {
       await new Promise<void>((resume) => this._held.push(resume));
     }
     const url = String(args[0] instanceof Request ? args[0].url : args[0]);
     if (!URL.canParse(url)) throw new FinalError("the URL isn't valid");
     if (hasCredentials(url)) throw new FinalError("the URL has a username or password in it");
+    const request = new AbortController();
+    this._requests.add(request);
+    const outer = args[1]?.signal;
+    const end = () => {
+      this._requests.delete(request);
+      request.abort();
+    };
+    if (outer?.aborted) end();
+    outer?.addEventListener("abort", end, { once: true });
+    try {
+      const init = { ...args[1], signal: request.signal };
+      const response = await notSilent(this._request(args[0], init), request);
+      return this._watch(response, url, request);
+    } catch (error) {
+      this._requests.delete(request);
+      throw error;
+    }
+  }
+
+  private async _request(...args: Parameters<typeof fetch>): Promise<Response> {
     const response = await fetch(...args).catch((error: unknown) => {
       // Network errors have a code. Without one, `fetch` refused the request itself.
       const cause = error instanceof Error ? error.cause : undefined;
@@ -146,15 +202,18 @@ export class MediaInput {
       throw temporary ? new Error(message) : new FinalError(message);
     }
     this._lastFailed = false;
-    return this._watch(response, url);
+    return response;
   }
 
   /**
    * Start counting from zero again whenever data arrives. The headers alone
    * don't count: a server can answer and then drop the connection every time.
    */
-  private _watch(response: Response, url: string): Response {
-    if (!response.body) return response;
+  private _watch(response: Response, url: string, request: AbortController): Response {
+    if (!response.body) {
+      this._requests.delete(request);
+      return response;
+    }
     let position = 0;
     const onData = (bytes: number): void => {
       position += bytes;
@@ -164,13 +223,31 @@ export class MediaInput {
       }
       for (const read of this._reads) read.failed = 0;
     };
-    const body = response.body.pipeThrough(
-      new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, controller) {
-          onData(chunk.length);
-          controller.enqueue(chunk);
+    const reader = response.body.getReader();
+    const body = new ReadableStream<Uint8Array>(
+      {
+        // Only runs while something waits for data, so the server isn't blamed for
+        // the time in which nothing here reads.
+        pull: async (controller) => {
+          try {
+            const { done, value } = await notSilent(reader.read(), request);
+            if (!done) {
+              onData(value.length);
+              controller.enqueue(value);
+              return;
+            }
+            controller.close();
+          } catch (error) {
+            controller.error(error);
+          }
+          this._requests.delete(request);
         },
-      }),
+        cancel: (reason) => {
+          this._requests.delete(request);
+          return reader.cancel(reason);
+        },
+      },
+      { highWaterMark: 0 },
     );
     // Not a new Response: that one would lose `url` and `redirected`.
     return Object.defineProperty(response, "body", { value: body });
@@ -192,6 +269,30 @@ export class MediaInput {
 
 /** Asking again would get the same answer. */
 class FinalError extends Error {}
+
+/**
+ * Wait for the server. When it stays silent for too long, end the request and reject.
+ *
+ * It counts steps instead of looking at the clock: while this process is busy, data
+ * can arrive without anyone seeing it, and that time counts as one step at most.
+ */
+async function notSilent<T>(data: Promise<T>, request: AbortController): Promise<T> {
+  const limit = MediaInput.idleTimeout;
+  let steps = 0;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const silence = new Promise<never>((_, reject) => {
+    timer = setInterval(() => {
+      if (++steps < IDLE_STEPS) return;
+      reject(new Error(`the server sent nothing for ${limit / 1000} seconds`));
+      request.abort();
+    }, limit / IDLE_STEPS);
+  });
+  try {
+    return await Promise.race([data, silence]);
+  } finally {
+    clearInterval(timer);
+  }
+}
 
 /** `fetch` only says "fetch failed", and keeps the reason in `cause`. */
 function explain(error: unknown): string {

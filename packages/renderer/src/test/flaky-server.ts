@@ -3,12 +3,16 @@ import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
+type Failure = "drop" | "silent" | number;
+
 export type FlakyServer = {
   url: string;
   /** Requests so far, answered or not. */
   requests: number;
-  /** Go away (drop every connection), or answer every request with an HTTP status. */
-  fail: "drop" | number | null;
+  /** Requests that are still open: no full answer yet, and the client still waits. */
+  open: number;
+  /** Drop every connection, keep it open but send nothing, or answer with an HTTP status. */
+  fail: Failure | null;
   /** Send every request to this address instead. */
   redirect: string | null;
   /** Drop each connection after this many bytes. The next one works again. */
@@ -17,8 +21,10 @@ export type FlakyServer = {
   delay: number;
   /** Answer range requests. When off, every answer starts at byte 0. */
   ranges: boolean;
+  /** Milliseconds between two chunks. */
+  pause: number;
   /** Fail like this once the server has sent `bytes` in total. */
-  failAfter(bytes: number, how: "drop" | number): void;
+  failAfter(bytes: number, how: Failure): void;
   close(): Promise<void>;
 };
 
@@ -30,12 +36,15 @@ export async function flakyServer(file: string): Promise<FlakyServer> {
   const fd = openSync(file, "r");
   let sent = 0;
   let limit = Number.POSITIVE_INFINITY;
-  let how: "drop" | number = "drop";
+  let how: Failure = "drop";
   const server: Server = createServer(async (req, res) => {
     state.requests++;
+    state.open++;
+    res.once("close", () => state.open--);
     res.on("error", () => {});
     if (state.delay > 0) await new Promise((resolve) => setTimeout(resolve, state.delay));
     if (state.fail === "drop") return void req.socket.destroy();
+    if (state.fail === "silent") return;
     if (state.fail !== null) return void res.writeHead(state.fail).end();
     if (state.redirect !== null) {
       return void res.writeHead(302, { Location: state.redirect }).end();
@@ -47,14 +56,19 @@ export async function flakyServer(file: string): Promise<FlakyServer> {
     res.writeHead(range ? 206 : 200, headers);
     for (let at = start; at < size && !res.destroyed; at += CHUNK) {
       if (sent >= limit) state.fail = how;
+      if (state.fail === "silent") return;
       if (state.fail !== null || at - start >= state.dropEvery) return void res.destroy();
-      const chunk = Buffer.alloc(Math.min(CHUNK, size - at));
+      const chunk = Buffer.alloc(Math.min(CHUNK, size - at, start + state.dropEvery - at));
       readSync(fd, chunk, 0, chunk.length, at);
       sent += chunk.length;
       // Wait for the client, so it can't buffer the whole file at once.
       await new Promise<void>((resolve) => {
-        res.once("close", resolve);
-        res.write(chunk, () => setTimeout(resolve, 1));
+        const next = () => {
+          res.off("close", next);
+          resolve();
+        };
+        res.once("close", next);
+        res.write(chunk, () => setTimeout(next, state.pause));
       });
     }
     res.end();
@@ -64,11 +78,13 @@ export async function flakyServer(file: string): Promise<FlakyServer> {
   const state: FlakyServer = {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/media`,
     requests: 0,
+    open: 0,
     fail: null,
     redirect: null,
     dropEvery: Number.POSITIVE_INFINITY,
     delay: 0,
     ranges: true,
+    pause: 1,
     failAfter(bytes, status) {
       limit = sent + bytes;
       how = status;

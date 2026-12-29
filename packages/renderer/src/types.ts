@@ -93,6 +93,7 @@ export interface StillOptions {
   /** JPEG quality 0..1. */
   quality?: number;
   fonts?: FontsOption;
+  signal?: AbortSignal;
 }
 
 export interface FrameOptions {

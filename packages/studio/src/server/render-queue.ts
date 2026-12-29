@@ -123,7 +123,10 @@ export function createRenderQueue(opts: CreateRenderQueueOptions): RenderQueue {
       });
 
       if (job.request.kind === "still") {
-        await renderStill(comp, toStillOptions(job.request, path));
+        await renderStill(comp, {
+          ...toStillOptions(job.request, path),
+          signal: ac.signal,
+        });
       } else {
         await renderComposition(comp, {
           ...toRenderOptions(job.request, path),
