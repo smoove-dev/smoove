@@ -39,7 +39,10 @@ export interface Resolution {
 /** Fonts to register with skia-canvas before drawing text (no DOM `@font-face`). */
 export type FontsOption = readonly string[] | Record<string, string | readonly string[]>;
 
-/** Inclusive frame range `[from, to]`. */
+/**
+ * Inclusive frame range `[from, to]`: whole numbers from 0 to the composition's last
+ * frame, with `from` no later than `to`. A render with any other range throws.
+ */
 export interface FrameRange {
   from: number;
   to: number;
