@@ -89,6 +89,13 @@ for (const label of ["layout", "animation", "typography", "video", "canvas"]) {
 }
 ```
 
+In this demo, six tags sit in a box whose width goes from 840 pixels to 400 and
+back. They start on two lines. As the box gets narrower, the last tag on a line
+moves down to the next one, and the box grows taller to hold the new lines. The
+space between the lines is 32 pixels and the space between tags is 10.
+
+<Demo name="flex-wrap" label="six tags move onto more lines as their box gets narrower, and back as it widens" />
+
 `flexWrap` takes three values:
 
 - `"nowrap"` is the default. Everything stays on one line.
@@ -96,6 +103,13 @@ for (const label of ["layout", "animation", "typography", "video", "canvas"]) {
   the right, or to the left under `direction: "rtl"`.
 - `"wrap-reverse"` stacks the lines the other way, so the first one is at the
   bottom.
+
+The next demo has the same five numbered tiles in two boxes that get narrower
+together. On the left, with `"wrap"`, tile 1 stays in the top line and new lines
+appear below it. On the right, with `"wrap-reverse"`, tile 1 is in the bottom
+line and new lines appear above it.
+
+<Demo name="flex-wrap-reverse" label="the same five tiles with wrap on the left and wrap-reverse on the right" />
 
 `gap` is the space in both directions. To make the two differ, set `rowGap` for
 the vertical space or `columnGap` for the horizontal space. Each one replaces
@@ -119,8 +133,8 @@ A few things to know:
 - A percentage is still a share of the whole container, not of the line.
 - When the container is taller than its lines, they share the extra space
   equally. Leave out the `height` to keep the lines together.
-- A wrapping container inside another `Flex` shrinks to the room it has. Give it
-  `flexShrink: 0` to stop that.
+- A wrapping container inside another `Flex`, with no `width` of its own, shrinks
+  to the room it has. Give it `flexShrink: 0` to stop that.
 
 ## Sizing in pixels or percent
 

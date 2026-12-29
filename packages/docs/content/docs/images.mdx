@@ -118,14 +118,50 @@ element yourself, before its `src`.
 `loader` swaps how a string `src` is turned into a bitmap. It defaults to the
 DOM `<img>` loader in the browser, or whatever a server renderer registered. When
 you set `crossOrigin`, the loader receives it in a second argument, as
-`{ crossOrigin }`, and decides what to do with it. In a server render, that argument
-also holds a `signal`, which aborts when the render is canceled or the
-image is destroyed. Pass it to `fetch`
-to end the request then. For
+`{ crossOrigin }`, and decides what to do with it. For
 headless render you usually do not set it per node: you map asset URLs to file
 paths and register a loader once. See
 [Rendering media](/docs/rendering/media).
 </Callout>
+
+## Write a custom loader
+
+A `loader` is a function that takes the `src` and returns a promise of a loaded
+image. Write one when the request needs something the default loader doesn't
+send, such as a header. This one fetches the file itself, turns it into a data
+URL, and hands that to the default loader. It works in the browser and in a
+server render:
+
+```ts
+import { getDefaultImageLoader, Image, type ImageLoader } from "@smoove/core";
+
+const withHeader: ImageLoader = async (src, options) => {
+  const response = await fetch(src, {
+    headers: { Accept: "image/*" }, // add the headers your host needs
+    signal: options?.signal,
+  });
+  if (!response.ok) throw new Error(`the server answered ${response.status}`);
+
+  let binary = "";
+  for (const byte of new Uint8Array(await response.arrayBuffer())) {
+    binary += String.fromCharCode(byte);
+  }
+  const type = response.headers.get("content-type") ?? "image/png";
+  return getDefaultImageLoader()(`data:${type};base64,${btoa(binary)}`);
+};
+
+const card = new Image({
+  width: 320,
+  height: 200,
+  src: "https://picsum.photos/seed/smoove/640/400",
+  loader: withHeader,
+});
+```
+
+`signal` aborts when the render is canceled or the image is destroyed, and
+`fetch` then ends the request. It is only there in a server render. In the
+browser it is `undefined`, and so is `options` when the image sets no
+`crossOrigin`, which is why the code reads `options?.signal`.
 
 ## Next steps
 

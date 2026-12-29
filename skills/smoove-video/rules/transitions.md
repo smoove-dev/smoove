@@ -82,7 +82,9 @@ of scope for this skill.
 curve. For a spring-driven transition, `springTiming({ config })` gives
 a physically-modeled progress curve instead of linear. To put a node on the
 same spring, use `spring` from `@smoove/core` (see
-[animation.md](animation.md)).
+[animation.md](animation.md)). Without a `durationInFrames` the spring decides how
+long the transition is, and `overshootClamping: true` makes it shorter, so set
+`durationInFrames` when the composition's length counts on it.
 
 See `rules/assets/transition-series.composition.ts` for a complete A→B
 example.

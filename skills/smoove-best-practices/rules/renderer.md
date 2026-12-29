@@ -54,7 +54,32 @@ Related entry points: `renderStill` (one frame → PNG/JPEG buffer),
 generator of raw RGBA frames). For WebGL shader transitions, also
 `import "@smoove/renderer/gl"` before building the composition.
 
+## Cancel a render
+
+Abort the `signal` and the promise rejects at once, also while a frame waits for
+its media. The running requests end, and the old output file stays. You can render
+the same composition again:
+
+```ts
+const controller = new AbortController();
+process.once("SIGINT", () => controller.abort());
+
+try {
+  await renderComposition(comp, { output: "out.mp4", signal: controller.signal });
+} catch (err) {
+  if (!controller.signal.aborted) throw err; // a real failure, not the cancel
+}
+```
+
 ## Gotchas — fast fixes
+
+- **"can't render this range" → `to` is one too high.** Both ends are included, so
+  the last frame is `comp.durationInFrames.get() - 1`. Seconds need rounding:
+  `Math.round(2.5 * fps)`.
+- **"can't read https://..." → the server failed or went silent.** A request fails
+  after 30 seconds without any data. A video or sound fails the render after four
+  failed requests in a row. An image is tried once, then logged and left out of the
+  frame, so a render that succeeds can still miss one: check the log.
 
 - **"Composition is not in rendering mode" → register ran too late.** You built
   the `Composition` before importing `@smoove/renderer/register` (or calling

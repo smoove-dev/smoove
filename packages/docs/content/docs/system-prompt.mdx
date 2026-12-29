@@ -65,11 +65,17 @@ Authoring hard rules:
   motion that bounces and settles.
 - Set `origin: "center"` on a node you scale or rotate. Without it, most nodes
   turn around their top left corner.
-- A Flex/Block child's `x`/`y`/`width`/`height` are overwritten every tick by
-  the layout pass, which runs after your updaters. Animate `opacity`,
-  `scale`, `rotation`, or flex props (`flexGrow`, `gap`, `padding`) on a
-  layout child instead; `x`/`y`/`width` are safe only on the root node you
+- A Flex/Block child's `x`/`y` are overwritten every tick by the layout pass,
+  which runs after your updaters. Animate `opacity`, `scale`, `rotation`,
+  `width()`/`height()`, or flex props (`flexGrow`, `gap`, `padding`) on a
+  layout child instead; `x`/`y` are safe only on the root node you
   `sequence.add()`'d directly.
+- For tags, chips or cards whose count you don't know, set `flexWrap: "wrap"` on
+  a Flex/Block with a `width`. `rowGap` and `columnGap` replace `gap` in one
+  direction.
+- Give a `Text` a `width` when it is centred and its text changes, or when it is
+  long and sits in a row. `setText()` fits a `Text` with no `width` to the new
+  text, which moves centred text.
 
 A minimal composition:
 
@@ -106,7 +112,9 @@ Running, embedding, and rendering, once a composition exists:
   importing `@smoove/core`, then call `renderComposition(comp, { output })`.
   Fonts declared with `Font` nodes register themselves (skia can't read CSS
   `@font-face`); only text that picks a font purely by `fontFamily` needs a
-  `fonts` option. Resolve media/font imports to filesystem paths for the
+  `fonts` option. `range` includes both ends, so the last frame is
+  `durationInFrames - 1`, and a range outside the composition throws. Pass an
+  `AbortSignal` as `signal` to cancel. Resolve media/font imports to filesystem paths for the
   server build rather than browser URLs (`@smoove/vite` does this
   automatically).
 - If a render disagrees with the preview, suspect non-determinism first:

@@ -159,7 +159,8 @@ and `.setFontSize()` for size) supports `fitText`, `maxLines`/`ellipsis`, a
 built-in `typewriter` reveal, and `highlights`. `.fontSize()` reads back the
 size the glyphs actually render at, which is the fitted one under `fitText`.
 `ellipsis` defaults to on and truncates silently, so give headlines and
-labels a `width` and `ellipsis: false`. Word-by-word captions have a recipe.
+labels a `width` and `ellipsis: false`. Centred text that changes needs a
+`width` too, or it moves. Word-by-word captions have a recipe.
 Details: [rules/text.md](rules/text.md) and,
 for installable Google Fonts, [rules/fonts.md](rules/fonts.md).
 
@@ -268,9 +269,8 @@ nothing better, and never install a model without asking the user first.
 
 ## Effects (optional)
 
-`@smoove/effects` is its own package: `npm i @smoove/effects`. As of 0.4 the
-published 0.3.6 still peers on `@smoove/core@^0.3.6`, so in a 0.4 project
-npm refuses it until you pass `--legacy-peer-deps` (it works at runtime).
+`@smoove/effects` is its own package: `npm i @smoove/effects`. Keep it on the same
+version as `@smoove/core`.
 
 `@smoove/effects` post-processes a node as it draws. `flameWrap` wraps fire
 around a node — its rounded box by default, or its alpha edge with

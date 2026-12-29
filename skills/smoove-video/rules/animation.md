@@ -143,11 +143,15 @@ seq.register((frame, { fps }) => {
 - `delay` is in frames. The value holds still until then. Use it for staggers
   instead of subtracting from `frame`.
 - `from`/`to` map the value. It passes `to` before settling, so for `opacity`
-  set `config: { overshootClamping: true }`.
+  set `config: { overshootClamping: true }`. It stops at `to` the first time it
+  gets there, so it also settles sooner.
 - `config`: `damping` (10), `mass` (1), `stiffness` (100). More damping
-  bounces less.
+  bounces less. More stiffness is faster, and bounces more unless you raise
+  `damping` with it.
 - `durationInFrames` fits the curve to a length, not counting `delay`.
-- `reverse: true` plays it backwards, for an exit.
+- `reverse: true` plays it backwards, for an exit. With a `delay` it waits at
+  `to` and then goes back to `from`:
+  `spring({ frame, fps, reverse: true, delay: 60, durationInFrames: 15 })`.
 - `delay + measureSpring({ fps, config })` is the frame it settles on.
 
 To run a scene transition on a spring, use `springTiming` from
