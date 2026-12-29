@@ -1,5 +1,16 @@
 # @smoove/studio
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [[`49c661d`](https://github.com/smoove-dev/smoove/commit/49c661d00310c383dc1e35ab896ef2e80169f379), [`6ae2175`](https://github.com/smoove-dev/smoove/commit/6ae217535a8d0999e58da426a56c6bfcd960f5b6)]:
+  - @smoove/core@0.9.1
+  - @smoove/renderer@0.9.1
+  - @smoove/agent@0.9.1
+  - @smoove/player@0.9.1
+  - @smoove/vite@0.9.1
+
 ## 0.9.0
 
 ### Patch Changes

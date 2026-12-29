@@ -1,5 +1,15 @@
 # @smoove/cli
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [[`49c661d`](https://github.com/smoove-dev/smoove/commit/49c661d00310c383dc1e35ab896ef2e80169f379)]:
+  - @smoove/core@0.9.1
+  - @smoove/agent@0.9.1
+  - @smoove/media@0.9.1
+  - @smoove/studio@0.9.1
+
 ## 0.9.0
 
 ### Patch Changes
