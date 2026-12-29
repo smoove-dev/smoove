@@ -589,8 +589,9 @@ export class Composition<
 
   /**
    * @internal {@link renderFrame} for a caller that may stop wanting the frame.
-   * `giveUp` releases its {@link _kmDelayFrame} handles, so they don't hold the frames
-   * of other renders. Other handles stay: a font, say, is loaded once for all frames.
+   * `giveUp` releases its {@link _kmDelayFrame} handles and forgets their errors, so they
+   * don't hold or fail the frames of other renders. Other handles stay: a font, say, is
+   * loaded once for all frames.
    */
   _kmStartFrame(target: number): { done: Promise<void>; giveUp: () => void } {
     const handles = new Set<number>();
@@ -598,6 +599,9 @@ export class Composition<
     const done = this._drawFrame(target);
     this._frameHandles = null;
     const giveUp = () => {
+      // All errors first: releasing a handle can end the wait of another render's frame,
+      // which would then fail with an error that is still here.
+      for (const handle of handles) this._renderErrors.delete(handle);
       for (const handle of handles) this.continueRender(handle);
     };
     return { done, giveUp };

@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { Image } from "@smoove/core";
+import { Image, Sequence } from "@smoove/core";
 import { Audio, Video } from "@smoove/media";
+import type Konva from "konva";
 import { Canvas } from "skia-canvas";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { renderComposition, renderFrames, renderStill } from "./index.js";
@@ -263,6 +264,80 @@ describe("a render that doesn't show the media of an aborted one", { timeout: 10
       expect(await others.next()).toMatchObject({ value: { frame: drawn } });
     }
     expect(drawn).toBe(9);
+    await others.return(undefined);
+  });
+
+  describe("whose video is broken", () => {
+    const missing = join(dir, "missing.mp4");
+
+    /** Shows `early` on the first ten frames, and all of `late` after that. */
+    function scenes(early: string, late: string[]) {
+      const comp = makeComp();
+      const first = new Sequence({ from: 0, durationInFrames: 10 });
+      first.add(video(early));
+      const second = new Sequence({ from: 10, durationInFrames: 5 });
+      for (const src of late) second.add(video(src));
+      comp.add(first, second);
+      return comp;
+    }
+
+    /** Abort a still of frame 12 once its broken video has failed. */
+    async function abortBroken(comp: ReturnType<typeof scenes>): Promise<void> {
+      const ac = new AbortController();
+      const lost = expect(renderStill(comp, { frame: 12, signal: ac.signal })).rejects.toThrow(
+        "render aborted",
+      );
+      await wait(200);
+      ac.abort();
+      await lost;
+    }
+
+    it("doesn't fail for it while it waits for its own video", async () => {
+      idleTimeout(400);
+      const server = await serve(clip);
+      server.fail = "silent";
+      const comp = scenes(server.url, [missing]);
+      const kept = renderStill(comp, { frame: 5 });
+      await vi.waitFor(() => expect(server.open).toBe(1));
+      await abortBroken(comp);
+      server.fail = null;
+      expect(await kept).toBeInstanceOf(Buffer);
+    });
+
+    it("doesn't fail for it when only another video of that frame was still loading", async () => {
+      const server = await serve(clip);
+      server.fail = "silent";
+      const comp = scenes(clip, [server.url, missing]);
+      const kept = renderStill(comp, { frame: 5 });
+      await abortBroken(comp);
+      expect(await kept).toBeInstanceOf(Buffer);
+    });
+
+    it("still fails when it shows that video too", async () => {
+      const server = await serve(clip);
+      server.fail = "silent";
+      const comp = scenes(clip, [server.url, missing]);
+      const others = expect(renderStill(comp, { frame: 12 })).rejects.toThrow("missing.mp4");
+      await abortBroken(comp);
+      await comp.find((node: Konva.Node) => node instanceof Video)[1]?.destroy();
+      await others;
+    });
+  });
+
+  it("goes on when the other one is aborted while its frame is drawn", async () => {
+    const server = await serve(clip);
+    server.fail = "silent";
+    const comp = makeComp(video(server.url), 10);
+    const others = renderFrames(comp);
+    await others.next();
+    const ac = new AbortController();
+    comp.on("time", ({ frame }) => {
+      if (frame === 12) ac.abort();
+    });
+    const lost = renderStill(comp, { frame: 12, signal: ac.signal }).catch(String);
+    expect(await Promise.race([lost, wait(1000)])).toContain("render aborted");
+    const next = await Promise.race([others.next(), wait(1000)]);
+    expect(next).toMatchObject({ value: { frame: 1 } });
     await others.return(undefined);
   });
 
