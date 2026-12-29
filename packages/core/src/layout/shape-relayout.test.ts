@@ -149,13 +149,11 @@ describe("a shape's own size", () => {
     return root;
   };
 
-  it("keeps the geometry of a shape that isn't resized", () => {
-    const triangle = new RegularPolygon({ sides: 3, radius: 20, alignSelf: "flex-start" });
-    const arc = new Arc({ innerRadius: 0, outerRadius: 40, angle: 90 });
-    row(triangle);
-    row(arc);
-    expect(triangle.radius()).toBeCloseTo(20, 0);
-    expect(arc.outerRadius()).toBe(40);
+  it.each([7, 20, 33.3])("keeps a radius of %s exactly when the shape isn't resized", (radius) => {
+    const polygons = [3, 5, 6, 7].map((sides) => new RegularPolygon({ sides, radius }));
+    const circle = new Circle({ radius });
+    for (const shape of [...polygons, circle]) row(shape);
+    expect([...polygons, circle].map((shape) => shape.radius())).toEqual(Array(5).fill(radius));
   });
 
   it("follows a radius that was set, even to the size layout gave it", () => {
@@ -197,6 +195,76 @@ describe("a shape's own size", () => {
     const wider = ellipse.clone({ radiusX: 50, flexGrow: 0 }) as Ellipse;
     row(wider);
     expect(wider.radiusX()).toBe(50);
+  });
+});
+
+describe("an arc whose angle is animated", () => {
+  const ANGLES = [
+    0,
+    1e-300,
+    1e-12,
+    1e-6,
+    0.001,
+    0.3,
+    ...Array.from({ length: 720 }, (_, i) => (i + 1) / 2),
+  ];
+
+  /** The radii of an arc at each angle, and the height it is drawn at. */
+  function sweep(config: FlexConfig, props: Props) {
+    const arc = new Arc({ innerRadius: 60, outerRadius: 80, angle: 0, ...props });
+    const root = new Flex(config);
+    root.add(new Rect({ width: 10, height: 0.4 }), arc);
+    return ANGLES.map((angle) => {
+      arc.angle(angle);
+      root.computeLayout();
+      const { innerRadius, outerRadius } = arc.attrs;
+      return { innerRadius, outerRadius, height: arc.getSelfRect().height };
+    });
+  }
+  const radii = (frames: ReturnType<typeof sweep>) =>
+    new Set(frames.map((f) => `${f.innerRadius} ${f.outerRadius}`));
+
+  it.each([
+    ["row", { width: 300, height: 200 }],
+    ["row that hugs it", { width: 300 }],
+    ["column", { width: 300, height: 200, flexDirection: "column" }],
+  ] as [string, FlexConfig][])("keeps its radii when nothing resizes it: %s", (_, config) => {
+    expect(radii(sweep(config, {}))).toEqual(new Set(["60 80"]));
+    expect(radii(sweep(config, { clockwise: true }))).toEqual(new Set(["60 80"]));
+  });
+
+  it("keeps its radii when it grows in width only", () => {
+    expect(radii(sweep({ width: 300, height: 200 }, { flexGrow: 1 }))).toEqual(new Set(["60 80"]));
+  });
+
+  it("has one radius at every angle when it grows, half as high as its box", () => {
+    const config: FlexConfig = { width: 300, height: 200, flexDirection: "column" };
+    expect(radii(sweep(config, { flexGrow: 1 }))).toEqual(new Set(["60 100"]));
+    expect(radii(sweep(config, { flexGrow: 1, clockwise: true }))).toEqual(new Set(["60 100"]));
+  });
+
+  it("changes smoothly and fits when its own diameter is larger than the box", () => {
+    const config: FlexConfig = { width: 400, height: 200, flexDirection: "column" };
+    for (const flexGrow of [0, 1]) {
+      const frames = sweep(config, { outerRadius: 160, flexGrow, flexShrink: 1 });
+      frames.forEach(({ outerRadius, height }, i) => {
+        expect(outerRadius).toBeLessThanOrEqual(160);
+        expect(outerRadius).toBeGreaterThanOrEqual(99);
+        expect(height).toBeLessThan(201);
+        const before = frames[i - 1]?.outerRadius ?? outerRadius;
+        expect(Math.abs(outerRadius - before)).toBeLessThan(3);
+      });
+    }
+  });
+
+  it("stays finite for a circle that starts out next to nothing", () => {
+    for (const radius of [0, 1e-310, 1e-9]) {
+      const circle = new Circle({ radius, flexGrow: 1 });
+      const root = new Flex({ width: 100, height: 200, flexDirection: "column" });
+      root.add(circle);
+      root.computeLayout();
+      expect(circle.radius()).toBe(100);
+    }
   });
 });
 

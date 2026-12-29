@@ -213,6 +213,12 @@ card.width(); // reads the laid-out size in px, already up to date
 
 The getter always returns pixels, even after you set a percentage or `"auto"`.
 
+A round shape without a size of its own is the exception. `width()` and `height()`
+of a `Circle`, `Arc` or `RegularPolygon` return twice its radius, which can differ
+from the space it takes in the layout. A quarter `Arc` with an outer radius of 40
+takes 40 pixels in a row, and its `width()` is 80. For the bounds it is drawn in,
+use `measure()`.
+
 Nest a `Flex` inside another `Flex` and the inner one is both a child (it takes
 `flexGrow`, `alignSelf`, and the rest) and a container (it lays out its own
 children). Build a whole layout tree this way and the engine walks all of it

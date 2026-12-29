@@ -193,12 +193,15 @@ want, and layout reflows around it on the same frame:
 card.width(600);                 // px
 card.width(`${40 + frame}%`);    // percent of the parent's content box
 card.width("auto");              // back to hugging its content
-card.width();                    // always reads the laid-out size in px
+card.width();                    // reads the laid-out size in px
 ```
 
 Reading right after a set already sees the new layout. Write percentages from
 the frame, as above: the getter returns pixels, so `width(width() + 1)` pins the
-node to px from then on.
+node to px from then on. A round shape without a set size (`Circle`, `Arc`,
+`RegularPolygon`, …) returns twice its radius instead, which can differ from the
+space it takes: a quarter `Arc` with `outerRadius: 40` takes 40 px and returns 80.
+Use `measure()` for the bounds it is drawn in.
 
 ## Sizing
 

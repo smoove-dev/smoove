@@ -68,9 +68,12 @@ export function leafMeasure(shape: Konva.Shape, node: FlexilyNode): void {
   const w = declaredWidth(shape);
   const h = declaredHeight(shape);
   if (w === undefined && h === undefined) {
-    const r = withOwnGeometry(shape, () => shape.getSelfRect());
-    if (r.width > 0) node.setWidth(r.width);
-    if (r.height > 0) node.setHeight(r.height);
+    withOwnGeometry(shape, () => {
+      const r = shape.getSelfRect();
+      // An `Arc` at angle 0 is flat but not without a size, so it isn't stretched.
+      if (r.width > 0 || shape.width() > 0) node.setWidth(Math.max(0, r.width));
+      if (r.height > 0 || shape.height() > 0) node.setHeight(Math.max(0, r.height));
+    });
     return;
   }
   applySize(node, w, h);
@@ -103,8 +106,7 @@ export function leafPlace(shape: Konva.Shape, box: LayoutBox): void {
 /**
  * The size to give Konva for `shape` to fill `box`. The two differ for a shape
  * whose bounds aren't its diameter: a quarter `Arc` is measured as one radius
- * wide, but Konva takes its width as two. Scale such a shape by how much the box
- * differs from its own bounds. A declared size goes to Konva as it is.
+ * wide, but Konva takes its width as two. A declared size goes to Konva as it is.
  */
 function konvaSize(shape: Konva.Shape, box: LayoutBox): { width: number; height: number } {
   if (declaredWidth(shape) !== undefined || declaredHeight(shape) !== undefined) return box;
@@ -115,10 +117,24 @@ function konvaSize(shape: Konva.Shape, box: LayoutBox): { width: number; height:
     if (width === 0 && height === 0) return box;
     const r = shape.getSelfRect();
     return {
-      width: r.width > 0 && width > 0 ? width * (box.width / r.width) : box.width,
-      height: r.height > 0 && height > 0 ? height * (box.height / r.height) : box.height,
+      width: fitLength(width, r.width, box.width),
+      height: fitLength(height, r.height, box.height),
     };
   });
+}
+
+/**
+ * One side of {@link konvaSize}, from the shape's `own` size in Konva and its
+ * `bounds`. A side that layout only rounded stays as it is.
+ *
+ * Otherwise it scales with the box, but doesn't grow past the box itself: the
+ * bounds of a thin `Arc` are almost flat, and scaling those up would give it a
+ * radius without limit.
+ */
+function fitLength(own: number, bounds: number, box: number): number {
+  if (Math.abs(box - bounds) < 1) return own;
+  const limit = Math.max(own, box);
+  return bounds > 0 ? Math.min(own * (box / bounds), limit) : limit;
 }
 
 /**
