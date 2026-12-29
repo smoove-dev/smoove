@@ -1,6 +1,8 @@
+import * as core from "@smoove/core";
 import { Composition, type GlCompositor, setCompositorFactory } from "@smoove/core";
 import Konva from "konva";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as transitions from "./index.js";
 import { fade } from "./presentations/fade.js";
 import { none } from "./presentations/none.js";
 import { slide } from "./presentations/slide.js";
@@ -57,6 +59,36 @@ function buildSeries(comp: Composition, presentation: () => ReturnType<typeof zo
   if (!layerA || !layerB) throw new Error("scene layers not found");
   return { comp, layerA, layerB, overlay };
 }
+
+describe("the spring exports", () => {
+  it("are core's own, so there is one implementation", () => {
+    expect(transitions.spring).toBe(core.spring);
+    expect(transitions.measureSpring).toBe(core.measureSpring);
+    expect(transitions.defaultSpringConfig).toBe(core.defaultSpringConfig);
+  });
+});
+
+describe("springTiming with overshootClamping", () => {
+  const run = (options: transitions.SpringTimingOptions) => {
+    const timing = transitions.springTiming(options);
+    const length = timing.getDurationInFrames(30);
+    const progress = Array.from({ length: length + 1 }, (_, f) => timing.getProgress(f, 30));
+    return { length, max: Math.max(...progress), min: Math.min(...progress) };
+  };
+  const config = { overshootClamping: true };
+
+  it.each([{}, { durationInFrames: 40 }, { reverse: true }])("stays in range: %j", (options) => {
+    const clamped = run({ ...options, config });
+    expect(clamped.max).toBeLessThanOrEqual(1);
+    expect(clamped.min).toBeGreaterThanOrEqual(0);
+    const free = run(options);
+    expect(Math.max(free.max - 1, -free.min)).toBeGreaterThan(0.1);
+  });
+
+  it("ends when the spring arrives", () => {
+    expect(run({ config }).length).toBeLessThan(run({}).length);
+  });
+});
 
 describe("TransitionSeries — Tier B (GL) scene visibility", () => {
   beforeEach(() => setCompositorFactory(stubCompositor));

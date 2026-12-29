@@ -129,6 +129,9 @@ const env = await buildEnvelope("/audio/track.mp3", { bands: 24 });
 envelopeRmsAt(env, 12.5); // loudness at 12.5s into the file
 ```
 
+To cancel a decode you no longer need, pass an `AbortSignal` as the `signal`
+option: aborting it stops the download and rejects the promise.
+
 If you know what you are doing, you can drop all the way to the decoder:
 `audio.source` returns the live media source, and on the default
 `MediabunnyAudioSource` (and its video counterpart) `source.input` is the

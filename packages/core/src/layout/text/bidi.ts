@@ -67,7 +67,7 @@ function standIn(char: string): string {
   return /^[\p{S}\p{P}]/u.test(char) ? "\u263a" : "a";
 }
 
-// Fade and highlight overlays lay out copies of the same text every frame.
+// A highlight's sweep asks again for the text that was just laid out.
 let lastKey = "";
 let lastLevels: Uint8Array = new Uint8Array();
 
@@ -80,6 +80,19 @@ export function resolveLevels(chars: string[], direction: TextDirection): Uint8A
     lastKey = key;
   }
   return lastLevels;
+}
+
+/** Whether `[lo, hi)` reads right to left even though the text around it doesn't. */
+export function readsRtl(chars: string[], lo: number, hi: number): boolean {
+  if (!needsBidi(chars.slice(lo, hi).join(""), "ltr")) return false;
+  const levels = resolveLevels(chars, "ltr");
+  let letters = false;
+  for (let i = Math.max(0, lo); i < Math.min(hi, chars.length); i++) {
+    if (/^[\s\p{Cf}]/u.test(chars[i] ?? "")) continue;
+    if (!levels[i]) return false;
+    letters = true;
+  }
+  return letters;
 }
 
 /** Consecutive chars that read in one direction. */

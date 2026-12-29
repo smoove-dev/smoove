@@ -12,6 +12,7 @@ import {
   type EncodeTarget,
   MediabunnyEncoder,
 } from "./encode.js";
+import { resolveRange } from "./frame-range.js";
 import { loadServerMedia } from "./media-server.js";
 import { openOutputFile } from "./output-file.js";
 import { registerFonts } from "./setup.js";
@@ -83,9 +84,7 @@ export async function* renderFrames(
 ): AsyncGenerator<RenderedFrame> {
   assertRendering(comp);
   registerFonts(opts.fonts);
-  const total = comp.durationInFrames.get();
-  const from = opts.range?.from ?? 0;
-  const to = opts.range?.to ?? total - 1;
+  const { from, to } = resolveRange(opts.range, comp.durationInFrames.get());
   comp.clearAudioAssets();
   const endRender = startRender(comp, opts.signal);
   try {
@@ -130,9 +129,7 @@ async function encodeFrames(
   const resize = size.width !== native.width || size.height !== native.height;
   const quality = resolveQuality(opts.quality);
   const format = opts.format ?? "mp4";
-  const total = comp.durationInFrames.get();
-  const from = opts.range?.from ?? 0;
-  const to = opts.range?.to ?? total - 1;
+  const { from, to } = resolveRange(opts.range, comp.durationInFrames.get());
   const frameCount = to - from + 1;
   const durationInSeconds = frameCount / fps;
 

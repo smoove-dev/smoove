@@ -50,6 +50,6 @@ export default defineConfig(({ mode }) => {
         ? { output: { inlineDynamicImports: true } }
         : { external: isExternal },
     },
-    plugins: standalone ? [] : [dts({ include: ["src"] })],
+    plugins: standalone ? [] : [dts({ include: ["src"], exclude: ["src/**/*.test.ts"] })],
   };
 });

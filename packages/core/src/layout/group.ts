@@ -4,8 +4,9 @@ import type { Clip } from "../engine/clip.js";
 import type { Composition } from "../engine/composition.js";
 import type { Sequence } from "../engine/sequence.js";
 import { GROUP_MARK } from "../markers.js";
+import { Originated, type OriginProps } from "./origin.js";
 
-export type GroupConfig = Konva.GroupConfig;
+export type GroupConfig = Konva.GroupConfig & OriginProps;
 
 /**
  * smoove's plain container — a thin {@link Konva.Group} subclass that stamps a
@@ -14,7 +15,7 @@ export type GroupConfig = Konva.GroupConfig;
  * groups smoove builds inside `Text`, `Flex`, etc. For automatic layout reach
  * for `Flex`/`Block`; `Group` is the manual transform/grouping container.
  */
-export class Group extends Konva.Group {
+export class Group extends Originated(Konva.Group) {
   constructor(config?: GroupConfig) {
     super(config);
     this.setAttr(GROUP_MARK, true);

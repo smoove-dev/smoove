@@ -2,8 +2,10 @@ import {
   ALIGN_AUTO,
   ALIGN_FLEX_START,
   ALIGN_STRETCH,
+  EDGE_BOTTOM,
   EDGE_LEFT,
   EDGE_RIGHT,
+  EDGE_TOP,
   FLEX_DIRECTION_COLUMN,
   FLEX_DIRECTION_COLUMN_REVERSE,
   GUTTER_COLUMN,
@@ -19,7 +21,7 @@ import type { SizeValue } from "./types.js";
  * flexily multiplies a percentage by the container's size, and a hugging
  * container has none yet, so it computes `NaN` or 0. CSS breaks the cycle in two
  * steps, and so does this: {@link holdPercents} sizes the child as `auto`, then
- * {@link layoutWithPercents} fixes the container at the size it came out and lays
+ * {@link resolveWidths} fixes the container at the size it came out and lays
  * out again with the percentage back in place.
  *
  * Widths always resolve that way. A height does only when something other than
@@ -31,14 +33,14 @@ import type { SizeValue } from "./types.js";
  * wrap in the space there is. See {@link repairGrowing}.
  */
 
-type Axis = "width" | "height";
+export type Axis = "width" | "height";
 
 /** The percentages taken off a node, per axis. */
 export type HeldPercents = { width?: number; height?: number };
 
 type Item = { flex: FlexilyNode; held: HeldPercents };
 
-function sizeOf(node: FlexilyNode, axis: Axis): { value: number; unit: number } {
+export function sizeOf(node: FlexilyNode, axis: Axis): { value: number; unit: number } {
   return axis === "width" ? node.getWidth() : node.getHeight();
 }
 
@@ -47,19 +49,24 @@ function setPercent(node: FlexilyNode, axis: Axis, value: number): void {
   else node.setHeightPercent(value);
 }
 
-function isMainAxis(parent: FlexilyNode, axis: Axis): boolean {
+export function isMainAxis(parent: FlexilyNode, axis: Axis): boolean {
   const direction = parent.getFlexDirection();
   const column = direction === FLEX_DIRECTION_COLUMN || direction === FLEX_DIRECTION_COLUMN_REVERSE;
   return column === (axis === "height");
 }
 
-function isStretched(node: FlexilyNode, parent: FlexilyNode): boolean {
+/** How `node` lines up across `parent`: its own `alignSelf`, else the parent's `alignItems`. */
+export function resolvedAlign(node: FlexilyNode, parent: FlexilyNode): number {
   const self = node.getAlignSelf();
-  return (self === ALIGN_AUTO ? parent.getAlignItems() : self) === ALIGN_STRETCH;
+  return self === ALIGN_AUTO ? parent.getAlignItems() : self;
+}
+
+function isStretched(node: FlexilyNode, parent: FlexilyNode): boolean {
+  return resolvedAlign(node, parent) === ALIGN_STRETCH;
 }
 
 /** Whether flexily knows `node`'s size on `axis` before it has looked at the content. */
-function isSized(node: FlexilyNode, axis: Axis): boolean {
+export function isSized(node: FlexilyNode, axis: Axis): boolean {
   const { unit } = sizeOf(node, axis);
   if (unit === UNIT_POINT || unit === UNIT_PERCENT) return true;
   const parent = node.getParent();
@@ -84,7 +91,7 @@ function fillsSized(node: FlexilyNode, axis: Axis): boolean {
  * height of the items it stretches, and a column with a height settles that of
  * all its items.
  */
-function hasDefiniteHeight(node: FlexilyNode): boolean {
+export function hasDefiniteHeight(node: FlexilyNode): boolean {
   const { unit } = node.getHeight();
   if (unit === UNIT_POINT || unit === UNIT_PERCENT) return true;
   const parent = node.getParent();
@@ -152,7 +159,7 @@ function laidOutWidth(node: FlexilyNode): number {
 }
 
 /** Fix `node` at the size it was just laid out at. */
-function pin(node: FlexilyNode, axis: Axis): void {
+export function pin(node: FlexilyNode, axis: Axis): void {
   if (axis === "width") node.setWidth(laidOutWidth(node));
   else node.setHeight(node.getComputedHeight());
   const parent = node.getParent();
@@ -166,6 +173,34 @@ function pin(node: FlexilyNode, axis: Axis): void {
 function hasAncestorIn(node: FlexilyNode, set: ReadonlySet<FlexilyNode>): boolean {
   for (let p = node.getParent(); p; p = p.getParent()) if (set.has(p)) return true;
   return false;
+}
+
+/**
+ * flexily workaround: a container that stretches or grows gets the right size, but
+ * with a margin its content is laid out in a smaller one, with the margin taken off
+ * twice. Fix such containers at the size they came to, outermost first. Only
+ * for the lines of a wrapping container, which always have a height, where a
+ * container that hugs its content has none and has no such trouble.
+ */
+export function pinFilled(items: readonly Item[], axis: Axis, layout: () => void): void {
+  const [start, end] = axis === "width" ? [EDGE_LEFT, EDGE_RIGHT] : [EDGE_TOP, EDGE_BOTTOM];
+  let waiting = items
+    .map(({ flex }) => flex)
+    .filter((flex) => {
+      if (flex.getChildCount() === 0) return false;
+      if (!flex.getMargin(start).value && !flex.getMargin(end).value) return false;
+      const { unit } = sizeOf(flex, axis);
+      if (unit === UNIT_POINT || unit === UNIT_PERCENT) return false;
+      const grows = isMainAxis(flex.getParent() as FlexilyNode, axis) && flex.getFlexGrow() > 0;
+      return grows || isSized(flex, axis);
+    });
+  while (waiting.length > 0) {
+    const all = new Set(waiting);
+    const ready = waiting.filter((flex) => !hasAncestorIn(flex, all));
+    for (const flex of ready) pin(flex, axis);
+    layout();
+    waiting = waiting.filter((flex) => !ready.includes(flex));
+  }
 }
 
 /**
@@ -236,9 +271,15 @@ function resolveAxis(items: readonly Item[], axis: Axis, layout: () => void): vo
 /**
  * Text fills a column by way of a `100%` nobody asked for, which counts for
  * nothing while the column hugs. Where a percentage was held, the text has to
- * count like any other content, so hold its `100%` as well.
+ * count like any other content, so hold its `100%` as well. In a line of a
+ * wrapping container it has to count `everywhere`, since the items are kept at
+ * the widths they are first measured at.
  */
-function holdFilledText(items: readonly Item[]): void {
+export function holdFilledText(items: readonly Item[], everywhere: boolean): void {
+  if (everywhere) {
+    for (const { flex, held } of items) hold(flex, "width", held);
+    return;
+  }
   const affected = new Set<FlexilyNode>();
   for (const { flex, held } of items) {
     if (held.width === undefined) continue;
@@ -252,12 +293,16 @@ function holdFilledText(items: readonly Item[]): void {
   }
 }
 
-/** Lay out, then resolve everything {@link holdPercents} held. */
-export function layoutWithPercents(items: readonly Item[], layout: () => void): void {
-  holdFilledText(items);
-  layout();
+/**
+ * Resolve the widths {@link holdPercents} held, after a first `layout()`. The
+ * heights go last, since they depend on the widths.
+ */
+export function resolveWidths(items: readonly Item[], layout: () => void): void {
   repairGrowing(items, "width", layout);
   resolveAxis(items, "width", layout);
+}
+
+export function resolveHeights(items: readonly Item[], layout: () => void): void {
   repairGrowing(items, "height", layout);
   resolveAxis(items, "height", layout);
 }

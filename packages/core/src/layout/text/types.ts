@@ -1,5 +1,6 @@
 import type Konva from "konva";
 import type { FlexChildProps, SizeInput } from "../flex/types.js";
+import type { OriginProps } from "../origin.js";
 import type { Font, FontFaceRef } from "./font.js";
 
 export type TextAlign = "left" | "center" | "right" | "justify";
@@ -80,12 +81,17 @@ export type HighlightConfig = {
   cornerRadiusStart?: number;
   /** Corner radius at the true run end only — never rounded at a wrapped line break. */
   cornerRadiusEnd?: number;
-  /** 0..1 sweep reveal of the mark (animate this per frame). Default 1 (fully shown). */
+  /**
+   * 0..1 sweep reveal of the mark (animate this per frame), as a share of its
+   * width over all its lines. Right-to-left text sweeps from the right.
+   * Default 1 (fully shown).
+   */
   progress?: number;
 };
 
 export type TextConfig = Omit<Konva.GroupConfig, "width" | "height" | "text"> &
-  FlexChildProps & {
+  FlexChildProps &
+  OriginProps & {
     /** Text content. */
     text: string;
     // ----- layout (CSS-like) -----

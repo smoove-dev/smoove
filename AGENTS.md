@@ -45,7 +45,7 @@ Top-level `tsconfig.json` is a solution file; per-package `tsconfig.json` uses
 `core/src` is grouped by domain: `engine/` (composition, sequence, series,
 signal, emitter, environment), `layout/` (block, image, `shapes`, `contract`,
 `flex/`, `text/`), `animation/` (interpolate, interpolate-colors, color,
-easing), and `media/` (media-time, media-marker, `audio/`, `video/`).
+easing, spring), and `media/` (media-time, media-marker, `audio/`, `video/`).
 `index.ts` is the single public barrel. The package only exports `.`, so
 consumers never deep-import; internal moves just need the barrel repointed.
 
@@ -152,9 +152,13 @@ running in the package) before the change is visible in the app.
   wrapping and right-to-left, which classic gets wrong, but it narrows text in
   rows that hug their height (`layout/flexily-entry.test.ts`) and drops
   `flexGrow` shares between unsized images. Don't swap the entry.
+- `flexWrap` never reaches flexily either: classic gives wrapped lines the height
+  of one. `arrangeLines` in `layout/flex/flex.ts` breaks the lines itself and lays
+  each one out as a container that doesn't wrap. A nested wrapping container is
+  one empty box to the layout around it. Compare changes there with Chrome.
 - Right-to-left layout never reaches flexily, whose own mode computes `NaN` for a
   hugging row. `layout/flex/flex.ts` lays the mirror image out left to right:
-  `flowEdges` swaps left and right going in, `writeBack` flips x coming out.
+  `flowEdges` swaps left and right going in, `collectBoxes` flips x coming out.
 - The renderer registers Mediabunny with hardware off, because FFmpeg's GPU probe
   segfaults on x64 Linux without drivers, and wraps node-av's `findEncoder` so
   H.264 means libx264 (`renderer/src/software-h264.ts`); on arm64 Linux it is

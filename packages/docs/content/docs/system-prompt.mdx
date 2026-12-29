@@ -61,7 +61,10 @@ Authoring hard rules:
   Updating an unattached node's attributes changes the values but nothing
   repaints.
 - Drive motion with `interpolate(frame, inputRange, outputRange, options)`
-  and `Easing` from `@smoove/core`.
+  and `Easing` from `@smoove/core`, or `spring({ frame, fps, delay })` for
+  motion that bounces and settles.
+- Set `origin: "center"` on a node you scale or rotate. Without it, most nodes
+  turn around their top left corner.
 - A Flex/Block child's `x`/`y`/`width`/`height` are overwritten every tick by
   the layout pass, which runs after your updaters. Animate `opacity`,
   `scale`, `rotation`, or flex props (`flexGrow`, `gap`, `padding`) on a

@@ -52,6 +52,8 @@ export type Geometry = {
   align: TextAlign;
   /** Visual-order layout; `null` when the text can only read left to right. */
   bidi: BidiLayout | null;
+  /** How many lines the ink of a line reaches into, up or down. Worked out when needed. */
+  spill?: number;
 };
 
 /** Left offset of a line within the text area. */

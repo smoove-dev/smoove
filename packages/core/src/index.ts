@@ -7,6 +7,13 @@ export {
 } from "./animation/interpolate.js";
 export { interpolateColors } from "./animation/interpolate-colors.js";
 export { type Random, random } from "./animation/random.js";
+export {
+  defaultSpringConfig,
+  measureSpring,
+  type SpringConfig,
+  type SpringOptions,
+  spring,
+} from "./animation/spring/index.js";
 export { createCpuCanvas } from "./effects/apply.js";
 export {
   type EffectFrameContext,
@@ -156,6 +163,7 @@ export type {
   FlexConfig,
   FlexDirection,
   FlexProps,
+  FlexWrap,
   Justify,
   SizeValue,
 } from "./layout/flex/types.js";
@@ -176,6 +184,7 @@ export {
   type MeasureOptions,
   measure,
 } from "./layout/measure.js";
+export type { Origin, OriginApi, OriginProps } from "./layout/origin.js";
 export {
   Arc,
   type ArcConfig,

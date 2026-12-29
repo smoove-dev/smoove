@@ -79,6 +79,11 @@ await renderComposition(comp, {
 });
 ```
 
+Both ends of `range` are whole frame numbers, and the last frame of a composition is
+`durationInFrames - 1`. A range that runs backwards or leaves the composition throws
+an error before the first frame, and an existing file at `output` stays as it was. The
+same goes for `renderFrames` and `renderToStream`.
+
 ## Quality presets
 
 `quality` accepts a preset name or a custom `QualityConfig`. Mediabunny encoders

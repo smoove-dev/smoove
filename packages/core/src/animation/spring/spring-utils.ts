@@ -1,4 +1,3 @@
-// TODO: promote to @smoove/core (a general-purpose spring() solver).
 // Self-contained physics spring, ported from Remotion's packages/core/src/spring.
 // Analytic solution to the damped harmonic oscillator — pure & deterministic.
 
@@ -6,6 +5,7 @@ export type SpringConfig = {
   damping: number;
   mass: number;
   stiffness: number;
+  /** Stop at the target the first time the spring gets there, and stay. */
   overshootClamping: boolean;
 };
 
@@ -21,7 +21,8 @@ type AdvanceArgs = {
   toValue: number;
   velocity: number;
   config: SpringConfig;
-  timestamp: number; // ms since the spring started
+  /** Seconds since the spring was at `fromValue`. */
+  t: number;
 };
 
 type AdvanceResult = { position: number; velocity: number };
@@ -41,36 +42,44 @@ export function springCalculation({
 }): AdvanceResult {
   const cfg: SpringConfig = { ...defaultSpringConfig, ...config };
   if (cfg.damping <= 0) {
-    throw new Error(`springTiming: config.damping must be > 0 (got ${cfg.damping})`);
+    throw new Error(`spring: config.damping must be > 0 (got ${cfg.damping})`);
   }
   if (cfg.mass <= 0) {
-    throw new Error(`springTiming: config.mass must be > 0 (got ${cfg.mass})`);
+    throw new Error(`spring: config.mass must be > 0 (got ${cfg.mass})`);
   }
   if (cfg.stiffness <= 0) {
-    throw new Error(`springTiming: config.stiffness must be > 0 (got ${cfg.stiffness})`);
+    throw new Error(`spring: config.stiffness must be > 0 (got ${cfg.stiffness})`);
   }
 
-  let value = from;
-  let velocity = 0;
-  const frameClamped = Math.max(0, frame);
-  const wholeFrames = Math.floor(frameClamped);
+  if (frame <= 0) return { position: from, velocity: 0 };
 
-  for (let f = 0; f <= wholeFrames; f++) {
-    const isLast = f === wholeFrames;
-    const proportion = isLast ? frameClamped - wholeFrames : 1;
-    if (f === 0 && proportion === 0) continue;
-    const timestamp = (proportion / fps) * 1000;
-    const result = advance({ fromValue: value, toValue: to, velocity, config: cfg, timestamp });
-    value = result.position;
-    velocity = result.velocity;
+  // One frame never counts for more than 64 ms, however low the fps.
+  const seconds = (part: number) => Math.min(part / fps, 0.064);
+  const wholeFrames = Math.floor(frame);
+  const t =
+    frame === Number.POSITIVE_INFINITY
+      ? frame
+      : wholeFrames * seconds(1) + seconds(frame - wholeFrames);
+
+  // Past its last frame a spring is at rest, and the formulas give NaN there.
+  if (t === Number.POSITIVE_INFINITY || (cfg.overshootClamping && t >= firstArrival(cfg))) {
+    return { position: to, velocity: 0 };
   }
-
-  return { position: value, velocity };
+  return advance({ fromValue: from, toValue: to, velocity: 0, config: cfg, t });
 }
 
-function advance({ fromValue, toValue, velocity, config, timestamp }: AdvanceArgs): AdvanceResult {
+/** Seconds until a spring that starts at rest first reaches its target. */
+function firstArrival({ damping: c, mass: m, stiffness: k }: SpringConfig): number {
+  const omega0 = Math.sqrt(k / m);
+  const zeta = c / (2 * Math.sqrt(k * m));
+  // Without a bounce it only ever gets closer.
+  if (zeta >= 1) return Number.POSITIVE_INFINITY;
+  const omega1 = omega0 * Math.sqrt(1 - zeta * zeta);
+  return (Math.PI - Math.atan2(omega1, zeta * omega0)) / omega1;
+}
+
+function advance({ fromValue, toValue, velocity, config, t }: AdvanceArgs): AdvanceResult {
   const { damping: c, mass: m, stiffness: k } = config;
-  const t = Math.min(timestamp, 64) / 1000;
 
   const v0 = -velocity;
   const x0 = toValue - fromValue;

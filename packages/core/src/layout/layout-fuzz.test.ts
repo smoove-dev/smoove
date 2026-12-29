@@ -29,6 +29,15 @@ function neverSkip(scene: ReturnType<typeof randomScene>): void {
   }
 }
 
+/** Make every Text wrap and measure again, wherever the scene put it. */
+function forgetWraps(scene: ReturnType<typeof randomScene>): void {
+  const texts = scene.seq.find((n: Konva.Node) => n instanceof core.Text);
+  for (const text of texts as unknown as { _wrapped: null; _measured: Map<number, unknown> }[]) {
+    text._wrapped = null;
+    text._measured.clear();
+  }
+}
+
 describe("skipping layout against always laying out", () => {
   // One test per few seeds, so none gets near a timeout on a slow machine.
   for (let first = FROM; first < FROM + COUNT; first += 3) {
@@ -66,6 +75,7 @@ describe("skipping layout against always laying out", () => {
       }
       const before = layoutVersion(skipping.roots[0]);
       skipping.comp.setFrame(frame);
+      forgetWraps(always);
       always.comp.setFrame(frame);
       frames += 1;
       if (layoutVersion(skipping.roots[0]) !== before) ran += 1;

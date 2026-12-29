@@ -17,6 +17,8 @@ export type FlakyServer = {
   redirect: string | null;
   /** Drop each connection after this many bytes. The next one works again. */
   dropEvery: number;
+  /** Wait this many milliseconds before each answer. */
+  delay: number;
   /** Answer range requests. When off, every answer starts at byte 0. */
   ranges: boolean;
   /** Milliseconds between two chunks. */
@@ -40,6 +42,7 @@ export async function flakyServer(file: string): Promise<FlakyServer> {
     state.open++;
     res.once("close", () => state.open--);
     res.on("error", () => {});
+    if (state.delay > 0) await new Promise((resolve) => setTimeout(resolve, state.delay));
     if (state.fail === "drop") return void req.socket.destroy();
     if (state.fail === "silent") return;
     if (state.fail !== null) return void res.writeHead(state.fail).end();
@@ -79,6 +82,7 @@ export async function flakyServer(file: string): Promise<FlakyServer> {
     fail: null,
     redirect: null,
     dropEvery: Number.POSITIVE_INFINITY,
+    delay: 0,
     ranges: true,
     pause: 1,
     failAfter(bytes, status) {

@@ -502,6 +502,9 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     this._appliedPixelRatio = target;
     for (const layer of comp.getLayers()) {
       layer.getCanvas().setPixelRatio(target);
+      // That resizes the canvas, which resets its context, so put the layer's
+      // smoothing setting back.
+      layer.getContext()._context.imageSmoothingEnabled = layer.imageSmoothingEnabled();
     }
     // Repaint the current frame at the new resolution (setPixelRatio cleared it).
     comp.refresh();

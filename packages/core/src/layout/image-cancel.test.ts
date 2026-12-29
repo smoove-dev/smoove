@@ -96,6 +96,23 @@ describe("canceling an Image load", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  it("places the origin again once the image has loaded after a cancel", async () => {
+    const { loader, loads } = manualLoader();
+    vi.stubGlobal("__KONVA_MOTION_RENDERING__", true);
+    const comp = new Composition({ id: "t", width: 10, height: 10, fps: 30, durationInFrames: 10 });
+    const seq = new Sequence({ from: 0, durationInFrames: 10 });
+    const image = new Image({ src: "a", loader, origin: "center", scaleX: 2, scaleY: 2 });
+    seq.add(image);
+    comp.add(seq);
+    image._kmCancelLoad();
+    const frame = comp.renderFrame(0);
+    const corner = () => image.getAbsoluteTransform().point({ x: 0, y: 0 });
+    expect(corner()).toEqual({ x: 0, y: 0 });
+    loads[1]?.resolve(bitmap());
+    await frame;
+    expect(corner().x).toBeLessThan(0);
+  });
+
   it("doesn't try again after a load that failed by itself", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const { loader, loads } = manualLoader();

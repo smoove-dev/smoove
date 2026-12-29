@@ -242,7 +242,8 @@ describe("Text direction: highlights", () => {
       highlights: [{ start: 0, end: 4, background: "#ff0", progress: 0.5 }],
     });
     const [m] = rects(text);
-    expect(m?.x()).toBeCloseTo(width("ום"), 0);
+    expect(m?.x()).toBeCloseTo(width("שלום") / 2, 1);
+    expect((m?.x() ?? 0) + (m?.width() ?? 0)).toBeCloseTo(width("שלום"), 1);
   });
 
   it("measures joined Arabic letters in their joined shape", () => {

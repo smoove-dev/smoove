@@ -13,11 +13,13 @@ import {
   startInSlot,
 } from "../contract.js";
 import { applySize, type FlexilyNode, parseSize, setTextWrapperMeasure } from "../flex/engine.js";
+import { LayoutRecord } from "../flex/record.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
 import { declaredHeight, declaredWidth, Sized } from "../size.js";
-import { caretEdge, coveredSpans } from "./bidi.js";
+import { caretEdge, coveredSpans, readsRtl } from "./bidi.js";
 import { Font, type FontFaceRef } from "./font.js";
 import { cssFontFamily } from "./font-family.js";
+import { fontVersion } from "./font-version.js";
 import {
   alignOffset,
   buildWordIndex,
@@ -28,6 +30,7 @@ import {
   pickKonvaConfig,
   snapToWord,
 } from "./geometry.js";
+import { type GlyphWindow, GlyphWindows } from "./glyph-windows.js";
 import { baselineOffset, type LineInk, measureLineInk } from "./ink.js";
 import { LineText } from "./line-text.js";
 import type {
@@ -107,6 +110,24 @@ function fontFamilyLoaded(
 /** One line's share of a char range, in node-local space. */
 type Segment = { x: number; w: number; li: number; isStart: boolean; isEnd: boolean };
 
+/** The text wrapped in its box: all that has to be measured, and none of what a frame reveals. */
+type Wrapped = {
+  geo: Geometry;
+  /** The box it was wrapped in, {@link BIG} for none. */
+  boxW: number;
+  /** The width the glyphs are laid out in. */
+  width: number;
+  /** The width the text needs. */
+  natural: number;
+  height: number;
+};
+
+/** An intrinsic size, and the lines it came from when the reveal decides how many count. */
+type Measured = { width: number; height: number; geo: Geometry | null };
+
+/** How many widths to keep a size for. A layout asks for a few, the same ones every time. */
+const MAX_MEASURED = 8;
+
 /**
  * Timeline-aware text node. Wraps a {@link Konva.Text} and layers on CSS-like
  * fitting (maxWidth/maxHeight/fitText/maxLines, ellipsis + word/letter trim), a
@@ -135,8 +156,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   /** Clipping wrapper around `_text` — reveals a char range without re-wrapping. */
   private readonly _textClip: Konva.Group;
   private readonly _hl: Konva.Group;
-  private readonly _hlText: Konva.Group;
-  private readonly _fade: Konva.Group;
+  private readonly _hlText: GlyphWindows;
+  private readonly _fade: GlyphWindows;
   private _cursor: Konva.Rect | null = null;
 
   private _fullText: string;
@@ -154,8 +175,28 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   private _localFrame = 0;
   private _geo: Geometry | null = null;
   private _inLayout = false;
-  /** The box and position {@link _kmPlace} ended with, until anything lays the glyphs out again. */
-  private _placed: { box: LayoutBox; x: number; y: number } | null = null;
+  /** The box and position {@link _kmPlace} ended with, until the glyphs move or wrap again. */
+  private _placed: {
+    box: LayoutBox;
+    x: number;
+    y: number;
+    width: unknown;
+    height: unknown;
+  } | null = null;
+  /** The current wrap, or null when it can't be used again. */
+  private _wrapped: Wrapped | null = null;
+  /** What {@link _wrapped} was made from. */
+  private readonly _wrapInputs = new LayoutRecord();
+  /** Sizes from {@link _measureForFlex} by the width they were asked for. */
+  private readonly _measured = new Map<number, Measured>();
+  private readonly _measureInputs = new LayoutRecord();
+  /** Moves when the glyphs land somewhere else, so everything drawn over them has to follow. */
+  private _glyphVersion = 0;
+  /** What the reveal, the highlights and the caret were last built from. */
+  private readonly _revealInputs = new LayoutRecord();
+  private _hlVersion = -1;
+  private _caret: { version: number; idx: number; width: number; x: number; y: number } | null =
+    null;
   /** {@link highlightKey} of the highlights last painted, to skip unchanged frames. */
   private _hlKey = "";
 
@@ -169,8 +210,6 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     this._charWord = charWord;
 
     this._hl = new Konva.Group({ listening: false });
-    this._hlText = new Konva.Group({ listening: false });
-    this._fade = new Konva.Group({ listening: false });
     this._textClip = new Konva.Group({ listening: false });
     // A declarative `font` overrides fontFamily/fontStyle (weight + style live in
     // Konva's fontStyle string). A bare Font uses its preferred face.
@@ -195,12 +234,14 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       listening: false,
     });
     this._textClip.add(this._text);
+    this._hlText = new GlyphWindows({ source: this._text });
+    this._fade = new GlyphWindows({ source: this._text });
     // Highlights behind, then glyphs (clipped for reveal), then colored-run
     // overlay + fade overlay on top.
     super.add(this._hl);
     super.add(this._textClip);
-    super.add(this._hlText);
-    super.add(this._fade);
+    super.add(this._hlText as unknown as Konva.Shape);
+    super.add(this._fade as unknown as Konva.Shape);
 
     this.setAttrs({
       flexGrow: config.flexGrow,
@@ -221,7 +262,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
 
     this._resolvedFontSize = this._text.fontSize();
 
-    // Every Text ticks: a typewriter re-lays-out each frame, and highlights
+    // Every Text ticks: a typewriter reveals more each frame, and highlights
     // mutated in place (`hl.progress = …`) repaint on the next tick, so no
     // author ever has to ask for a relayout.
     this.setAttr(TICK_MARK, true);
@@ -287,6 +328,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     const { wordEnds, charWord } = buildWordIndex(this._fullChars);
     this._wordEnds = wordEnds;
     this._charWord = charWord;
+    // In a Flex/Block the box is the layout's, which makes a new one next time.
+    if (!isKMContainer(this.getParent())) this._releaseHug();
     this._layoutText();
     this._loadFontFamily();
     return this;
@@ -294,8 +337,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
 
   /**
    * Recolor the glyphs after construction. `fill` is not a layout input, so this
-   * skips re-measuring and just refreshes the overlays that derive from it (the
-   * typewriter cursor and fade glyphs read {@link _fillColor}) before repainting.
+   * skips re-measuring and just refreshes the typewriter cursor, which derives
+   * from it ({@link _fillColor}), before repainting.
    * Cheap enough to animate per frame. Replaces the transparent-`highlight`
    * tint hack.
    */
@@ -396,18 +439,43 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   /**
    * Re-lay-out after the glyph metrics changed (a new size, a new face, or a
    * face that just finished loading) and repaint.
-   *
-   * A hug-width Text pins its box on every layout, and `_relayout` reads a
-   * non-zero width as the box to wrap INSIDE. Release it first, or the new
-   * glyphs would re-wrap (or, with `wrap: "none"`, clip) in the box measured
-   * for the old ones instead of the box re-hugging them.
    */
   private _remeasure(): void {
+    // A face can load without any value we compare changing. This comes first:
+    // releasing the width lays out right away.
+    this._wrapped = null;
+    this._measured.clear();
+    this._releaseHug();
+    this._layoutText();
+    this.getLayer()?.batchDraw();
+  }
+
+  /**
+   * A hug-width Text pins its box on every layout, and `_relayout` reads a
+   * non-zero width as the box to wrap INSIDE. Release it before laying out other
+   * glyphs, or they would wrap (or, with `wrap: "none"`, clip) in the box
+   * measured for the old ones instead of the box re-hugging them.
+   */
+  private _releaseHug(): void {
     if (declaredWidth(this) === undefined && this.attrs.maxWidth === undefined) {
       this._kmBoxWidth(0);
     }
-    this._layoutText();
-    this.getLayer()?.batchDraw();
+  }
+
+  /**
+   * As Konva's: the copy shows what this shows now. Its fading and recolored
+   * letters come from its own copy of the glyphs, not from this node's.
+   */
+  override clone(attrs?: Partial<TextConfig>): this {
+    const copy = super.clone(attrs) as this;
+    const glyphs = this.find((n: Konva.Node) => n instanceof LineText);
+    // The copy's constructor made some of its own, which come first.
+    const copies = copy.find((n: Konva.Node) => n instanceof LineText).slice(-glyphs.length);
+    for (const node of copy.find((n: Konva.Node) => n instanceof GlyphWindows)) {
+      const at = glyphs.indexOf(node.attrs.source);
+      if (at >= 0) node.setAttr("source", copies[at]);
+    }
+    return copy;
   }
 
   // ----- flex integration -------------------------------------------------
@@ -428,6 +496,16 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
 
   /** @internal — {@link KMLayoutNode}: everything {@link _measureForFlex} and placing read. */
   _kmLayoutInputs(note: (value: unknown) => void): void {
+    this._noteWrapInputs(note);
+    // The reveal only changes the size when it doesn't reserve its height.
+    const tw = this.attrs.typewriter as TypewriterConfig | undefined;
+    // Without one, no tick lays the glyphs out to lift the clip it left.
+    note(!!tw);
+    note(tw && !(tw.reserveHeight ?? true) ? this._revealCount(this._localFrame) : null);
+  }
+
+  /** Everything the wrapped lines depend on, except the box and the loaded fonts. */
+  private _noteWrapInputs(note: (value: unknown) => void): void {
     const text = this._text;
     note(this._fullText);
     note(text.fontSize());
@@ -452,11 +530,6 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     note(fit?.min);
     note(fit?.max);
     note(fit?.step);
-    // The reveal only changes the size when it doesn't reserve its height.
-    const tw = attrs.typewriter as TypewriterConfig | undefined;
-    // Without one, no tick lays the glyphs out to lift the clip it left.
-    note(!!tw);
-    note(tw && !(tw.reserveHeight ?? true) ? this._revealCount(this._localFrame) : null);
   }
 
   /** @internal — {@link KMLayoutNode}: write the computed box back + re-layout glyphs. */
@@ -469,13 +542,20 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     // In a column with no width the slot is 0 wide and the text hugs instead.
     const own = this.attrs.width as number;
     if (own > box.width) this.x(box.left + startInSlot(this, box.width, own));
-    this._placed = { box: { ...box }, x: this.x(), y: this.y() };
+    const { width, height } = this.attrs;
+    this._placed = { box: { ...box }, x: this.x(), y: this.y(), width, height };
   }
 
   /** @internal — {@link KMLayoutNode}: leave the glyphs alone if they are as placed. */
   _kmPlaceAgain(box: LayoutBox): void {
     const at = this._placed;
-    if (at && sameBox(at.box, box) && this._kmPlace === Text.prototype._kmPlace) {
+    if (
+      at &&
+      sameBox(at.box, box) &&
+      at.width === this.attrs.width &&
+      at.height === this.attrs.height &&
+      this._kmPlace === Text.prototype._kmPlace
+    ) {
       this.x(at.x);
       this.y(at.y);
       return;
@@ -528,7 +608,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       return ink ? [{ ...ink, left: ink.left - p.textX, right: ink.right + p.textX }] : [];
     });
     if (inks.length === 0) return null;
-    const most = (side: keyof LineInk): number => Math.max(...inks.map((ink) => ink[side]));
+    const most = (side: keyof LineInk): number =>
+      inks.reduce((max, ink) => Math.max(max, ink[side]), Number.NEGATIVE_INFINITY);
     return {
       left: most("left"),
       right: most("right"),
@@ -561,24 +642,49 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     this._text.direction(this._resolveDirection());
     const boxW = this._boxWidth(Number.isFinite(avail) && avail > 0 ? avail : BIG);
     const boxH = this._boxHeight();
-    const savedText = this._text.text();
-    this._text.text(this._fullText);
-    this._applyFit(boxW, boxH);
-    this._clamp(boxW, boxH);
-    const m = this._measure(boxW === BIG ? BIG : boxW);
-    const pad = this._text.padding() ?? 0;
-    const width = Math.min(m.longest + pad * 2, boxW);
-
     const tw = this.attrs.typewriter as TypewriterConfig | undefined;
     const reserve = tw ? (tw.reserveHeight ?? true) : true;
-    let height = m.height;
-    if (!reserve) {
-      this._text.width(boxW === BIG ? width : boxW);
-      this._geo = this._buildGeometry();
-      height = this._visibleLines(this._revealCount(this._localFrame)) * this._geo.lineH + pad * 2;
+
+    const stale = this._measureInputs.update(({ note }) => {
+      note(fontVersion());
+      note(boxH);
+      this._noteWrapInputs(note);
+    });
+    if (stale) this._measured.clear();
+    let m = this._measured.get(boxW);
+    if (!m || (!reserve && !m.geo)) {
+      m = this._measureFull(boxW, boxH, !reserve);
+      if (this._measured.size >= MAX_MEASURED) this._measured.clear();
+      this._measured.set(boxW, m);
     }
-    this._text.text(savedText);
-    return { width, height };
+    if (reserve || !m.geo) return { width: m.width, height: m.height };
+    return { width: m.width, height: this._revealedHeight(m.geo) };
+  }
+
+  /** The size of the full text in a box, leaving the glyphs as they were laid out. */
+  private _measureFull(boxW: number, boxH: number, withLines: boolean): Measured {
+    const text = this._text;
+    const was = { text: text.text(), width: text.attrs.width, fontSize: text.fontSize() };
+    const resolved = this._resolvedFontSize;
+    try {
+      text.text(this._fullText);
+      this._applyFit(boxW, boxH);
+      this._clamp(boxW, boxH);
+      const m = this._measure(boxW);
+      const width = Math.min(m.longest + (text.padding() ?? 0) * 2, boxW);
+      if (!withLines) return { width, height: m.height, geo: null };
+      text.width(boxW === BIG ? width : boxW);
+      return { width, height: m.height, geo: this._buildGeometry() };
+    } finally {
+      text.setAttrs(was);
+      this._resolvedFontSize = resolved;
+      text._setTextData();
+    }
+  }
+
+  /** The height of the lines the reveal has reached. */
+  private _revealedHeight(geo: Geometry): number {
+    return this._visibleLines(geo, this._revealCount(this._localFrame)) * geo.lineH + geo.pad * 2;
   }
 
   /** @internal Re-layout glyphs, highlights, cursor and fade for the current frame. */
@@ -593,26 +699,12 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   }
 
   private _relayout(): void {
-    this._placed = null;
     this._text.direction(this._resolveDirection());
     // The laid-out box, read raw: a flushing `width()` here would start a
     // layout from inside one.
     const current = (this.attrs.width as number | undefined) ?? 0;
-    const boxW = this._boxWidth(current > 0 ? current : BIG);
-    const boxH = this._boxHeight();
-
-    // Always lay out the FULL text so line breaks are fixed: a typewriter then
-    // reveals a char range by CLIPPING, so a word never re-wraps to a new line
-    // as its later letters are typed.
-    this._text.text(this._fullText);
-    this._applyFit(boxW, boxH);
-    this._clamp(boxW, boxH);
-
-    const m = this._measure(boxW === BIG ? BIG : boxW);
-    const pad = this._text.padding() ?? 0;
-    const natural = m.longest + pad * 2;
-    const finalW = boxW === BIG ? natural : boxW;
-    this._text.width(finalW);
+    const wrapped = this._wrap(this._boxWidth(current > 0 ? current : BIG), this._boxHeight());
+    const { geo, natural, width: finalW } = wrapped;
     let x = 0;
     // `maxWidth` is where the text wraps, not how wide a layout made its box,
     // which can even be 0. Move the text to line it up there. Wrapping it at the
@@ -624,31 +716,64 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       const align = this._text.resolvedAlign();
       x = startInSlot(this, current, area) + alignOffset(align, area, finalW, this._isRtl());
     }
-    this._text.position({ x, y: 0 });
-
-    // Recompute the geometry of the full text for overlays + reveal clipping.
-    this._geo = this._buildGeometry();
+    if (this._geo !== geo || this._text.x() !== x) {
+      this._geo = geo;
+      this._text.position({ x, y: 0 });
+      this._glyphVersion += 1;
+      this._placed = null;
+    }
 
     const reveal = this._revealCount(this._localFrame);
     const tw = this.attrs.typewriter as TypewriterConfig | undefined;
     const reserve = tw ? (tw.reserveHeight ?? true) : true;
-    // When not reserving, the box grows one whole line at a time (never mid-word).
-    const ownH = reserve ? m.height : this._visibleLines(reveal) * this._geo.lineH + pad * 2;
 
     if (declaredWidth(this) === undefined && this.attrs.maxWidth === undefined) {
       this._kmBoxWidth(finalW);
     }
-    if (declaredHeight(this) === undefined) this._kmBoxHeight(ownH);
+    // When not reserving, the box grows one whole line at a time (never mid-word).
+    if (declaredHeight(this) === undefined) {
+      this._kmBoxHeight(reserve ? wrapped.height : this._revealedHeight(geo));
+    }
 
-    this._layoutHighlights();
+    this._syncHighlights();
     this._layoutReveal(reveal);
     this._layoutCursor(reveal);
   }
 
+  /**
+   * The full text wrapped in its box. Line breaks don't depend on the frame: a
+   * typewriter reveals a char range by CLIPPING, so a word never re-wraps to a
+   * new line as its later letters are typed. So this only runs again when a
+   * value it read has changed.
+   */
+  private _wrap(boxW: number, boxH: number): Wrapped {
+    const read = ({ note }: LayoutRecord): void => {
+      note(fontVersion());
+      note(boxH);
+      this._noteWrapInputs(note);
+    };
+    const last = this._wrapInputs.update(read) ? null : this._wrapped;
+    // A text that hugged has its own width as its box on the next layout.
+    if (last && (last.boxW === boxW || (last.boxW === BIG && last.width === boxW))) return last;
+    // Until this comes through: an error on the way must not leave a half-made one.
+    this._wrapped = null;
+
+    this._text.text(this._fullText);
+    this._applyFit(boxW, boxH);
+    this._clamp(boxW, boxH);
+    const m = this._measure(boxW);
+    const natural = m.longest + (this._text.padding() ?? 0) * 2;
+    const width = boxW === BIG ? natural : boxW;
+    this._text.width(width);
+    const wrapped = { geo: this._buildGeometry(), boxW, width, natural, height: m.height };
+    // `fitText` writes the font size, which is an input too.
+    this._wrapInputs.update(read);
+    this._wrapped = wrapped;
+    return wrapped;
+  }
+
   /** Number of wrapped lines that contain at least one revealed char. */
-  private _visibleLines(reveal: number): number {
-    const geo = this._geo;
-    if (!geo) return 1;
+  private _visibleLines(geo: Geometry, reveal: number): number {
     let vis = 0;
     geo.ranges.forEach((r, li) => {
       if (r.start < reveal) vis = li + 1;
@@ -657,18 +782,20 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   }
 
   /** Set the reveal clip on `_textClip` (covers char range [0, end), null = all). */
-  private _setReveal(end: number | null): void {
-    if (end === null) {
-      this._textClip.clipFunc(undefined as unknown as (ctx: CanvasRenderingContext2D) => void);
-      return;
-    }
-    const geo = this._geo;
-    if (!geo) return;
-    this._textClip.clipFunc((ctx: CanvasRenderingContext2D) => {
-      for (const s of this._segmentRects(geo, 0, end)) {
-        ctx.rect(s.x, geo.pad + s.li * geo.lineH, s.w, geo.lineH);
-      }
-    });
+  private _setReveal(geo: Geometry | null, end: number | null): void {
+    const rects = geo && end !== null ? this._stripRects(geo, 0, end) : null;
+    this._textClip.clipFunc(
+      (rects
+        ? (ctx: CanvasRenderingContext2D) => {
+            for (const r of rects) ctx.rect(r.x, r.y, r.width, r.height);
+          }
+        : undefined) as (ctx: CanvasRenderingContext2D) => void,
+    );
+  }
+
+  /** The full-height strips that show the char range [lo, hi). */
+  private _stripRects(geo: Geometry, lo: number, hi: number): GlyphWindow["rects"] {
+    return this._segmentRects(geo, lo, hi).map((s) => strip(geo, s.li, s.x, s.w));
   }
 
   // ----- typewriter -------------------------------------------------------
@@ -681,10 +808,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       this._layoutText();
       return;
     }
-    // No reveal to advance: only repaint highlights, and only when an updater
-    // changed them this frame.
-    const highlights = this.attrs.highlights as HighlightConfig[] | undefined;
-    if (highlightKey(highlights) !== this._hlKey) this._layoutHighlights();
+    this._syncHighlights();
   }
 
   /** @internal Called by Sequence when the sequence leaves range. */
@@ -864,10 +988,9 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     if (!s) return 0;
     // Use measureSize (which sets the canvas font itself) rather than the
     // internal _getTextWidth, which relies on a SHARED dummy context whose font
-    // is left at whatever the last-measured Konva.Text set. Clip/overlay clipFuncs
-    // run at draw time, long after another node may have changed that font, so
-    // _getTextWidth there returns widths at the wrong size. measureSize is
-    // self-contained. Add letterSpacing the same way _getTextWidth does.
+    // is left at whatever the last-measured Konva.Text set. A frame that wraps
+    // nothing measures here long after another node changed that font.
+    // Add letterSpacing the same way _getTextWidth does.
     const ls = this._text.letterSpacing() || 0;
     return this._text.measureSize(s).width + (ls ? ls * this._text.spacedCount(s) : 0);
   }
@@ -940,71 +1063,100 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
         });
         return;
       }
-      const x = base + this._charWidth(geo.chars.slice(r.start, segLo).join(""));
-      const w = this._charWidth(geo.chars.slice(segLo, segHi).join(""));
-      out.push({ x, w, li, isStart: segLo === lo, isEnd: segHi === hi });
+      // Both ends from the start of the line: measured alone, the range misses the
+      // kerning with the letter before it and reaches into the one after.
+      const from = this._charWidth(geo.chars.slice(r.start, segLo).join(""));
+      const to = this._charWidth(geo.chars.slice(r.start, segHi).join(""));
+      out.push({
+        x: base + from,
+        w: Math.max(0, to - from),
+        li,
+        isStart: segLo === lo,
+        isEnd: segHi === hi,
+      });
     });
     return out;
   }
 
   // ----- highlights -------------------------------------------------------
 
+  /** Rebuild the marks if an updater changed a highlight, or the glyphs moved. */
+  private _syncHighlights(): void {
+    const highlights = this.attrs.highlights as HighlightConfig[] | undefined;
+    if (this._hlVersion === this._glyphVersion && highlightKey(highlights) === this._hlKey) return;
+    this._layoutHighlights();
+  }
+
   private _layoutHighlights(): void {
     this._hl.destroyChildren();
-    this._hlText.destroyChildren();
     const geo = this._geo;
     const highlights = this.attrs.highlights as HighlightConfig[] | undefined;
     this._hlKey = highlightKey(highlights);
-    if (!geo || !highlights) return;
-    const rtl = this._isRtl();
-
-    for (const h of highlights) {
-      const lo = h.start;
-      const full = Math.max(0, h.end - h.start);
-      const hi = h.start + Math.round(full * (h.progress ?? 1));
-      if (hi <= lo) continue;
-
-      const segs = this._segmentRects(geo, lo, hi);
-      const markH =
-        h.height === "line" || h.height == null ? geo.lineH : Math.min(h.height, geo.lineH);
-
-      for (const s of segs) {
-        let x = s.x;
-        let w = s.w;
-        const padStart = s.isStart ? (h.paddingStart ?? 0) : 0;
-        const padEnd = s.isEnd ? (h.paddingEnd ?? 0) : 0;
-        x -= rtl ? padEnd : padStart;
-        w += padStart + padEnd;
-        // Clamp radii so a large value (e.g. for a pill) renders cleanly rather
-        // than overshooting the mark's height/width.
-        const maxR = Math.min(markH / 2, w / 2);
-        const rS = s.isStart ? Math.min(h.cornerRadiusStart ?? 0, maxR) : 0;
-        const rE = s.isEnd ? Math.min(h.cornerRadiusEnd ?? 0, maxR) : 0;
-        this._hl.add(
-          new Konva.Rect({
-            x,
-            y: geo.pad + s.li * geo.lineH + (geo.lineH - markH) / 2,
-            width: w,
-            height: markH,
-            fill: h.background,
-            cornerRadius: rtl ? [rE, rS, rS, rE] : [rS, rE, rE, rS],
-            listening: false,
-          }),
-        );
-      }
-
-      // Optional text-color override: overlay a colored copy clipped to the run.
-      if (h.color) {
-        const overlay = this._clippedClone(h.color, geo.chars.join(""), 1, (ctx) => {
-          for (const s of segs) {
-            const padEnd = s.isEnd ? (h.paddingEnd ?? 0) : 0;
-            const x = s.x - (rtl ? padEnd : 0);
-            ctx.rect(x, geo.pad + s.li * geo.lineH, s.w + padEnd, geo.lineH);
-          }
-        });
-        this._hlText.add(overlay);
-      }
+    this._hlVersion = this._glyphVersion;
+    const colored: GlyphWindow[] = [];
+    for (const h of (geo && highlights) || []) {
+      const window = geo && this._layoutHighlight(geo, h);
+      if (window) colored.push(window);
     }
+    this._hlText.showWindows(colored);
+  }
+
+  /** Add the marks of one highlight. Returns the text to recolor, if it asks for that. */
+  private _layoutHighlight(geo: Geometry, h: HighlightConfig): GlyphWindow | null {
+    const progress = clamp(h.progress ?? 1, 0, 1);
+    const hi = h.start + Math.round(Math.max(0, h.end - h.start));
+    if (!(progress > 0) || hi <= h.start) return null;
+
+    const rtl = this._isRtl();
+    const fromRight = rtl || readsRtl(geo.chars, h.start, hi);
+    const markH =
+      h.height === "line" || h.height == null ? geo.lineH : Math.min(h.height, geo.lineH);
+    const marks = this._segmentRects(geo, h.start, hi).map((s) => {
+      const padStart = s.isStart ? (h.paddingStart ?? 0) : 0;
+      const padEnd = s.isEnd ? (h.paddingEnd ?? 0) : 0;
+      return { ...s, x: s.x - (rtl ? padEnd : padStart), w: s.w + padStart + padEnd, padStart };
+    });
+
+    const colored: GlyphWindow["rects"] = [];
+    const widths = sweepWidths(marks, progress, fromRight);
+    marks.forEach((m, i) => {
+      const w = widths[i] ?? 0;
+      if (w <= 0) return;
+      const x = fromRight ? m.x + m.w - w : m.x;
+      // Clamp radii so a large value (e.g. for a pill) renders cleanly rather
+      // than overshooting the mark's height/width.
+      const maxR = Math.min(markH / 2, w / 2);
+      const start = m.isStart ? (h.cornerRadiusStart ?? 0) : 0;
+      const end = m.isEnd ? (h.cornerRadiusEnd ?? 0) : 0;
+      let [left, right] = rtl ? [end, start] : [start, end];
+      if (w < m.w) {
+        // The moving edge is rounded like the end of the run. At a line break,
+        // where the finished mark is square, that fades out on the way there.
+        const moving = (fromRight && !rtl ? h.cornerRadiusStart : h.cornerRadiusEnd) ?? 0;
+        if (fromRight) left ||= Math.min(moving, m.w - w);
+        else right ||= Math.min(moving, m.w - w);
+      }
+      left = Math.min(left, maxR);
+      right = Math.min(right, maxR);
+      this._hl.add(
+        new Konva.Rect({
+          x,
+          y: geo.pad + m.li * geo.lineH + (geo.lineH - markH) / 2,
+          width: w,
+          height: markH,
+          fill: h.background,
+          cornerRadius: [left, right, right, left],
+          listening: false,
+        }),
+      );
+      // The color override stops at the first letter, not at the padding before
+      // it, where the end of the letter before may be.
+      const from = Math.max(x, rtl ? m.x : m.x + m.padStart);
+      const to = Math.min(x + w, rtl ? m.x + m.w - m.padStart : m.x + m.w);
+      if (to > from) colored.push(strip(geo, m.li, from, to - from));
+    });
+    if (!h.color || colored.length === 0) return null;
+    return { rects: colored, ...this._linesUnder(geo, colored), opacity: 1, fill: h.color };
   }
 
   private _fillColor(): string {
@@ -1012,79 +1164,85 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     return typeof f === "string" && f ? f : "#000";
   }
 
-  /**
-   * A clipped, non-interactive copy of `_text` (different fill/opacity). Shapes
-   * can't clip, so the clone lives inside a clipping Group.
-   */
-  private _clippedClone(
-    fill: string,
-    text: string,
-    opacity: number,
-    clip: (ctx: CanvasRenderingContext2D) => void,
-  ): Konva.Group {
-    const g = new Konva.Group({ listening: false, opacity });
-    g.clipFunc(clip);
-    g.add(
-      new LineText({
-        x: this._text.x(),
-        text,
-        fontSize: this._text.fontSize(),
-        fontFamily: this._text.fontFamily(),
-        fontStyle: this._text.fontStyle(),
-        align: this._text.attrs.align,
-        direction: this._text.direction(),
-        lineHeight: this._text.lineHeight(),
-        letterSpacing: this._text.letterSpacing(),
-        padding: this._text.padding(),
-        wrap: this._text.wrap(),
-        width: this._text.width(),
-        fill,
-        listening: false,
-      }),
-    );
-    return g;
+  /** The lines whose ink can reach `rects`: with a tight line height, neighbors overlap. */
+  private _linesUnder(geo: Geometry, rects: GlyphWindow["rects"]): { from: number; to: number } {
+    geo.spill ??= this._inkSpill(geo);
+    let first = Number.POSITIVE_INFINITY;
+    let last = 0;
+    for (const r of rects) {
+      const li = Math.round((r.y - geo.pad) / geo.lineH);
+      first = Math.min(first, li);
+      last = Math.max(last, li);
+    }
+    return {
+      from: Math.max(0, first - geo.spill),
+      to: Math.min(geo.ranges.length, last + 1 + geo.spill),
+    };
+  }
+
+  /** How many lines up or down the ink of any line reaches out of its own. */
+  private _inkSpill(geo: Geometry): number {
+    const baseline = baselineOffset(this._text, geo.lineH);
+    let spill = 0;
+    geo.ranges.forEach((r, li) => {
+      if (r.end <= r.start) return;
+      const ink = this._lineInk(geo, li);
+      // A pixel more, for the soft edge around the ink.
+      const out = ink ? Math.max(ink.ascent - baseline, baseline + ink.descent - geo.lineH) + 1 : 0;
+      const lines = ink ? Math.ceil(out / geo.lineH) : geo.ranges.length;
+      spill = Math.max(spill, Number.isFinite(lines) ? lines : geo.ranges.length);
+    });
+    return spill;
   }
 
   // ----- typewriter reveal + fade ----------------------------------------
 
   /**
    * Reveal `[0, reveal)` by clipping `_text` (no re-wrapping). With fade on, the
-   * solid clip stops at `commit` and the `[commit, reveal)` window is drawn as
-   * per-char overlays ramping their opacity.
+   * solid clip stops at `commit` and the `[commit, reveal)` window is drawn from
+   * the same lines, each unit at its own opacity.
    */
   private _layoutReveal(reveal: number): void {
-    this._fade.destroyChildren();
     const geo = this._geo;
     const tw = this.attrs.typewriter as TypewriterConfig | undefined;
-    if (!geo || !tw) {
-      // Not a typewriter: show the whole text, no clip.
-      this._setReveal(null);
-      return;
-    }
-    if (!tw.fade) {
-      this._setReveal(reveal);
-      return;
-    }
-
-    const fadeDur = (typeof tw.fade === "object" ? tw.fade.durationInFrames : undefined) ?? 4;
-    const easing = typeof tw.fade === "object" ? tw.fade.easing : undefined;
-    const full = geo.chars.join("");
-
+    const typing = geo !== null && !!tw;
+    const fade = tw?.fade;
+    const fadeDur = (typeof fade === "object" ? fade.durationInFrames : undefined) ?? 4;
     // commit = chars whose fade has fully completed → drawn solid (clipped).
-    const commit = this._revealCount(this._localFrame - fadeDur);
-    this._setReveal(commit);
-    for (let k = commit; k < reveal; k++) {
-      const start = this._unitRevealFrame(k);
-      let o = clamp((this._localFrame - start) / fadeDur, 0, 1);
-      if (easing) o = easing(o);
-      if (o <= 0) continue;
-      const glyph = this._clippedClone(this._fillColor(), full, o, (ctx) => {
-        for (const s of this._segmentRects(geo, k, k + 1)) {
-          ctx.rect(s.x, geo.pad + s.li * geo.lineH, s.w, geo.lineH);
-        }
-      });
-      this._fade.add(glyph);
+    const commit = typing && fade ? this._revealCount(this._localFrame - fadeDur) : reveal;
+    const moved = this._revealInputs.update(({ note }) => {
+      note(this._glyphVersion);
+      note(typing);
+      note(commit);
+    });
+    // Not a typewriter: show the whole text, no clip.
+    if (moved) this._setReveal(geo, typing ? commit : null);
+    const easing = typeof fade === "object" ? fade.easing : undefined;
+    this._fade.showWindows(typing ? this._fadeWindows(geo, commit, reveal, fadeDur, easing) : []);
+  }
+
+  /** The chars `[lo, hi)` still fading in, one window for each run of equal opacity. */
+  private _fadeWindows(
+    geo: Geometry,
+    lo: number,
+    hi: number,
+    fadeDur: number,
+    easing: ((t: number) => number) | undefined,
+  ): GlyphWindow[] {
+    const windows: GlyphWindow[] = [];
+    const last = Math.min(hi, geo.chars.length);
+    let k = lo;
+    while (k < last) {
+      const appears = this._unitRevealFrame(k);
+      let end = k + 1;
+      while (end < last && this._unitRevealFrame(end) === appears) end++;
+      let opacity = clamp((this._localFrame - appears) / fadeDur, 0, 1);
+      if (easing) opacity = Math.min(1, easing(opacity));
+      const rects = opacity > 0 ? this._stripRects(geo, k, end) : [];
+      if (rects.length > 0) windows.push({ rects, ...this._linesUnder(geo, rects), opacity });
+      k = end;
     }
+    return windows;
   }
 
   // ----- cursor -----------------------------------------------------------
@@ -1110,7 +1268,18 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       super.add(this._cursor);
     }
     const width = opts.width ?? 2;
-    const { x, y } = this._caretPos(geo, reveal, width);
+    let caret = this._caret;
+    if (
+      !caret ||
+      caret.version !== this._glyphVersion ||
+      caret.idx !== reveal ||
+      caret.width !== width
+    ) {
+      const pos = this._caretPos(geo, reveal, width);
+      caret = { version: this._glyphVersion, idx: reveal, width, ...pos };
+      this._caret = caret;
+    }
+    const { x, y } = caret;
     this._cursor.setAttrs({
       x,
       y,
@@ -1150,6 +1319,29 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     }
     return { x: base + this._charWidth(geo.chars.slice(r.start, localEnd).join("")), y };
   }
+}
+
+/** Line `li` from `x`, `width` wide and as high as the line. */
+function strip(geo: Geometry, li: number, x: number, width: number): GlyphWindow["rects"][number] {
+  return { x, y: geo.pad + li * geo.lineH, width, height: geo.lineH };
+}
+
+/**
+ * How much of each mark shows once a sweep has covered `progress` of their
+ * total width: line by line, and across each line from one side.
+ */
+function sweepWidths(marks: Segment[], progress: number, fromRight: boolean): number[] {
+  const widths = marks.map((m) => m.w);
+  if (progress >= 1) return widths;
+  let left = progress * widths.reduce((sum, w) => sum + w, 0);
+  // Marks of one line come left to right.
+  const order = marks.map((_, i) => i);
+  if (fromRight) order.sort((a, b) => (marks[a]?.li ?? 0) - (marks[b]?.li ?? 0) || b - a);
+  for (const i of order) {
+    widths[i] = Math.min(widths[i] ?? 0, left);
+    left -= widths[i] ?? 0;
+  }
+  return widths;
 }
 
 /**

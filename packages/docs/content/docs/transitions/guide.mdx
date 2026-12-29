@@ -61,7 +61,8 @@ linearTiming({ durationInFrames: 20, easing: Easing.inOut(Easing.cubic) });
 
 `springTiming({ config?, durationInFrames?, durationRestThreshold?, reverse? })`
 runs progress through a physics spring, so a slide overshoots its mark and settles
-instead of arriving at a constant speed. The `config` shapes the bounce:
+instead of arriving at a constant speed. It is the same spring as
+[`spring`](/docs/spring) in core. The `config` shapes the bounce:
 
 | Option | Meaning |
 | --- | --- |

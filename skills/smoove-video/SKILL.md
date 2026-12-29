@@ -108,8 +108,9 @@ is z-order: later sequences paint on top. Details:
 
 `interpolate(frame, inputRange, outputRange, { easing, extrapolateLeft,
 extrapolateRight })` + `Easing` (`Easing.in/out/inOut(Easing.cubic|quad|...)`,
-`Easing.bezier(...)`, `Easing.spring`-style timings live in
-`@smoove/transitions`). **Gotcha:** a `Flex`/`Block` child's `x()`/`y()` are
+`Easing.bezier(...)`), and `spring({ frame, fps, delay })` for motion that
+bounces and settles. Set `origin: "center"` on a node that scales or rotates,
+or it turns around its top left corner. **Gotcha:** a `Flex`/`Block` child's `x()`/`y()` are
 overwritten every tick by the layout pass that runs *after* updaters, so
 animate `opacity()`, `scale()`, `rotation()`, its size, or flex props
 (`flexGrow`, `gap`, `padding`, `alignSelf`) instead. Size is `width()`/
@@ -143,8 +144,8 @@ Details: [rules/components.md](rules/components.md).
 ## Layout
 
 Drop `Flex`/`Block` into a sequence for CSS-flexbox-like auto layout
-(`flexDirection`, `justifyContent`, `alignItems`, `gap`, `padding`,
-gradients/shadows/borders/`cornerRadius` on `Block`). Reflow is automatic —
+(`flexDirection`, `justifyContent`, `alignItems`, `flexWrap`, `gap`,
+`padding`, gradients/shadows/borders/`cornerRadius` on `Block`). Reflow is automatic —
 no manual wiring. Reach for it when content is dynamic (props, templates,
 lists of varying length); when every line of copy is static and known up
 front, as in a reel or a one-off explainer, fixed `x`/`y` is simpler and

@@ -42,7 +42,7 @@ settings.
 | `fit` | `"contain"` (default) or `"cover"` when `resolution` differs in aspect. |
 | `quality` | Preset `"low" \| "medium" \| "high" \| "max"`, or a `{ videoBitrate, audioBitrate }`. |
 | `fps` | Output frame rate; defaults to `comp.fps`. |
-| `range` | `{ from, to }` inclusive frame range. |
+| `range` | `{ from, to }` inclusive frame range, whole numbers from 0 to `durationInFrames - 1`. Anything else throws. |
 | `format` | `"mp4"` (default) or `"webm"`. |
 | `mute` | Skip the audio track. |
 | `fonts` | Fonts for `fontFamily`-only text; `Font` nodes need none (see gotchas). |

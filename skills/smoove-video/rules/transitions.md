@@ -79,10 +79,10 @@ of scope for this skill.
 ## Timing
 
 `linearTiming({ durationInFrames })` is the default constant-rate progress
-curve. For a spring-driven transition, `springTiming({ config })` +
-`spring(...)`/`defaultSpringConfig`/`measureSpring(...)` (also from
-`@smoove/transitions`) give a physically-modeled progress curve instead of
-linear.
+curve. For a spring-driven transition, `springTiming({ config })` gives
+a physically-modeled progress curve instead of linear. To put a node on the
+same spring, use `spring` from `@smoove/core` (see
+[animation.md](animation.md)).
 
 See `rules/assets/transition-series.composition.ts` for a complete A→B
 example.
