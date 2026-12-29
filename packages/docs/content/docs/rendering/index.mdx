@@ -131,9 +131,10 @@ await renderComposition(comp, {
 ```
 
 Pass an `AbortSignal` to stop a render in flight. Aborting rejects the promise, ends the
-running video and audio requests, and tears down the encoder. It works the same way for
-`renderStill`, `renderFrames` and `renderToStream`. An image that is still loading keeps
-loading in the background, because a later render of the same composition needs it:
+running video, audio and image requests, and tears down the encoder. It works the same way
+for `renderStill`, `renderFrames` and `renderToStream`. You can render the same composition
+again afterwards. An image that was still loading is then loaded again. While another render
+of the same composition is running, image requests stay open until that one ends:
 
 ```ts
 const controller = new AbortController();
@@ -147,6 +148,10 @@ await renderComposition(comp, { output: "out.mp4", signal: controller.signal });
 A render fails when it can't read a video or a sound. For a file on a server, that is
 after four requests in a row that failed. A request also counts as failed when the
 server sends nothing for 30 seconds. A slow server that keeps sending is fine.
+
+An image that can't be loaded doesn't fail the render. The error is logged, and the image
+is left out of the video. An image request is sent once, and it also gives up when the
+server sends nothing for 30 seconds.
 
 A render that fails or is aborted leaves an existing file at `output` as it was. The
 video is written to a hidden file in the same folder, named `.smoove-<id>.tmp`, and moved

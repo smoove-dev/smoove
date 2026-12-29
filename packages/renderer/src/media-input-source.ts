@@ -196,8 +196,9 @@ export class MediaInput {
     if (!response.ok) {
       // Mediabunny would throw this one itself, also when nothing can catch it.
       await response.body?.cancel();
-      const { status, statusText } = response;
-      const message = `the server answered ${status} ${statusText}`.trim();
+      const { status } = response;
+      // Without the status text: the server can put anything in it.
+      const message = `the server answered ${status}`;
       const temporary = status >= 500 || status === 408 || status === 429;
       throw temporary ? new Error(message) : new FinalError(message);
     }
@@ -276,7 +277,7 @@ class FinalError extends Error {}
  * It counts steps instead of looking at the clock: while this process is busy, data
  * can arrive without anyone seeing it, and that time counts as one step at most.
  */
-async function notSilent<T>(data: Promise<T>, request: AbortController): Promise<T> {
+export async function notSilent<T>(data: Promise<T>, request: AbortController): Promise<T> {
   const limit = MediaInput.idleTimeout;
   let steps = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -295,7 +296,7 @@ async function notSilent<T>(data: Promise<T>, request: AbortController): Promise
 }
 
 /** `fetch` only says "fetch failed", and keeps the reason in `cause`. */
-function explain(error: unknown): string {
+export function explain(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   const { code, message } = (error.cause ?? {}) as { code?: string; message?: string };
   const reason = message || code;
@@ -307,11 +308,11 @@ function withoutSecrets(text: string): string {
   return text.replace(/https?:\/\/[^\s"'<>]+/gi, withoutQuery);
 }
 
-function isUrl(src: string): boolean {
+export function isUrl(src: string): boolean {
   return /^https?:\/\//i.test(src);
 }
 
-function withoutQuery(url: string): string {
+export function withoutQuery(url: string): string {
   if (!URL.canParse(url)) return "a URL that isn't valid";
   const { origin, pathname } = new URL(url);
   return origin + pathname;

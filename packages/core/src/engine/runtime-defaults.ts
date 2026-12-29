@@ -27,12 +27,18 @@ export type ImageCrossOrigin = "anonymous" | "use-credentials" | null;
 export type ImageLoadOptions = {
   /** Unset means `"anonymous"`. Loaders that don't run in a browser ignore it. */
   crossOrigin?: ImageCrossOrigin;
+  /**
+   * Set while rendering offline. It aborts when the render is canceled or the
+   * image is destroyed: end the request then. After a cancel, the next render loads
+   * the image again.
+   */
+  signal?: AbortSignal;
 };
 
 /**
  * Loads an image source string into a drawable. Defaults to the DOM `<img>`
- * loader. `options` is passed only when the `Image` sets one of them, so a
- * loader that takes `src` alone keeps working.
+ * loader. In a browser preview, `options` is passed only when the `Image` sets
+ * one of them. A loader that takes `src` alone always works.
  */
 export type ImageLoader = (src: string, options?: ImageLoadOptions) => Promise<LoadedImage>;
 

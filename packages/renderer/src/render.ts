@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { type Composition, isAudioNode, isVideoNode } from "@smoove/core";
 import Konva from "konva";
 import { Canvas } from "skia-canvas";
-import { abortError, cancelMedia, renderFrame, throwIfAborted } from "./abort.js";
+import { abortError, cancelVideos, renderFrame, startRender, throwIfAborted } from "./abort.js";
 import { mixAudio } from "./audio-mix.js";
 import { collectAudioTrack } from "./audio-track.js";
 import {
@@ -86,11 +86,13 @@ export async function* renderFrames(
   registerFonts(opts.fonts);
   const { from, to } = resolveRange(opts.range, comp.durationInFrames.get());
   comp.clearAudioAssets();
+  const endRender = startRender(comp, opts.signal);
   try {
     yield* framesBetween(comp, from, to, opts.signal);
   } finally {
+    endRender();
     // The loop can also stop between two frames.
-    if (opts.signal?.aborted) await cancelMedia(comp);
+    if (opts.signal?.aborted) await cancelVideos(comp);
   }
 }
 
@@ -107,7 +109,19 @@ async function runRender(
 ): Promise<Omit<RenderResult, "output">> {
   assertRendering(comp);
   registerFonts(opts.fonts);
+  const endRender = startRender(comp, opts.signal);
+  try {
+    return await encodeFrames(comp, opts, target);
+  } finally {
+    endRender();
+  }
+}
 
+async function encodeFrames(
+  comp: Composition,
+  opts: StreamOptions,
+  target: EncodeTarget,
+): Promise<Omit<RenderResult, "output">> {
   const fps = opts.fps ?? comp.fps;
   const fit: Fit = opts.fit ?? "contain";
   const native: Resolution = { width: comp.width(), height: comp.height() };
@@ -174,7 +188,7 @@ async function runRender(
       hasAudio,
     };
   } catch (err) {
-    if (opts.signal?.aborted) await cancelMedia(comp);
+    if (opts.signal?.aborted) await cancelVideos(comp);
     await encoder.cancel().catch(() => {});
     throw err;
   }
@@ -258,7 +272,12 @@ function fitCanvas(src: Canvas, target: Resolution, fit: Fit): Canvas {
 export async function renderStill(comp: Composition, opts: StillOptions): Promise<Buffer> {
   assertRendering(comp);
   registerFonts(opts.fonts);
-  await renderFrame(comp, opts.frame, opts.signal);
+  const endRender = startRender(comp, opts.signal);
+  try {
+    await renderFrame(comp, opts.frame, opts.signal);
+  } finally {
+    endRender();
+  }
   let canvas = capture(comp);
   if (opts.resolution) canvas = fitCanvas(canvas, opts.resolution, opts.fit ?? "contain");
   const buf =
