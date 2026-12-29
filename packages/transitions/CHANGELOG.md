@@ -1,5 +1,36 @@
 # @smoove/transitions
 
+## 0.9.0
+
+### Minor Changes
+
+- [#119](https://github.com/smoove-dev/smoove/pull/119) [`6037d66`](https://github.com/smoove-dev/smoove/commit/6037d665e5b9b71fe8a8a873a7f817b84ca9929f) Thanks [@shemi](https://github.com/shemi)! - Breaking: smoove no longer brings all of Konva with it. It imports Konva's core and
+  only the shapes your app uses, which makes browser bundles smaller. A small app
+  that imports only `@smoove/core` went from 83 KB to 60 KB, minified and gzipped,
+  and the starter template from 97 KB to 80 KB.
+
+  If your app uses `Konva.Transformer`, `Konva.Filters`, shapes on `window.Konva`, or
+  creates nodes from JSON, import Konva yourself, once, before you use them:
+
+  ```ts
+  import "konva";
+  ```
+
+  Apps that already have `import Konva from "konva"` need no change. They keep all of
+  Konva in their bundle.
+
+  In a `?comp-url` composition, a `konva/lib/...` import that the player's Konva
+  doesn't have, such as `Factory` or `SceneCanvas`, now fails the build. It used to
+  bundle a second Konva.
+
+  If your Vite config lists a smoove package in `optimizeDeps.exclude`, remove it.
+  In dev it would load a second copy of Konva.
+
+### Patch Changes
+
+- Updated dependencies [[`eb6712b`](https://github.com/smoove-dev/smoove/commit/eb6712b70014ac9c70de9b13483aef04be16b5be), [`455ccb3`](https://github.com/smoove-dev/smoove/commit/455ccb3e1c5d10681f0e987b845f2c05d938763e), [`6037d66`](https://github.com/smoove-dev/smoove/commit/6037d665e5b9b71fe8a8a873a7f817b84ca9929f)]:
+  - @smoove/core@0.9.0
+
 ## 0.8.0
 
 ### Patch Changes
