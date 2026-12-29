@@ -149,6 +149,7 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
         .then((img) => {
           this._source = img;
           this._img.image(img);
+          this._kmOriginBoxChanged();
           this._layoutImage();
           this.getLayer()?.batchDraw();
         })
@@ -156,8 +157,13 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
           console.error("[smoove] Image load failed:", err);
         });
     } else {
-      this._source = config.src;
-      this._img.image(config.src);
+      const { src } = config;
+      this._source = src;
+      this._img.image(src);
+      // An element may still be loading, with no size until it is done.
+      if (src?.naturalWidth === 0) {
+        src.addEventListener?.("load", () => this._kmOriginBoxChanged(), { once: true });
+      }
     }
 
     this._layoutImage();
@@ -240,6 +246,14 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   /** Measure this node's stage-space bounds — see {@link measureNode}. */
   measure(opts?: MeasureOptions): Measurement {
     return measureNode(this, opts);
+  }
+
+  /** @internal Without a full size the bitmap draws at its natural size, so measure that. */
+  override _kmOriginBox(): { x: number; y: number; width: number; height: number } {
+    const box = super._kmOriginBox();
+    if (box.width > 0 && box.height > 0) return box;
+    const { _img: img } = this;
+    return { x: img.x(), y: img.y(), width: img.width(), height: img.height() };
   }
 
   /** @internal */

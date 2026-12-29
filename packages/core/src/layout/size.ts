@@ -196,7 +196,7 @@ export function Sized<B extends NodeCtor>(Base: B): B & MixinCtor<SizedApi> {
     }
 
     /** @internal The box as last laid out: a transform read never starts a layout. */
-    _kmOriginBox(): { x: number; y: number; width: number; height: number } {
+    override _kmOriginBox(): { x: number; y: number; width: number; height: number } {
       enterLayout();
       try {
         if (this instanceof Konva.Shape) return this.getSelfRect();

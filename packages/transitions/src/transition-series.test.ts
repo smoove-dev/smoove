@@ -68,6 +68,28 @@ describe("the spring exports", () => {
   });
 });
 
+describe("springTiming with overshootClamping", () => {
+  const run = (options: transitions.SpringTimingOptions) => {
+    const timing = transitions.springTiming(options);
+    const length = timing.getDurationInFrames(30);
+    const progress = Array.from({ length: length + 1 }, (_, f) => timing.getProgress(f, 30));
+    return { length, max: Math.max(...progress), min: Math.min(...progress) };
+  };
+  const config = { overshootClamping: true };
+
+  it.each([{}, { durationInFrames: 40 }, { reverse: true }])("stays in range: %j", (options) => {
+    const clamped = run({ ...options, config });
+    expect(clamped.max).toBeLessThanOrEqual(1);
+    expect(clamped.min).toBeGreaterThanOrEqual(0);
+    const free = run(options);
+    expect(Math.max(free.max - 1, -free.min)).toBeGreaterThan(0.1);
+  });
+
+  it("ends when the spring arrives", () => {
+    expect(run({ config }).length).toBeLessThan(run({}).length);
+  });
+});
+
 describe("TransitionSeries — Tier B (GL) scene visibility", () => {
   beforeEach(() => setCompositorFactory(stubCompositor));
   afterEach(() => setCompositorFactory(null));

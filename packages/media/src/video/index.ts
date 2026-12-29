@@ -159,6 +159,7 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
     this._source.onReady(() => {
       const el = this._source.element;
       if (el) this._img.image(el);
+      this._kmOriginBoxChanged();
       this._layoutImage();
       this.getLayer()?.batchDraw();
     });
@@ -372,6 +373,14 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
     this._audioDriver = null;
     this._source.destroy();
     return super.destroy();
+  }
+
+  /** @internal Without a full size the frame draws at its natural size, so measure that. */
+  override _kmOriginBox(): { x: number; y: number; width: number; height: number } {
+    const box = super._kmOriginBox();
+    if (box.width > 0 && box.height > 0) return box;
+    const { _img: img } = this;
+    return { x: img.x(), y: img.y(), width: img.width(), height: img.height() };
   }
 
   /** @internal */

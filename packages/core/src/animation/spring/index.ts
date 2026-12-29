@@ -13,7 +13,10 @@ export type SpringOptions = {
   from?: number;
   /** Value the spring settles on. Default 1. */
   to?: number;
-  /** Stretch or squeeze the spring to settle in this many frames, not counting `delay`. */
+  /**
+   * Stretch or squeeze the spring to settle in this many frames, not counting
+   * `delay`. With 0 it jumps to its end value.
+   */
   durationInFrames?: number;
   /** How close to the target counts as settled. Default 0.005. See {@link measureSpring}. */
   durationRestThreshold?: number;
@@ -43,14 +46,31 @@ export function spring({
   reverse = false,
   delay = 0,
 }: SpringOptions): number {
+  const elapsed = frame - delay;
+  if (Number.isNaN(elapsed)) {
+    throw new TypeError(`spring: frame and delay must be numbers (got ${frame} and ${delay})`);
+  }
+  if (durationInFrames !== undefined && !(durationInFrames >= 0 && durationInFrames < Infinity)) {
+    throw new RangeError(`spring: durationInFrames must be 0 or more (got ${durationInFrames})`);
+  }
+  if (durationInFrames === 0) {
+    const [first, last] = reverse ? [to, from] : [from, to];
+    return elapsed < 0 ? first : last;
+  }
+
   const needsNatural = reverse || durationInFrames !== undefined;
   const naturalDuration = needsNatural
     ? measureSpring({ fps, config, threshold: durationRestThreshold })
     : undefined;
+  if (naturalDuration === Number.POSITIVE_INFINITY) {
+    throw new RangeError(
+      "spring: durationRestThreshold must be more than 0 with reverse or durationInFrames",
+    );
+  }
 
   // The delay comes off first, so `reverse` and `durationInFrames` see a spring
   // that starts at 0. Held there, or a reversed one would drift while it waits.
-  let frameToUse = Math.max(0, frame - delay);
+  let frameToUse = Math.max(0, elapsed);
   if (reverse) {
     const duration = durationInFrames ?? (naturalDuration as number);
     frameToUse = duration - frameToUse;

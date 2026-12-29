@@ -73,6 +73,9 @@ Konva's `offsetX` and `offsetY` still work. Without an `origin` they shift the
 node and also choose the point it turns around. With one, they only shift the
 node, and `origin` chooses the point.
 
+Konva's `Transformer` doesn't know about `origin`, so a node that has one jumps
+when you resize or rotate it with a `Transformer`. Leave `origin` off those nodes.
+
 ## Next steps
 
 - [Springs](/docs/spring): scale with a bounce, and stagger it with `delay`.

@@ -1,7 +1,7 @@
 import { Block, Composition, Flex, type Origin, Sequence, spring, Text } from "@smoove/core";
 
 /**
- * Three cards in a row pop in on the same spring, five frames apart. Each one
+ * Three cards in a row pop in on the same spring, ten frames apart. Each one
  * grows and turns around a different `origin`, and the row never moves.
  */
 const width = 1280;

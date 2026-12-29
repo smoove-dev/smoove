@@ -156,6 +156,45 @@ describe("origin", () => {
     expect(block.measure()).toEqual({ x: 115, y: 15, width: 30, height: 30 });
   });
 
+  describe("on an Image without a full size", () => {
+    const bitmap = (w: number, h: number) =>
+      Object.assign(Konva.Util.createCanvasElement(), {
+        ...{ width: w, height: h, naturalWidth: w, naturalHeight: h },
+      }) as never;
+
+    it.each([{}, { width: 200 }, { height: 10 }])("turns the drawn bitmap: %j", (size) => {
+      const image = new Image({ src: bitmap(80, 40), x: 100, y: 100, origin: "center", ...size });
+      mount(image);
+      expectPoint(at(image, 40, 20), 140, 120);
+      image.setAttrs({ scaleX: 3, scaleY: 0.5, rotation: 30 });
+      expectPoint(at(image, 40, 20), 140, 120);
+    });
+
+    it("picks the size up when the file loads", async () => {
+      let done: (img: never) => void = () => {};
+      const loader = () => new Promise<never>((resolve) => (done = resolve));
+      const image = new Image({ src: "a.png", loader, origin: "center", scaleX: 2, scaleY: 2 });
+      mount(image);
+      expectPoint(at(image, 0, 0), 0, 0);
+      done(bitmap(80, 40));
+      await new Promise((resolve) => setTimeout(resolve));
+      expectPoint(at(image, 40, 20), 40, 20);
+    });
+
+    it("picks the size up when an element it was given loads", () => {
+      let loaded = () => {};
+      const el = Object.assign(bitmap(0, 0) as unknown as HTMLImageElement, {
+        addEventListener: (_type: string, fn: () => void) => (loaded = fn),
+      });
+      const image = new Image({ src: el, origin: "right", scaleX: 2 });
+      mount(image);
+      expectPoint(at(image, 0, 0), 0, 0);
+      Object.assign(el, { width: 80, height: 40, naturalWidth: 80, naturalHeight: 40 });
+      loaded();
+      expectPoint(at(image, 80, 0), 80, 0);
+    });
+  });
+
   describe("in a Flex", () => {
     const build = (origin?: Origin) => {
       const kids = [
@@ -243,6 +282,20 @@ describe("origin", () => {
       expect(() => rect.setAttr("origin", bad)).toThrow(/^origin: expected/);
     }
     expect(rect.origin()).toBeUndefined();
+  });
+
+  it("rejects a very long string quickly, without repeating it", () => {
+    const rect = new Rect({ width: 10, height: 10 });
+    const start = performance.now();
+    let message = "";
+    try {
+      rect.setAttr("origin", ["1".repeat(200_000), 0]);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(message).toMatch(/^origin: expected/);
+    expect(message.length).toBeLessThan(250);
   });
 
   it("uses a group's own size, and says so when it has none", () => {

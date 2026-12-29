@@ -61,7 +61,7 @@ A negative `delay` starts the spring part of the way in.
 - `damping` is how quickly the motion dies down. A higher number bounces less. The default is 10.
 - `mass` is the weight. A higher number moves slower. The default is 1.
 - `stiffness` is how hard the spring pulls. A higher number moves faster. The default is 100.
-- `overshootClamping` stops the value at its target when set to `true`. The default is `false`.
+- `overshootClamping` stops the value at its target when set to `true`. It stays there, so the spring also settles sooner. The default is `false`.
 
 This one is quick and hardly bounces:
 
@@ -95,8 +95,9 @@ const settled = delay + measureSpring({ fps, config });
 ## Play it backwards
 
 `reverse: true` runs the curve from the end to the start, for an exit that
-mirrors the entrance. With a `delay`, the value stays at `to` until the delay is
-over, then moves back to `from`:
+mirrors the entrance. With a `delay`, the value first waits where the spring
+settles, which is very close to `to` but not exactly on it. When the delay is
+over, it moves back to `from`:
 
 ```ts
 const s = spring({ frame, fps, reverse: true, delay: 60 });

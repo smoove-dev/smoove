@@ -26,6 +26,10 @@ export interface OriginApi {
   origin(): Origin | undefined;
   /** Set the point scale and rotation turn around. `undefined` goes back to Konva's own. */
   origin(v: Origin | undefined): this;
+  /** @internal The box `origin` is measured on, in the node's own space. */
+  _kmOriginBox(): Box;
+  /** @internal Call when that box changes without an attribute write on the node. */
+  _kmOriginBoxChanged(): void;
 }
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -49,7 +53,7 @@ const KEYWORDS: Record<ObjectPosition, [Fraction, Fraction]> = {
 
 function parsePart(v: unknown): Fraction | null {
   if (typeof v === "number" && Number.isFinite(v)) return { of: "px", value: v };
-  if (typeof v !== "string" || !/^[-+]?(\d+\.?\d*|\.\d+)%$/.test(v)) return null;
+  if (typeof v !== "string" || !/^[-+]?(\d+(\.\d*)?|\.\d+)%$/.test(v)) return null;
   return { of: "size", value: Number.parseFloat(v) / 100 };
 }
 
@@ -60,8 +64,9 @@ function parseOrigin(v: unknown): [Fraction, Fraction] {
     const y = parsePart(v[1]);
     if (x && y) return [x, y];
   }
+  const got = String(JSON.stringify(v));
   throw new Error(
-    `origin: expected a side or corner such as "center" or "top left", or [x, y] in px or percent (got ${JSON.stringify(v)})`,
+    `origin: expected a side or corner such as "center" or "top left", or [x, y] in px or percent (got ${got.length > 60 ? `${got.slice(0, 60)}...` : got})`,
   );
 }
 
@@ -156,6 +161,11 @@ export function Originated<B extends NodeCtor>(Base: B): B & MixinCtor<OriginApi
       super._setAttr(key as string, val as never);
       if (key !== "origin" && this.attrs.origin === undefined) return;
       if (before === val && typeof val !== "object") return;
+      this._kmOriginBoxChanged();
+    }
+
+    /** @internal Drop the kept transforms that depend on the box. */
+    _kmOriginBoxChanged(): void {
       this._clearCache("transform");
       this._clearSelfAndDescendantCache("absoluteTransform");
     }
