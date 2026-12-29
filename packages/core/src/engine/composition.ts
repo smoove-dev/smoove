@@ -341,6 +341,7 @@ export class Composition<
   }
 
   override destroy(): this {
+    this._resumeOnReady = false;
     this._cancelTick();
     this._isPlaying.set(false);
     return super.destroy();
