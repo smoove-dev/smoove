@@ -369,6 +369,7 @@ const KONVA_FILTERS = new Set([
 
 /** The body of a module that reads `konva/lib/<name>` off `window.Konva`, or null. */
 function konvaModule(name: string): string | null {
+  if (name === "index") return "export default window.Konva;";
   if (name === "Core" || name === "Global") {
     return "export const Konva = window.Konva;\nexport default Konva;";
   }

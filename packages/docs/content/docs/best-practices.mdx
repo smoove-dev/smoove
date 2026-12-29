@@ -212,8 +212,10 @@ import "konva";
 Without that import, the error doesn't say what is missing. It can be "is not a
 constructor" for a shape or the transformer, or "Cannot read properties of
 undefined" for a filter. JSON fails more quietly: `Konva.Node.create` logs a
-warning and draws nothing for a shape your app hasn't loaded. That can happen only
-in the production build, because Vite's dev server loads every shape.
+warning and draws nothing for a shape your app hasn't loaded. A `Label` or a
+`Transformer` always needs the import. A shape that core wraps, such as `Star`,
+can work in Vite's dev server and still go missing in the production build,
+because dev loads every shape core has.
 
 **Why:** a smaller bundle, and nodes that take part in layout.
 

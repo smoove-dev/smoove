@@ -22,5 +22,9 @@ import "konva";
 Apps that already have `import Konva from "konva"` need no change. They keep all of
 Konva in their bundle.
 
+In a `?comp-url` composition, a `konva/lib/...` import that the player's Konva
+doesn't have, such as `Factory` or `SceneCanvas`, now fails the build. It used to
+bundle a second Konva.
+
 If your Vite config lists a smoove package in `optimizeDeps.exclude`, remove it.
 In dev it would load a second copy of Konva.

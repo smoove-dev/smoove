@@ -82,11 +82,12 @@ describe("?comp-url Konva", () => {
   it("takes Konva's classes and filters from the player's Konva", async () => {
     const code = await buildDemo(`import Konva from "konva";
 import Core from "konva/lib/Core.js";
+import Index from "konva/lib/index.js";
 import { Shape } from "konva/lib/Shape.js";
 import { Tag } from "konva/lib/shapes/Label.js";
 import { Image } from "konva/lib/shapes/Image";
 import { Blur } from "konva/lib/filters/Blur.js";
-export default [Konva.Group, Core.Group, Shape, Tag, Image, Blur];
+export default [Konva.Group, Core.Group, Index.Group, Shape, Tag, Image, Blur];
 `);
     const Konva = {
       Group: class {},
@@ -100,7 +101,7 @@ export default [Konva.Group, Core.Group, Shape, Tag, Image, Blur];
     try {
       const composition = await import(`data:text/javascript,${encodeURIComponent(code)}`);
       const { Group, Shape, Tag, Image, Filters } = Konva;
-      const expected = [Group, Group, Shape, Tag, Image, Filters.Blur];
+      const expected = [Group, Group, Group, Shape, Tag, Image, Filters.Blur];
       expect(composition.default).toHaveLength(expected.length);
       for (const [i, value] of expected.entries()) expect(composition.default[i]).toBe(value);
     } finally {
