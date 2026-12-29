@@ -1,8 +1,9 @@
 import type { Environment, VideoSource, VideoSourceFactory } from "@smoove/core";
-import { type VideoSample, VideoSampleSink } from "mediabunny";
+import type { InputVideoTrack, VideoSample } from "mediabunny";
 import { Canvas, ImageData, type CanvasRenderingContext2D as SkiaContext } from "skia-canvas";
 import { MediaInput } from "./media-input-source.js";
 import { loadServerMedia } from "./media-server.js";
+import { type StoppableSamples, stoppableSamples } from "./stoppable-samples.js";
 
 type SeekMode = "precise" | "fast";
 
@@ -41,7 +42,7 @@ export class MediabunnyVideoSource implements VideoSource {
 
   private _media: MediaInput | null = null;
 
-  private _sink: VideoSampleSink | null = null;
+  private _track: InputVideoTrack | null = null;
 
   private _ready = false;
   private _disposed = false;
@@ -56,6 +57,8 @@ export class MediabunnyVideoSource implements VideoSource {
   private _firstTs = 0;
 
   private _iter: AsyncGenerator<VideoSample, void, unknown> | null = null;
+  /** Decodes for {@link _iter}. */
+  private _decoding: StoppableSamples | null = null;
   private _next: VideoSample | null = null;
   private _curTs = Number.NEGATIVE_INFINITY;
 
@@ -84,6 +87,7 @@ export class MediabunnyVideoSource implements VideoSource {
     try {
       await this._open(media);
     } catch (err) {
+      this._dropIterator();
       media.dispose();
       throw err;
     }
@@ -113,7 +117,7 @@ export class MediabunnyVideoSource implements VideoSource {
 
     this._canvas = new Canvas(w, h);
     this._ctx = this._canvas.getContext("2d");
-    this._sink = new VideoSampleSink(track);
+    this._track = track;
 
     await this._satisfy(this._firstTs);
     if (this._disposed) return;
@@ -201,7 +205,7 @@ export class MediabunnyVideoSource implements VideoSource {
 
   /** Land the owned canvas on the last frame whose start timestamp is <= `t`. */
   private async _satisfy(t: number): Promise<void> {
-    if (!this._sink) return;
+    if (!this._track) return;
     if (t < this._curTs - SAME_FRAME_EPS || t > this._curTs + BIGGEST_FORWARD_JUMP || !this._iter) {
       await this._restartIterator(t);
     }
@@ -219,8 +223,9 @@ export class MediabunnyVideoSource implements VideoSource {
   private async _restartIterator(t: number): Promise<void> {
     await this._iter?.return();
     this._dropIterator();
-    if (this._sink && this._media) {
-      this._iter = this._media.each(this._sink.samples(Math.max(0, t)));
+    if (this._track && this._media) {
+      this._decoding = stoppableSamples(this._track, Math.max(0, t));
+      this._iter = this._media.each(this._decoding.samples);
     }
     const first = await this._pull();
     if (first) await this._draw(first);
@@ -228,6 +233,8 @@ export class MediabunnyVideoSource implements VideoSource {
 
   private _dropIterator(): void {
     this._iter = null;
+    this._decoding?.stop();
+    this._decoding = null;
     this._next?.close();
     this._next = null;
     this._curTs = Number.NEGATIVE_INFINITY;
@@ -294,13 +301,11 @@ export class MediabunnyVideoSource implements VideoSource {
   destroy(): void {
     this._disposed = true;
     void this._iter?.return();
-    this._iter = null;
-    this._next?.close();
-    this._next = null;
+    this._dropIterator();
     this._media?.dispose();
     this._media = null;
 
-    this._sink = null;
+    this._track = null;
     this._canvas = null;
     this._ctx = null;
     this._scratch = null;
