@@ -7,7 +7,8 @@ import {
   type ObjectPosition,
   TICK_MARK,
 } from "@smoove/core";
-import Konva from "konva";
+import type Konva from "konva";
+import { Shape as KonvaShape } from "konva/lib/Shape.js";
 import {
   getDefaultLottieEngineFactory,
   type LottieEngine,
@@ -82,7 +83,7 @@ function roundRectPath(
   ctx.closePath();
 }
 
-const LottieBase = FlexShape<Konva.Shape, LottieConfig>(Konva.Shape);
+const LottieBase = FlexShape<Konva.Shape, LottieConfig>(KonvaShape);
 
 /**
  * A Lottie animation on the composition's clock. The engine rasterizes into an

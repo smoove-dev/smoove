@@ -1,4 +1,4 @@
-import Konva from "konva";
+import Konva from "../../konva.js";
 
 /** Konva.Text internals used for metric extraction (same pattern as text.ts). */
 type KonvaTextMetricsSource = Konva.Text & {

@@ -1,5 +1,5 @@
-import Konva from "konva";
 import type { Context } from "konva/lib/Context.js";
+import Konva from "../../konva.js";
 import type { LineText } from "./line-text.js";
 
 /** Part of a laid-out text, drawn again with its own opacity or color. */

@@ -1,10 +1,12 @@
 import Konva from "konva";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composition } from "../engine/composition.js";
+import type { LoadedImage } from "../engine/runtime-defaults.js";
 import { Sequence } from "../engine/sequence.js";
 import { Block } from "./block.js";
 import { Flex } from "./flex/flex.js";
 import type { FlexConfig } from "./flex/types.js";
+import { Image } from "./image.js";
 import {
   Arc,
   Circle,
@@ -195,5 +197,72 @@ describe("a shape's own size", () => {
     const wider = ellipse.clone({ radiusX: 50, flexGrow: 0 }) as Ellipse;
     row(wider);
     expect(wider.radiusX()).toBe(50);
+  });
+});
+
+describe("an image that loads late, next to a shape", () => {
+  beforeEach(() => {
+    // What a server renderer sets before anything is constructed.
+    vi.stubGlobal("__KONVA_MOTION_RENDERING__", true);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** A shape beside an unsized 60x40 image, in a composition of 10 frames. */
+  function film(name: string, layout: string) {
+    const canvas = Konva.Util.createCanvasElement();
+    canvas.width = 60;
+    canvas.height = 40;
+    Object.defineProperty(canvas, "naturalWidth", { value: 60 });
+    Object.defineProperty(canvas, "naturalHeight", { value: 40 });
+    let load = () => {};
+    const loader = () =>
+      new Promise<LoadedImage>((resolve) => {
+        load = () => resolve(canvas as unknown as LoadedImage);
+      });
+    const { root, box, shape } = scene(name, layout);
+    box.add(new Image({ src: "a", loader }));
+    const comp = new Composition({
+      id: "late-image",
+      width: 400,
+      height: 300,
+      fps: 30,
+      durationInFrames: 10,
+    });
+    const seq = new Sequence();
+    seq.add(root);
+    comp.add(seq);
+    return { comp, root, shape, load: () => load() };
+  }
+
+  it.each(cases)("gives every frame the same layout: %s, %s", async (name, layout) => {
+    const { comp, root, load } = film(name, layout);
+    const frame = comp.renderFrame(0);
+    load();
+    await frame;
+    const first = geometry(root);
+    await comp.renderFrame(1);
+    expect(geometry(root)).toEqual(first);
+    comp.destroy();
+  });
+
+  it.each(["Rect", "Konva.Rect"])("keeps a width set after layout: %s", async (name) => {
+    const { comp, root, shape, load } = film(name, "growing in a row");
+    let set = true;
+    comp.on("time", () => {
+      if (set) shape.width(33);
+    });
+    const first = comp.renderFrame(0);
+    load();
+    await first;
+    expect(shape.attrs.width).toBe(33);
+
+    // From here on it is the size the shape has of its own.
+    set = false;
+    shape.setAttr("flexGrow", 0);
+    root.computeLayout();
+    expect(shape.attrs.width).toBe(33);
+    comp.destroy();
   });
 });

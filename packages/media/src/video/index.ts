@@ -28,7 +28,9 @@ import {
   Sized,
   VIDEO_MARK,
 } from "@smoove/core";
-import Konva from "konva";
+import type Konva from "konva";
+import { Group as KonvaGroup } from "konva/lib/Group.js";
+import { Image as KonvaImage } from "konva/lib/shapes/Image.js";
 import type { AudioDriver, AudioDriverContext } from "../audio/audio-driver.js";
 import { PreviewAudioDriver } from "../audio/audio-for-preview.js";
 import { RenderingAudioDriver } from "../audio/audio-for-rendering.js";
@@ -72,7 +74,7 @@ function pickKonvaConfig(config: VideoConfig): Konva.GroupConfig {
  * driven by the composition's frame clock. Picks a {@link RenderingVideoDriver}
  * or {@link PreviewVideoDriver} based on the composition's {@link Environment}.
  */
-export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutNode {
+export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNode {
   readonly _kmRole = "leaf" as const;
   /** Human label for mixer UIs — `config.name`, falling back to `config.src`. */
   readonly label: string;
@@ -117,7 +119,7 @@ export class Video extends Sized(Konva.Group) implements AudioChannel, KMLayoutN
     this.volume = this._volume;
     this.muted = this._muted;
 
-    this._img = new Konva.Image({ image: undefined, listening: false });
+    this._img = new KonvaImage({ image: undefined, listening: false });
     super.add(this._img);
 
     this.setAttrs({

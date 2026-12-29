@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { type Composition, isAudioNode, isVideoNode } from "@smoove/core";
 import Konva from "konva";
 import { Canvas } from "skia-canvas";
-import { abortError, cancelVideos, renderFrame, startRender, throwIfAborted } from "./abort.js";
+import { abortError, renderFrame, startRender, throwIfAborted, videosStopped } from "./abort.js";
 import { mixAudio } from "./audio-mix.js";
 import { collectAudioTrack } from "./audio-track.js";
 import {
@@ -74,25 +74,40 @@ async function* framesBetween(
   }
 }
 
+/** Ends the render of a generator that was dropped halfway, once it is garbage. */
+const dropped = new FinalizationRegistry<{ end?: () => void }>((render) => render.end?.());
+
 /**
  * The render primitive: yields raw RGBA frames at the composition's native size.
  * Build custom encoders / GIFs / image sequences on top of this.
  */
-export async function* renderFrames(
+export function renderFrames(
   comp: Composition,
   opts: FrameOptions = {},
+): AsyncGenerator<RenderedFrame> {
+  const render = {};
+  const frames = generateFrames(comp, opts, render);
+  dropped.register(frames, render);
+  return frames;
+}
+
+async function* generateFrames(
+  comp: Composition,
+  opts: FrameOptions,
+  render: { end?: () => void },
 ): AsyncGenerator<RenderedFrame> {
   assertRendering(comp);
   registerFonts(opts.fonts);
   const { from, to } = resolveRange(opts.range, comp.durationInFrames.get());
   comp.clearAudioAssets();
   const endRender = startRender(comp, opts.signal);
+  render.end = endRender;
   try {
     yield* framesBetween(comp, from, to, opts.signal);
   } finally {
     endRender();
     // The loop can also stop between two frames.
-    if (opts.signal?.aborted) await cancelVideos(comp);
+    if (opts.signal?.aborted) await videosStopped(comp);
   }
 }
 
@@ -188,7 +203,7 @@ async function encodeFrames(
       hasAudio,
     };
   } catch (err) {
-    if (opts.signal?.aborted) await cancelVideos(comp);
+    if (opts.signal?.aborted) await videosStopped(comp);
     await encoder.cancel().catch(() => {});
     throw err;
   }

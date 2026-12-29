@@ -60,7 +60,7 @@ export class RenderingVideoDriver implements VideoDriver {
   /** Keep `renderFrame()` waiting for a seek, and fail it when the seek fails. */
   private _hold(seek: Promise<void>, mediaTime: number): void {
     const { comp } = this.ctx;
-    const handle = comp.delayRender(`seek video -> ${mediaTime.toFixed(4)}s`);
+    const handle = comp._kmDelayFrame(`seek video -> ${mediaTime.toFixed(4)}s`);
     this._handles.add(handle);
     // After a dispose the handle is gone already, and both of these do nothing.
     seek.then(

@@ -12,7 +12,8 @@ import {
   Sequence,
   type SequenceProvider,
 } from "@smoove/core";
-import Konva from "konva";
+import type Konva from "konva";
+import { Image as KonvaImage } from "konva/lib/shapes/Image.js";
 import { fade } from "./presentations/fade.js";
 import type { Presentation, PresentationDims, Timing } from "./types.js";
 
@@ -351,7 +352,7 @@ export class TransitionSeries implements SequenceProvider, MarkerSource {
         const d = incoming.duration;
         if (outgoingSeq) {
           const overlay = new Sequence({ from: place.from, durationInFrames: d });
-          const image = new Konva.Image({
+          const image = new KonvaImage({
             x: 0,
             y: 0,
             width: dims.width,

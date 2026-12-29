@@ -133,8 +133,9 @@ await renderComposition(comp, {
 Pass an `AbortSignal` to stop a render in flight. Aborting rejects the promise, ends the
 running video, audio and image requests, and tears down the encoder. It works the same way
 for `renderStill`, `renderFrames` and `renderToStream`. You can render the same composition
-again afterwards. An image that was still loading is then loaded again. While another render
-of the same composition is running, image requests stay open until that one ends:
+again afterwards. An image or a video that was still loading is then loaded again. While
+another render of the same composition is running, image and video requests stay open until
+that one ends:
 
 ```ts
 const controller = new AbortController();
@@ -207,6 +208,12 @@ for await (const { index, frame, data, width, height } of renderFrames(comp, { r
   // data is a width * height * 4 byte RGBA Buffer
 }
 ```
+
+A `for await` loop ends the render for you, also when you `break` out of it. If you call
+`next()` yourself, keep going until it gives `done: true`, which is one call after the last
+frame, or call `return()` on the generator. Otherwise it counts as a render that is still
+running, and aborting another render of the same composition doesn't end its image and video
+requests.
 
 Frames don't need the video encoder, so this also runs on Node 20 and on Alpine. See
 [Requirements](/docs/rendering/install#requirements).

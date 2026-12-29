@@ -1,4 +1,4 @@
-import Konva from "konva";
+import Konva from "../konva.js";
 import { FONT_MARK, MEDIA_MARK } from "../markers.js";
 import type { AudioAsset } from "../media/audio/asset.js";
 import { type AudioChannel, AudioMixer } from "../media/audio/mixer.js";
@@ -150,6 +150,8 @@ export class Composition<
   // before a rendered frame is captured (Remotion's delayRender model).
   private readonly _renderHandles = new Set<number>();
   private _nextHandle = 0;
+  // Collects the handles that belong to the frame which is drawn right now.
+  private _frameHandles: Set<number> | null = null;
   // Handles that ended in an error, kept until the frame they hold is done.
   private readonly _renderErrors = new Map<number, unknown>();
   private _renderWaiters: Array<(errors: ReadonlyMap<number, unknown>) => void> = [];
@@ -557,6 +559,17 @@ export class Composition<
     }
   }
 
+  /**
+   * @internal {@link delayRender} for something that every frame which needs it waits
+   * for with a handle of its own, such as an image or a video. So the frame that is
+   * drawn now can release this one when nobody wants that frame any more.
+   */
+  _kmDelayFrame(label: string): number {
+    const handle = this.delayRender(label);
+    this._frameHandles?.add(handle);
+    return handle;
+  }
+
   /** @internal Clear a {@link delayRender} handle and make its `renderFrame()` reject. */
   _kmFailRender(handle: number, error: unknown): void {
     if (!this._renderHandles.has(handle)) return;
@@ -566,11 +579,36 @@ export class Composition<
 
   /**
    * Apply a frame and wait until all {@link delayRender} handles registered
-   * during that application clear. Rejects when the frame can't be drawn, for
-   * example because a video on it failed to load. This is the offline / server
-   * render entrypoint — e.g. `for (f) { await comp.renderFrame(f); capture(); }`.
+   * during that application clear, then lay out again what changed size
+   * meanwhile. Updaters run once, before the wait. Rejects when the frame can't
+   * be drawn, for example because a video on it failed to load. This is the
+   * offline / server render entrypoint — e.g. `for (f) { await comp.renderFrame(f); capture(); }`.
    */
   async renderFrame(target: number): Promise<void> {
+    return this._kmStartFrame(target).done;
+  }
+
+  /**
+   * @internal {@link renderFrame} for a caller that may stop wanting the frame.
+   * `giveUp` releases its {@link _kmDelayFrame} handles and forgets their errors, so they
+   * don't hold or fail the frames of other renders. Other handles stay: a font, say, is
+   * loaded once for all frames.
+   */
+  _kmStartFrame(target: number): { done: Promise<void>; giveUp: () => void } {
+    const handles = new Set<number>();
+    this._frameHandles = handles;
+    const done = this._drawFrame(target);
+    this._frameHandles = null;
+    const giveUp = () => {
+      // All errors first: releasing a handle can end the wait of another render's frame,
+      // which would then fail with an error that is still here.
+      for (const handle of handles) this._renderErrors.delete(handle);
+      for (const handle of handles) this.continueRender(handle);
+    };
+    return { done, giveUp };
+  }
+
+  private async _drawFrame(target: number): Promise<void> {
     const clamped = Math.max(0, Math.min(this.durationInFrames.get() - 1, Math.floor(target)));
     this._frame.set(clamped);
     const firstHandle = this._nextHandle;
@@ -582,6 +620,11 @@ export class Composition<
     });
     // A handle from before this call held some other frame: not this one's error.
     for (const [handle, error] of errors) if (handle >= firstHandle) throw error;
+    // An image or a font that loaded while the frame waited changed what layout
+    // measures. Updaters don't run again: one may do more than set attributes.
+    for (const child of this.getChildren()) {
+      if (child instanceof Sequence) child._kmLayOutAgain();
+    }
   }
 
   /**

@@ -1,9 +1,17 @@
-import Konva from "konva";
+import type Konva from "../../konva.js";
+import { isKonvaImage, isKonvaText } from "../../konva.js";
 import { isKMLayoutNode, type KMLayoutNode, type LayoutBox, ownDirection } from "../contract.js";
 import { declaredHeight, declaredWidth, withOwnGeometry } from "../size.js";
 import { fontVersion } from "../text/font-version.js";
 import { imageSize, normalizeEdges } from "./engine.js";
 import type { EdgeValue, FlexChildProps, FlexProps } from "./types.js";
+
+/** A node, the box layout computed for it, and the attributes it had once placed there. */
+export type PlacedNode = {
+  konva: Konva.Node;
+  box: LayoutBox;
+  wrote?: { x?: number; y?: number; width?: number; height?: number };
+};
 
 /**
  * Skipping a layout that would come out the same.
@@ -25,7 +33,7 @@ export class LayoutRecord {
   /** How many times flexily ran for this root. See {@link layoutVersion}. */
   version = 0;
   /** What the last layout computed, or null when it can't be reused. */
-  boxes: { konva: Konva.Node; box: LayoutBox }[] | null = null;
+  boxes: PlacedNode[] | null = null;
   width = 0;
   height = 0;
 
@@ -152,7 +160,7 @@ function readChild(record: LayoutRecord, child: Konva.Node, parentRtl: boolean):
     } else {
       record.noteUnknown();
     }
-  } else if (child instanceof Konva.Text) {
+  } else if (isKonvaText(child)) {
     note(child.text());
     note(child.fontSize());
     note(child.fontFamily());
@@ -164,7 +172,7 @@ function readChild(record: LayoutRecord, child: Konva.Node, parentRtl: boolean):
     note(child.wrap());
     note(child.ellipsis());
     note(child.attrs.height);
-  } else if (child instanceof Konva.Image) {
+  } else if (isKonvaImage(child)) {
     const size = imageSize(child);
     note(size.width);
     note(size.height);

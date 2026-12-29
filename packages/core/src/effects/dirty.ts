@@ -1,5 +1,5 @@
-import Konva from "konva";
 import type { GlUniforms } from "../gl/types.js";
+import Konva from "../konva.js";
 
 const VERSION = Symbol("smoove.fx.contentVersion");
 

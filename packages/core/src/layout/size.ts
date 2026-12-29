@@ -1,6 +1,6 @@
-import Konva from "konva";
 import { isDerivedWrite, withDerivedWrites } from "../effects/dirty.js";
 import { structureVersion } from "../engine/structure.js";
+import Konva from "../konva.js";
 import type { SizeInput, SizeValue } from "./flex/types.js";
 import { type OriginApi, Originated } from "./origin.js";
 
