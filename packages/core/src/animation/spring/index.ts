@@ -30,6 +30,12 @@ export type SpringOptions = {
   delay?: number;
 };
 
+/** A bad value for an error message, cut short. */
+function brief(v: unknown): string {
+  const text = String(v);
+  return text.length > 60 ? `${text.slice(0, 60)}...` : text;
+}
+
 /**
  * Sample a physics spring at `frame`. Returns a value animating `from → to`.
  * Ported from Remotion's `spring()`. When `durationInFrames` or `reverse` is
@@ -48,10 +54,14 @@ export function spring({
 }: SpringOptions): number {
   const elapsed = frame - delay;
   if (Number.isNaN(elapsed)) {
-    throw new TypeError(`spring: frame and delay must be numbers (got ${frame} and ${delay})`);
+    throw new TypeError(
+      `spring: frame and delay must be numbers (got ${brief(frame)} and ${brief(delay)})`,
+    );
   }
   if (durationInFrames !== undefined && !(durationInFrames >= 0 && durationInFrames < Infinity)) {
-    throw new RangeError(`spring: durationInFrames must be 0 or more (got ${durationInFrames})`);
+    throw new RangeError(
+      `spring: durationInFrames must be a finite number, 0 or more (got ${brief(durationInFrames)})`,
+    );
   }
   if (durationInFrames === 0) {
     const [first, last] = reverse ? [to, from] : [from, to];

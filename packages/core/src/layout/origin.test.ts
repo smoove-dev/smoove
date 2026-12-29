@@ -193,6 +193,20 @@ describe("origin", () => {
       loaded();
       expectPoint(at(image, 80, 0), 80, 0);
     });
+
+    it("lets go of an element that never loads when destroyed", () => {
+      const listeners = new Set<unknown>();
+      const el = Object.assign(bitmap(0, 0) as unknown as HTMLImageElement, {
+        addEventListener: (_type: string, fn: unknown) => listeners.add(fn),
+        removeEventListener: (_type: string, fn: unknown) => listeners.delete(fn),
+      });
+      const group = new Group();
+      const image = new Image({ src: el, origin: "center" });
+      group.add(image);
+      expect(listeners.size).toBeGreaterThan(0);
+      group.destroy();
+      expect(listeners.size).toBe(0);
+    });
   });
 
   describe("in a Flex", () => {

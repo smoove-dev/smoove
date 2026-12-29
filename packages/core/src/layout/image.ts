@@ -106,6 +106,8 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   private _loadPromise: Promise<void> | null = null;
   /** Guards the one-time render gate registered on first tick. */
   private _renderGated = false;
+  /** Stops waiting for an element that had no size yet. */
+  private _stopWaiting: (() => void) | null = null;
 
   constructor(config: ImageConfig) {
     super(pickKonvaConfig(config));
@@ -162,7 +164,9 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
       this._img.image(src);
       // An element may still be loading, with no size until it is done.
       if (src?.naturalWidth === 0) {
-        src.addEventListener?.("load", () => this._kmOriginBoxChanged(), { once: true });
+        const onLoad = () => this._kmOriginBoxChanged();
+        src.addEventListener?.("load", onLoad, { once: true });
+        this._stopWaiting = () => src.removeEventListener?.("load", onLoad);
       }
     }
 
@@ -187,6 +191,13 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
 
   /** @internal — called by `Sequence` when it goes out of range. */
   _kmDeactivate(): void {}
+
+  /** The element belongs to the caller and may never load, so it must not keep this node. */
+  override destroy(): this {
+    this._stopWaiting?.();
+    this._stopWaiting = null;
+    return super.destroy();
+  }
 
   /** @internal — {@link KMLayoutNode}: size from explicit width/height (cover/contain handle the rest). */
   _kmMeasure(node: FlexilyNode): void {

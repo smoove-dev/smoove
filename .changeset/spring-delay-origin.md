@@ -22,4 +22,6 @@ card.scale({ x: s, y: s });
 
 `config.overshootClamping` now works. It was accepted and ignored before. With `true`, a `spring` or `springTiming` stops at its target the first time it gets there. It also settles sooner, so a `springTiming` that sets it without a `durationInFrames` makes a shorter transition than before.
 
-A reversed `spring` now also holds its first value on frames before 0. A `durationInFrames` of 0 jumps to the end value, and values that made `spring` hang, such as a `durationRestThreshold` of 0 with `reverse`, now throw an error that names the option.
+A reversed `spring` now also holds its first value on frames before 0. A `durationInFrames` of 0 jumps to the end value.
+
+`spring` now throws an error that names the option when it can't work with a value. A `durationRestThreshold` of 0 with `reverse` or `durationInFrames` used to hang. A `frame` of `NaN`, and a `durationInFrames` that is negative, `NaN` or infinite, used to return a number.

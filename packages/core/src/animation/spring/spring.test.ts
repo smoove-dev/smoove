@@ -127,4 +127,9 @@ describe("spring at the limits", () => {
   ])("throws on %j", (opts, message) => {
     expect(() => spring({ frame: 5, fps, ...opts })).toThrow(message);
   });
+
+  it.each(["frame", "delay", "durationInFrames"])("cuts a long bad %s short", (key) => {
+    const bad = { frame: 5, fps, [key]: "x".repeat(10_000) } as SpringOptions;
+    expect(() => spring(bad)).toThrow(/^spring: .{1,200}$/);
+  });
 });
