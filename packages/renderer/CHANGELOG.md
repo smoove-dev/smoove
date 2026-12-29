@@ -1,5 +1,21 @@
 # @smoove/renderer
 
+## 0.9.0
+
+### Patch Changes
+
+- [#116](https://github.com/smoove-dev/smoove/pull/116) [`999e1ea`](https://github.com/smoove-dev/smoove/commit/999e1ea3980509feddba4b1ad10dd58a457dacfe) Thanks [@shemi](https://github.com/shemi)! - A video or sound that is destroyed, or whose render is aborted, while its local file is still opening now closes that file. This includes the loudness analysis of an `Audio` with `introspect`. Before, the file stayed open, so a render server that runs for a long time could run out of file handles.
+
+- [#117](https://github.com/smoove-dev/smoove/pull/117) [`455ccb3`](https://github.com/smoove-dev/smoove/commit/455ccb3e1c5d10681f0e987b845f2c05d938763e) Thanks [@shemi](https://github.com/shemi)! - Aborting a render no longer breaks other renders of the same composition that show a video. They used to fail with "render aborted" too. Now the video requests stay open until the last of those renders ends. A render that starts right after the abort works as well.
+
+  A render also no longer waits for the videos and images of another render that was aborted, unless it shows them itself.
+
+  A `renderFrames` generator that you started and then dropped no longer keeps its composition in memory through the `signal` you passed. It stops counting as a running render once it is garbage collected.
+
+- Updated dependencies [[`eb6712b`](https://github.com/smoove-dev/smoove/commit/eb6712b70014ac9c70de9b13483aef04be16b5be), [`455ccb3`](https://github.com/smoove-dev/smoove/commit/455ccb3e1c5d10681f0e987b845f2c05d938763e), [`6037d66`](https://github.com/smoove-dev/smoove/commit/6037d665e5b9b71fe8a8a873a7f817b84ca9929f)]:
+  - @smoove/core@0.9.0
+  - @smoove/transitions@0.9.0
+
 ## 0.8.0
 
 ### Minor Changes
