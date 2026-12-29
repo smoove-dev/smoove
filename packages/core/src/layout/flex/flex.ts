@@ -21,9 +21,11 @@ import {
   declaredWidth,
   enterLayout,
   exitLayout,
+  fitToBox,
   markLaidOut,
   Sized,
   type SizedApi,
+  withOwnGeometry,
 } from "../size.js";
 import {
   applyChildProps,
@@ -197,7 +199,7 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
     record.version += 1;
 
     const ref: ContainerRef = { group, attrs: group.attrs as FlexProps, rtl };
-    const laidOut = arrange(ref, { width: w, height: h }, h !== undefined, new Map());
+    const laidOut = arrangeRoot(ref, { width: w, height: h });
     record.width = laidOut.width;
     record.height = laidOut.height;
     group._kmBoxWidth(record.width);
@@ -213,6 +215,50 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
     exitLayout();
   }
   markLaidOut(group);
+}
+
+/**
+ * Lay out a root. A shape with one radius is as wide as its height makes it, and
+ * a column only settles heights once the widths are in. So when a column resized
+ * one, lay out once more with the width it is drawn at.
+ *
+ * Never more than once. What the new widths move, such as text that wraps
+ * elsewhere, can change a height again. The shape then stays at the height its
+ * width was taken from, or it would cover its neighbours.
+ */
+function arrangeRoot(ref: ContainerRef, size: Size): LaidOut {
+  const definite = size.height !== undefined;
+  const first = arrange(ref, size, definite, { sizes: new Map(), drawn: null });
+  const drawn: Drawn = new Map();
+  let resized = false;
+  for (const { konva, box } of first.boxes) {
+    const width = isKMLayoutNode(konva) ? konva._kmDrawnWidth?.(box.height) : undefined;
+    if (!width) continue;
+    drawn.set(konva, { width: width.drawn, height: box.height });
+    if (width.drawn !== width.own) resized = true;
+  }
+  if (!resized) return first;
+  const second = arrange(ref, size, definite, { sizes: new Map(), drawn });
+  for (const { konva, box } of second.boxes) {
+    const at = drawn.get(konva);
+    if (!at) continue;
+    box.height = Math.min(box.height, at.height);
+    if (box.height < at.height) alignNarrower(konva, box);
+  }
+  return second;
+}
+
+/** Line up a round shape that came out lower, and so narrower, than the width kept for it. */
+function alignNarrower(konva: Konva.Node, box: LayoutBox): void {
+  const parent = konva.getParent();
+  const width = isKMLayoutNode(konva) ? konva._kmDrawnWidth?.(box.height)?.drawn : undefined;
+  if (!parent || !width || !isColumn(parent.attrs)) return;
+  const { alignSelf } = konva.attrs as FlexChildProps;
+  const align = alignSelf && alignSelf !== "auto" ? alignSelf : parent.attrs.alignItems;
+  const share = align === "center" ? 0.5 : align === "flex-end" ? 1 : 0;
+  const before = resolveDirection(parent) === "rtl" ? 1 - share : share;
+  box.left += Math.round((box.width - width) * before);
+  box.width = width;
 }
 
 /** Whether {@link layOutAgain} runs. */
@@ -288,8 +334,16 @@ type ContainerRef = { group: Konva.Container; attrs: ParentRef["attrs"]; rtl: bo
 /** What a container came out as. The boxes are relative to the container each node is in. */
 type LaidOut = { width: number; height: number; boxes: PlacedNode[] };
 
-/** Sizes of wrapping containers measured during one layout, by container and room. */
-type Measured = Map<Konva.Node, Map<string, { width: number; height: number }>>;
+/** The width each round shape is drawn at, and the height that came from. */
+type Drawn = Map<Konva.Node, { width: number; height: number }>;
+
+/** What one pass over a root knows already. */
+type Measured = {
+  /** Sizes of wrapping containers, by container and room. */
+  sizes: Map<Konva.Node, Map<string, { width: number; height: number }>>;
+  /** Set in the second pass. See {@link arrangeRoot}. */
+  drawn: Drawn | null;
+};
 
 /**
  * A wrapping container inside another layout. That layout only sees `content`,
@@ -325,6 +379,7 @@ function arrange(ref: ContainerRef, size: Size, definite: boolean, measured: Mea
     attrs: ref.attrs,
     rtl: ref.rtl,
   });
+  setDrawnWidths(tree);
   settle(tree);
   const width = tree.root.getComputedWidth();
   const boxes = collectBoxes(tree, width);
@@ -339,6 +394,15 @@ function createTree(ref: ContainerRef, size: Size, measured: Measured): Tree {
   if (size.width !== undefined) root.setWidth(size.width);
   if (size.height !== undefined) root.setHeight(size.height);
   return { root, size, pairs: [], wraps: [], measured };
+}
+
+/** Make room for round shapes at the width they are drawn at. See {@link arrangeRoot}. */
+function setDrawnWidths({ pairs, measured }: Tree): void {
+  if (!measured.drawn) return;
+  for (const { konva, flex } of pairs) {
+    const at = measured.drawn.get(konva);
+    if (at) flex.setWidth(Math.max(0, at.width));
+  }
 }
 
 /** Run flexily until every percentage and every wrapping container has its size. */
@@ -501,6 +565,7 @@ function arrangeLines(
     const shares: Size = { [cross]: strip && column ? strip.of : crossBase };
     if (mainRoom === undefined || (column && !definite)) shares[main] = undefined;
     buildChildren(items, pairs, tree.wraps, { flex: root, attrs, rtl: ref.rtl, line: shares });
+    setDrawnWidths(tree);
     for (const pair of pairs) {
       if (pair.parent.flex !== root) continue;
       const { flex, konva } = pair;
@@ -581,10 +646,10 @@ function arrangeLines(
 
 /** Measure a wrapping container, with either side left out if it isn't known. */
 function measureLines(ref: ContainerRef, size: Size, measured: Measured, definite = false) {
-  let sizes = measured.get(ref.group);
+  let sizes = measured.sizes.get(ref.group);
   if (!sizes) {
     sizes = new Map();
-    measured.set(ref.group, sizes);
+    measured.sizes.set(ref.group, sizes);
   }
   const key = `${size.width} ${size.height} ${ref.rtl} ${definite}`;
   let known = sizes.get(key);
@@ -844,8 +909,7 @@ export function buildChildren(
       }
     } else {
       // Any other raw Konva node: size from numeric width/height attrs.
-      const w = child.attrs.width;
-      const h = child.attrs.height;
+      const { width: w, height: h } = withOwnGeometry(child, () => child.attrs);
       if (typeof w === "number" && w > 0) node.setWidth(w);
       if (typeof h === "number" && h > 0) node.setHeight(h);
     }
@@ -998,14 +1062,17 @@ function writeBox(konva: Konva.Node, box: LayoutBox, same: boolean): void {
   // shapes (e.g. a bare Konva.Circle) land their bounding box at the slot;
   // top-left-origin nodes have selfRect.x === 0, so this is a no-op for them.
   // Containers (a plain Group) have no self rect: their origin is the slot.
-  const r = konva instanceof Konva.Shape ? konva.getSelfRect() : { x: 0, y: 0 };
-  konva.x(box.left - r.x);
-  konva.y(box.top - r.y);
+  // Size first: a centred shape's offset depends on it.
   if (isKonvaText(konva)) {
     if (konva.attrs.wrap === undefined) konva.wrap("word");
     konva.width(box.width);
   } else {
-    konva.width(box.width);
-    konva.height(box.height);
+    fitToBox(konva, () => {
+      konva.width(box.width);
+      konva.height(box.height);
+    });
   }
+  const r = konva instanceof Konva.Shape ? konva.getSelfRect() : { x: 0, y: 0 };
+  konva.x(box.left - r.x);
+  konva.y(box.top - r.y);
 }

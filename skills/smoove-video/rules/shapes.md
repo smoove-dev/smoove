@@ -78,9 +78,11 @@ from the internal groups smoove builds inside `Text`/`Flex`. Reach for raw
 ## Sizing and origin
 
 Radius/points-based shapes (`Circle`, `Star`, `Ring`, `RegularPolygon`, …)
-report their **intrinsic** size inside a flex layout and aren't stretched by
-`flexGrow` — give them an explicit size (e.g. `radius`) for predictable
-results; they won't grow to fill a flex row the way a sized `Block` would.
+report their **intrinsic** size inside a flex layout. A shape with one radius
+follows its height: `flexGrow` in a row leaves the radius alone, but in a column
+it makes the radius up to half the height of the slot. A column without a
+width gets as wide as the shape then; one with a width can be too narrow. `Ellipse` stretches in both directions. Leave `flexGrow`
+off, or put the shape in a `Block` that grows, when the radius has to stay.
 Positioning is origin-corrected: a centered-origin shape like `Circle` lands
 its *bounding box* at the flex slot, not its center, so it lines up flush
 with a top-left-origin `Rect` of the same box size in the same row — you
