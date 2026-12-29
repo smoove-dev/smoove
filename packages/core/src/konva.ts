@@ -1,6 +1,7 @@
 import type KonvaFull from "konva";
 import KonvaCore from "konva/lib/Core.js";
 import { Blur } from "konva/lib/filters/Blur.js";
+import { Brighten } from "konva/lib/filters/Brighten.js";
 import { Brightness } from "konva/lib/filters/Brightness.js";
 import { Contrast } from "konva/lib/filters/Contrast.js";
 import { Grayscale } from "konva/lib/filters/Grayscale.js";
@@ -23,9 +24,10 @@ const Konva: typeof KonvaCore = KonvaCore;
 
 // Where the canvas has no `filter` (Safari), Konva runs a CSS filter string such
 // as `"blur(4px)"` through these, and older versions look them up here. An app
-// can write one without importing Konva, so they are always there.
+// can write one without importing Konva, so they are always there. Before 10.6
+// Brightness calls a setter that only Brighten's module adds.
 const loaded = Konva as { Filters?: object };
-loaded.Filters ??= { Blur, Brightness, Contrast, Grayscale, Invert, Sepia };
+loaded.Filters ??= { Blur, Brighten, Brightness, Contrast, Grayscale, Invert, Sepia };
 
 // Types only, so `Konva.Node` reads as it does with the full import.
 namespace Konva {

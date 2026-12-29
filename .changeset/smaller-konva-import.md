@@ -1,19 +1,26 @@
 ---
-"@smoove/core": patch
-"@smoove/media": patch
-"@smoove/code": patch
-"@smoove/lottie": patch
-"@smoove/transitions": patch
-"@smoove/vite": patch
+"@smoove/core": minor
+"@smoove/media": minor
+"@smoove/code": minor
+"@smoove/lottie": minor
+"@smoove/transitions": minor
+"@smoove/vite": minor
 ---
 
-Smaller browser bundles: smoove now imports Konva's core and only the shapes your
-app uses, instead of all of Konva. A small app that imports only `@smoove/core`
-went from 83 KB to 60 KB, minified and gzipped, and the starter template from
-97 KB to 80 KB.
+Breaking: smoove no longer brings all of Konva with it. It imports Konva's core and
+only the shapes your app uses, which makes browser bundles smaller. A small app
+that imports only `@smoove/core` went from 83 KB to 60 KB, minified and gzipped,
+and the starter template from 97 KB to 80 KB.
 
-Importing `konva` yourself still works and gives you the same Konva that smoove
-uses, but it adds all of Konva to your bundle. Import it if you use
-`Konva.Filters`, `Konva.Transformer`, `window.Konva`, or create nodes from JSON.
-Until now those could work without the import, because smoove brought all of Konva
-with it.
+If your app uses `Konva.Transformer`, `Konva.Filters`, shapes on `window.Konva`, or
+creates nodes from JSON, import Konva yourself, once, before you use them:
+
+```ts
+import "konva";
+```
+
+Apps that already have `import Konva from "konva"` need no change. They keep all of
+Konva in their bundle.
+
+If your Vite config lists a smoove package in `optimizeDeps.exclude`, remove it.
+In dev it would load a second copy of Konva.

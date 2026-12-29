@@ -305,26 +305,124 @@ interface CompiledComposition {
   media: { name: string; contents: Uint8Array }[];
 }
 
+/** What each of Konva's own modules has on `window.Konva`, by the path under `konva/lib/`. */
+const KONVA_MODULES: Record<string, string[]> = {
+  Animation: ["Animation"],
+  Canvas: ["Canvas"],
+  Container: ["Container"],
+  Context: ["Context"],
+  DragAndDrop: ["DD"],
+  FastLayer: ["FastLayer"],
+  Group: ["Group"],
+  Layer: ["Layer"],
+  Node: ["Node"],
+  Shape: ["Shape", "shapes"],
+  Stage: ["Stage", "stages"],
+  Tween: ["Easings", "Tween"],
+  Util: ["Transform", "Util"],
+  "shapes/Label": ["Label", "Tag"],
+};
+for (const name of [
+  "Arc",
+  "Arrow",
+  "Circle",
+  "Ellipse",
+  "Image",
+  "Line",
+  "Path",
+  "Rect",
+  "RegularPolygon",
+  "Ring",
+  "Sprite",
+  "Star",
+  "Text",
+  "TextPath",
+  "Transformer",
+  "Wedge",
+]) {
+  KONVA_MODULES[`shapes/${name}`] = [name];
+}
+
+/** The filters, which are on `window.Konva.Filters`. */
+const KONVA_FILTERS = new Set([
+  "Blur",
+  "Brighten",
+  "Brightness",
+  "Contrast",
+  "Emboss",
+  "Enhance",
+  "Grayscale",
+  "HSL",
+  "HSV",
+  "Invert",
+  "Kaleidoscope",
+  "Mask",
+  "Noise",
+  "Pixelate",
+  "Posterize",
+  "RGB",
+  "RGBA",
+  "Sepia",
+  "Solarize",
+  "Threshold",
+]);
+
+/** The body of a module that reads `konva/lib/<name>` off `window.Konva`, or null. */
+function konvaModule(name: string): string | null {
+  if (name === "Core" || name === "Global") {
+    return "export const Konva = window.Konva;\nexport default Konva;";
+  }
+  const filter = /^filters\/(.+)$/.exec(name)?.[1];
+  if (filter !== undefined) {
+    return KONVA_FILTERS.has(filter)
+      ? `export const ${filter} = window.Konva.Filters.${filter};`
+      : null;
+  }
+  if (!Object.hasOwn(KONVA_MODULES, name)) return null;
+  const names = KONVA_MODULES[name] ?? [];
+  return names.map((key) => `export const ${key} = window.Konva.${key};`).join("\n");
+}
+
 /**
  * Rewrites `@smoove/core` and `konva` to the globals the standalone player pins
  * (`window.Smoove` / `window.Konva`), keeping them out of the bundle so the
- * composition shares the player's single core/konva instance. smoove packages
- * import single classes (`konva/lib/shapes/Image.js`), and each of those is on
- * `window.Konva` under the same name. A CommonJS body
+ * composition shares the player's single core/konva instance. A CommonJS body
  * (`module.exports = window.…`) lets esbuild's interop satisfy default, named
  * and namespace imports alike.
+ *
+ * smoove packages import single classes (`konva/lib/shapes/Image.js`). Those
+ * modules get ES exports instead, so importing a name `window.Konva` doesn't
+ * have fails the build. A module with nothing on `window.Konva` fails it too:
+ * bundling the real one would load a second Konva next to the player's.
  */
 const smooveGlobals: EsbuildPlugin = {
   name: "smoove-window-globals",
   setup(build) {
-    build.onResolve({ filter: /^(?:@smoove\/core|konva(?:\/lib\/.+)?)$/ }, (a) => ({
+    build.onResolve({ filter: /^(?:@smoove\/core|konva)$/ }, (a) => ({
       path: a.path,
       namespace: "smoove-global",
     }));
     build.onLoad({ filter: /.*/, namespace: "smoove-global" }, (a) => ({
-      contents: `module.exports = window.${a.path === "@smoove/core" ? "Smoove" : "Konva"};`,
+      contents: `module.exports = window.${a.path === "konva" ? "Konva" : "Smoove"};`,
       loader: "js",
     }));
+
+    build.onResolve({ filter: /^konva\/lib\// }, (a) => ({
+      path: a.path,
+      namespace: "smoove-konva-module",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "smoove-konva-module" }, (a) => {
+      const name = a.path.replace(/^konva\/lib\//, "").replace(/\.js$/, "");
+      const contents = konvaModule(name);
+      if (contents !== null) return { contents, loader: "js" };
+      return {
+        errors: [
+          {
+            text: `[smoove] "${a.path}" can't be used in a ?comp-url composition: the player's window.Konva doesn't have it.`,
+          },
+        ],
+      };
+    });
   },
 };
 

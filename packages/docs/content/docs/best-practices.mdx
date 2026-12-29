@@ -188,6 +188,9 @@ dependency tree break `instanceof` checks and layout.
 **Why:** a node from copy A won't be recognized by code holding copy B. Dedupe in
 the consumer (e.g. pnpm's single version, or a bundler `dedupe`).
 
+In Vite, don't list `@smoove/core` or another smoove package in
+`optimizeDeps.exclude`. The dev server would load a second Konva for it.
+
 ## Import from `konva` only what core doesn't have
 
 Shapes, groups and text come from core, and a bundler keeps only the ones you
@@ -197,9 +200,20 @@ use. Importing `konva` itself adds every shape and filter it has to your app.
 import { Group, Rect } from "@smoove/core";
 ```
 
-Import `konva` when you need something core doesn't wrap, such as
-`Konva.Filters`, `Konva.Transformer`, or creating nodes from JSON. It's the same
-Konva that core uses, so the nodes mix freely.
+Import `konva` when you need something core doesn't wrap: `Konva.Filters`,
+`Konva.Transformer`, shapes on `window.Konva`, or creating nodes from JSON. It's
+the same Konva that core uses, so the nodes mix freely. For JSON or
+`window.Konva`, one line anywhere in your app is enough.
+
+```ts
+import "konva";
+```
+
+Without that import, the error doesn't say what is missing. It can be "is not a
+constructor" for a shape or the transformer, or "Cannot read properties of
+undefined" for a filter. JSON fails more quietly: `Konva.Node.create` logs a
+warning and draws nothing for a shape your app hasn't loaded. That can happen only
+in the production build, because Vite's dev server loads every shape.
 
 **Why:** a smaller bundle, and nodes that take part in layout.
 
