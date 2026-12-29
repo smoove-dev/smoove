@@ -8,19 +8,33 @@
 // module, Vite 6 and 7 fail the build, but Vite 8 stubs the import, builds, and
 // the page throws on load.
 //
+// It also checks what of Konva ends up in the bundle. One value import from
+// "konva" anywhere in smoove adds every shape and filter to every app.
+//
 // Needs built packages (`pnpm build`) and Chrome (SMOOVE_BROWSER to name one).
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
 
 const VITE_MAJORS = [6, 7, 8];
 const TIMEOUT_MS = 30_000;
 const EXPECTED = "ok: flex-end at 270";
 
-const core = fileURLToPath(new URL("../packages/core", import.meta.url));
+const packages = fileURLToPath(new URL("../packages", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "smoove-browser-"));
 
 const MAIN = `
@@ -36,6 +50,16 @@ row.add(box);
 seq.add(row);
 comp.setFrame(0);
 document.getElementById("result").textContent = "ok: flex-end at " + box.x();
+`;
+
+/** The shapes MAIN needs. Any other means shapes stopped being tree-shaken. */
+const MAIN_SHAPES = ["Rect.js"];
+
+/** Every package that runs in the browser, so none brings all of Konva back. */
+const BROWSER_PACKAGES = ["core", "media", "code", "lottie", "transitions", "effects", "player"];
+const EVERYTHING = `${BROWSER_PACKAGES.map((name) => `import * as ${name} from "@smoove/${name}";`).join("\n")}
+globalThis.smoove = [${BROWSER_PACKAGES.join(", ")}];
+document.getElementById("result").textContent = "ok: loaded";
 `;
 
 const HTML = `<!doctype html>
@@ -111,45 +135,99 @@ async function runInChrome(chrome, dist, profile) {
   }
 }
 
-async function smoke(major, tarball, chrome) {
-  const app = join(tmp, `vite-${major}`);
+/** The files of Konva that have code in the built app, e.g. `shapes/Rect.js`. */
+function konvaFiles(dist) {
+  const assets = join(dist, "assets");
+  const maps = readdirSync(assets).filter((name) => name.endsWith(".js.map"));
+  const files = maps
+    .flatMap((name) => JSON.parse(readFileSync(join(assets, name), "utf8")).sources)
+    .map((source) => /node_modules\/konva\/lib\/(.+)$/.exec(source)?.[1])
+    .filter((file) => file !== undefined);
+  // Every app has Konva's core, so finding none means this looks in the wrong place.
+  if (!files.includes("Node.js")) throw new Error("found no Konva in the source maps");
+  return files;
+}
+
+function checkKonva(dist, allowedShapes) {
+  const files = konvaFiles(dist);
+  // Only the full package has the transformer; smoove never uses it.
+  if (files.some((file) => file === "_FullInternals.js" || file === "shapes/Transformer.js")) {
+    throw new Error('the bundle has all of Konva: something imports a value from "konva"');
+  }
+  if (!allowedShapes) return;
+  const extra = files
+    .filter((file) => file.startsWith("shapes/"))
+    .map((file) => file.slice("shapes/".length))
+    .filter((file) => !allowedShapes.includes(file));
+  if (extra.length > 0) {
+    throw new Error(`the bundle has shapes the app doesn't use: ${extra.join(", ")}`);
+  }
+}
+
+async function smoke({ name, major, tarballs, main, expected, shapes }, chrome) {
+  const app = join(tmp, name);
   mkdirSync(app);
   writeFileSync(join(app, "package.json"), '{ "private": true, "type": "module" }\n');
   writeFileSync(join(app, "index.html"), HTML);
-  writeFileSync(join(app, "main.js"), MAIN);
+  writeFileSync(join(app, "main.js"), main);
   const opts = { cwd: app, encoding: "utf8" };
-  execFileSync(
+  await run(
     "npm",
-    ["install", "--no-audit", "--no-fund", "--silent", tarball, "konva@10", `vite@${major}`],
+    ["install", "--no-audit", "--no-fund", "--silent", ...tarballs, "konva@10", `vite@${major}`],
     opts,
   );
-  const build = spawnSync("npx", ["--no-install", "vite", "build"], opts);
+  const build = await run("npx", ["--no-install", "vite", "build", "--sourcemap"], opts).catch(
+    (error) => {
+      throw new Error(`the build failed:\n${error.stdout}${error.stderr}`);
+    },
+  );
   const log = `${build.stdout}${build.stderr}`;
-  if (build.status !== 0) throw new Error(`the build failed:\n${log}`);
   if (log.includes("externalized for browser")) {
     throw new Error(`the bundle reaches for a Node module:\n${log}`);
   }
+  checkKonva(join(app, "dist"), shapes);
   const result = await runInChrome(chrome, join(app, "dist"), join(app, "chrome"));
-  if (result !== EXPECTED) throw new Error(`in Chrome, expected "${EXPECTED}", got "${result}"`);
+  if (result !== expected) throw new Error(`in Chrome, expected "${expected}", got "${result}"`);
+}
+
+/** Pack a package the way it is published and return the tarball's path. */
+async function pack(name) {
+  // pnpm, because it writes real versions over `workspace:`.
+  const { stdout } = await run("pnpm", ["pack", "--json", "--pack-destination", tmp], {
+    cwd: join(packages, name),
+    encoding: "utf8",
+  });
+  return JSON.parse(stdout).filename;
 }
 
 let failed = false;
 try {
   const chrome = findChrome();
-  const packed = execFileSync("npm", ["pack", "--silent", "--pack-destination", tmp], {
-    cwd: core,
-    encoding: "utf8",
+  const tarballs = await Promise.all(BROWSER_PACKAGES.map(pack));
+  const apps = VITE_MAJORS.map((major) => ({
+    name: `vite-${major}`,
+    major,
+    tarballs: tarballs.slice(0, 1),
+    main: MAIN,
+    expected: EXPECTED,
+    shapes: MAIN_SHAPES,
+  }));
+  apps.push({
+    name: "every-package",
+    major: VITE_MAJORS.at(-1),
+    tarballs,
+    main: EVERYTHING,
+    expected: "ok: loaded",
   });
-  const tarball = join(tmp, packed.trim().split("\n").at(-1));
-  for (const major of VITE_MAJORS) {
-    try {
-      await smoke(major, tarball, chrome);
-      console.log(`✔ vite ${major}: builds and runs`);
-    } catch (error) {
+  const results = await Promise.allSettled(apps.map((app) => smoke(app, chrome)));
+  results.forEach((result, i) => {
+    if (result.status === "fulfilled") {
+      console.log(`✔ ${apps[i].name}: builds and runs`);
+    } else {
       failed = true;
-      console.error(`✘ vite ${major}: ${error.message}`);
+      console.error(`✘ ${apps[i].name}: ${result.reason.message}`);
     }
-  }
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

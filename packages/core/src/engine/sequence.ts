@@ -1,5 +1,5 @@
-import Konva from "konva";
 import { initNodeEffects } from "../effects/apply.js";
+import Konva from "../konva.js";
 import { findClip, findComposition, findSequence } from "./ancestry.js";
 import { getComposition } from "./composition.js";
 import { type FrameAnchor, resolveFrameAnchor } from "./marker.js";

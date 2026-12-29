@@ -18,7 +18,7 @@ import {
   type ReadonlySignal,
   type Signal,
 } from "@smoove/core";
-import Konva from "konva";
+import { Group as KonvaGroup } from "konva/lib/Group.js";
 import type { AudioDriver, AudioDriverContext } from "./audio-driver.js";
 import { PreviewAudioDriver } from "./audio-for-preview.js";
 import { RenderingAudioDriver } from "./audio-for-rendering.js";
@@ -41,7 +41,7 @@ import type { AudioConfig } from "./types.js";
  * {@link Video} — but it produces no pixels. Picks a {@link RenderingAudioDriver}
  * or {@link PreviewAudioDriver} based on the composition's {@link Environment}.
  */
-export class Audio extends Konva.Group implements AudioChannel {
+export class Audio extends KonvaGroup implements AudioChannel {
   /** Human label for mixer UIs — `config.name`, falling back to `config.src`. */
   readonly label: string;
   /** Intrinsic audio level (1 = unity, >1 amplifies) — scaled by the mixer's master. */

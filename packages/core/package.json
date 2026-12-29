@@ -14,6 +14,12 @@
   "homepage": "https://smoove.dev",
   "bugs": "https://github.com/smoove-dev/smoove/issues",
   "type": "module",
+  "sideEffects": [
+    "./dist/konva.js",
+    "./dist/effects/apply.js",
+    "./dist/engine/structure.js",
+    "./dist/layout/size.js"
+  ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",

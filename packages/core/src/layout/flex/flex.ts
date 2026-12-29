@@ -6,8 +6,8 @@ import {
   UNIT_PERCENT,
   UNIT_POINT,
 } from "flexily/classic";
-import Konva from "konva";
 import { findClip, findComposition, findSequence } from "../../engine/ancestry.js";
+import Konva, { isKonvaImage, isKonvaText } from "../../konva.js";
 import {
   isKMLayoutNode,
   type KMLayoutNode,
@@ -831,12 +831,12 @@ export function buildChildren(
         if (held.width !== undefined || held.height !== undefined) child._kmMeasureNatural?.(node);
         settleShares();
       }
-    } else if (child instanceof Konva.Text) {
+    } else if (isKonvaText(child)) {
       // Raw Konva.Text (no wrapper): measure with wrap awareness.
       if (declaredWidth(child) === undefined && parentIsColumn) node.setWidthPercent(100);
       else applySize(node, declaredWidth(child), undefined);
       setTextMeasure(node, child, parentIsColumn);
-    } else if (child instanceof Konva.Image) {
+    } else if (isKonvaImage(child)) {
       // Raw Konva.Image (no wrapper): intrinsic size from the bitmap.
       applySize(node, declaredWidth(child), declaredHeight(child));
       if (declaredWidth(child) === undefined && declaredHeight(child) === undefined) {
@@ -1001,7 +1001,7 @@ function writeBox(konva: Konva.Node, box: LayoutBox, same: boolean): void {
   const r = konva instanceof Konva.Shape ? konva.getSelfRect() : { x: 0, y: 0 };
   konva.x(box.left - r.x);
   konva.y(box.top - r.y);
-  if (konva instanceof Konva.Text) {
+  if (isKonvaText(konva)) {
     if (konva.attrs.wrap === undefined) konva.wrap("word");
     konva.width(box.width);
   } else {

@@ -63,3 +63,58 @@ describe("?comp-url media", () => {
     expect(demo).toContain(`"https://media.example.com/assets/${video}"`);
   });
 });
+
+describe("?comp-url Konva", () => {
+  async function buildDemo(source: string): Promise<string> {
+    project = makeProject();
+    writeFileSync(join(project, "demo.ts"), source);
+    await build({
+      root: project,
+      configFile: false,
+      logLevel: "silent",
+      plugins: [smoove({ agent: false })],
+    });
+    const assets = join(project, "dist/assets");
+    const demo = readdirSync(assets).find((f) => /^demo-[0-9a-f]{8}\.js$/.test(f)) ?? "";
+    return readFileSync(join(assets, demo), "utf8");
+  }
+
+  it("takes Konva's classes and filters from the player's Konva", async () => {
+    const code = await buildDemo(`import Konva from "konva";
+import Core from "konva/lib/Core.js";
+import Index from "konva/lib/index.js";
+import { Shape } from "konva/lib/Shape.js";
+import { Tag } from "konva/lib/shapes/Label.js";
+import { Image } from "konva/lib/shapes/Image";
+import { Blur } from "konva/lib/filters/Blur.js";
+export default [Konva.Group, Core.Group, Index.Group, Shape, Tag, Image, Blur];
+`);
+    const Konva = {
+      Group: class {},
+      Shape: class {},
+      Tag: class {},
+      Image: class {},
+      Filters: { Blur: () => {} },
+    };
+    const globals = globalThis as { window?: unknown };
+    globals.window = { Konva };
+    try {
+      const composition = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+      const { Group, Shape, Tag, Image, Filters } = Konva;
+      const expected = [Group, Group, Group, Shape, Tag, Image, Filters.Blur];
+      expect(composition.default).toHaveLength(expected.length);
+      for (const [i, value] of expected.entries()) expect(composition.default[i]).toBe(value);
+    } finally {
+      delete globals.window;
+    }
+  });
+
+  it.each([
+    ["a path that doesn't exist", "Nope", "konva/lib/shapes/Nope.js"],
+    ["a module that isn't on window.Konva", "Factory", "konva/lib/Factory.js"],
+    ["a name that isn't on window.Konva", "stringToArray", "konva/lib/shapes/Text.js"],
+  ])("fails the build for %s", async (_case, name, path) => {
+    const source = `import { ${name} } from "${path}";\nexport default ${name};\n`;
+    await expect(buildDemo(source)).rejects.toThrow(path);
+  });
+});
