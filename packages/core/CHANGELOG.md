@@ -1,5 +1,75 @@
 # @smoove/core
 
+## 0.8.0
+
+### Patch Changes
+
+- [#108](https://github.com/smoove-dev/smoove/pull/108) [`43968c3`](https://github.com/smoove-dev/smoove/commit/43968c3bb445b8b439ec9237a780de959ec5d146) Thanks [@shemi](https://github.com/shemi)! - Destroying a `Video` while its file loads, or during a seek, no longer makes a server render wait forever. The frame finishes without the video, and later frames render.
+
+  Related fixes:
+
+  - Suspending the composition while a video loads no longer makes a render wait, and a render of a suspended composition no longer opens the video again.
+  - Destroying an `Audio` that uses `introspect` stops its download. When its server can't be reached, the frame no longer waits, and the requests end. `buildEnvelope` takes a `signal`: aborting it stops the download and rejects, also when the server never answers.
+  - A `play()` that waits for assets no longer starts the clock after the composition was destroyed.
+  - Destroying or suspending media while it loads no longer logs a failed load.
+
+- [#110](https://github.com/smoove-dev/smoove/pull/110) [`3263853`](https://github.com/smoove-dev/smoove/commit/32638536e2944c410db3a71c9996ac59abb551ea) Thanks [@shemi](https://github.com/shemi)! - `Flex` and `Block` can wrap. `flexWrap: "wrap"` starts a new line when the next child doesn't fit, and the container hugs all its lines. `rowGap` and `columnGap` set the space in one direction, and `gap` still sets both.
+
+- [#114](https://github.com/smoove-dev/smoove/pull/114) [`afbe311`](https://github.com/smoove-dev/smoove/commit/afbe311635fbba0703f292edb24eb986675de529) Thanks [@shemi](https://github.com/shemi)! - An image server that accepts a request and then goes silent no longer holds a server render. The request now fails after 30 seconds without any data. As before, an image that fails to load is logged and left out of the frame. A slow server that keeps sending still works.
+
+  Aborting a render now ends its open image requests too. When you render the same composition again, those images are loaded again. If another render of the same composition is still running, its images stay. Destroying an image ends its request as well.
+
+  When a server answers a video, sound or image request with an error, the message now shows only the status code, without the text the server sent with it.
+
+  In a server render, a custom image `loader` now receives a `signal` in its second argument, so it can end its own request when the render is aborted.
+
+- [#111](https://github.com/smoove-dev/smoove/pull/111) [`8ece51d`](https://github.com/smoove-dev/smoove/commit/8ece51d4572f88e581f13a6ca47f9b7d5f3333fc) Thanks [@shemi](https://github.com/shemi)! - `spring`, `measureSpring` and `defaultSpringConfig` are now in `@smoove/core`, next to `interpolate`. `@smoove/transitions` still exports them, so your imports keep working.
+
+  `spring` takes a `delay` in frames. It holds its first value until then, which makes a stagger one number:
+
+  ```ts
+  const s = spring({ frame, fps, delay: i * 5 });
+  ```
+
+  Every node takes an `origin`: the point it scales and rotates around, like `transform-origin` in CSS. Pass a side or corner, or a pair in pixels or percent. It never changes where a `Flex` or `Block` places the node, and it follows the node's size.
+
+  ```ts
+  const card = new Block({ width: 320, height: 200, origin: "center" });
+  card.scale({ x: s, y: s });
+  ```
+
+  `config.overshootClamping` now works. It was accepted and ignored before. With `true`, a `spring` or `springTiming` stops at its target the first time it gets there. It also settles sooner, so a `springTiming` that sets it without a `durationInFrames` makes a shorter transition than before.
+
+  A reversed `spring` now also holds its first value on frames before 0. A `durationInFrames` of 0 jumps to the end value.
+
+  `spring` now throws an error that names the option when it can't work with a value. A `durationRestThreshold` of 0 with `reverse` or `durationInFrames` used to hang. A `frame` of `NaN`, and a `durationInFrames` that is negative, `NaN` or infinite, used to return a number.
+
+- [#109](https://github.com/smoove-dev/smoove/pull/109) [`f700002`](https://github.com/smoove-dev/smoove/commit/f700002c48c410962f2cd7f76cca889affac7f9b) Thanks [@shemi](https://github.com/shemi)! - `Text`: a typewriter wraps its text once instead of on every frame, and a fade
+  no longer copies the whole text for each fading letter. Fading words are drawn
+  from the lines the text already holds, so typing costs about as much as plain
+  text, and a finished typewriter does nothing until something changes.
+
+  A highlight's `progress` now sweeps by width instead of jumping from letter to
+  letter. It fills one line after the other, and runs from the right in
+  right-to-left text:
+
+  ```ts
+  new Text({
+    text: "Soft fabric, solid stitching.",
+    highlights: [{ start: 0, end: 11, background: "#f0c000", progress: 0.37 }],
+  });
+  ```
+
+  `progress` outside 0 to 1 counts as the nearest of the two.
+
+- [#113](https://github.com/smoove-dev/smoove/pull/113) [`7eaded6`](https://github.com/smoove-dev/smoove/commit/7eaded6e804128f6510f0b6e518952e090980af8) Thanks [@shemi](https://github.com/shemi)! - Text in a row lands where `alignItems` puts it. With `center` or `flex-end` it could sit too high, because the row took the text to be taller than it is.
+
+  A row without a height is now as tall as text in it that wraps. It was one line tall before. A row with a height but no width no longer wraps its text at that height, so a label in a `Block` with only a `height` stays on one line. If a long text in such a row relied on that wrapping, give it a `width` or `maxWidth`.
+
+  `setText` on a `Text` outside a `Flex` or `Block` fits the box to the new text. Longer text used to wrap in the old box.
+
+  That also moves a `Text` outside a layout with `align: "center"` or `align: "right"` and no `width`: its lines are aligned in the new box, which still starts at the same `x`. To keep them centred or right-aligned in one place while the text changes, set a `width`.
+
 ## 0.7.0
 
 ### Patch Changes

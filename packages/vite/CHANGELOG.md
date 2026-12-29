@@ -1,5 +1,12 @@
 # @smoove/vite
 
+## 0.8.0
+
+### Patch Changes
+
+- Updated dependencies [[`6b34c29`](https://github.com/smoove-dev/smoove/commit/6b34c296ed8ec783ba9d82b59436fca562da2a3f)]:
+  - @smoove/agent@0.8.0
+
 ## 0.7.0
 
 ### Patch Changes
