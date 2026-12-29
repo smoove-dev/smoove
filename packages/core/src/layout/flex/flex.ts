@@ -241,9 +241,24 @@ function arrangeRoot(ref: ContainerRef, size: Size): LaidOut {
   const second = arrange(ref, size, definite, { sizes: new Map(), drawn });
   for (const { konva, box } of second.boxes) {
     const at = drawn.get(konva);
-    if (at) box.height = Math.min(box.height, at.height);
+    if (!at) continue;
+    box.height = Math.min(box.height, at.height);
+    if (box.height < at.height) alignNarrower(konva, box);
   }
   return second;
+}
+
+/** Line up a round shape that came out lower, and so narrower, than the width kept for it. */
+function alignNarrower(konva: Konva.Node, box: LayoutBox): void {
+  const parent = konva.getParent();
+  const width = isKMLayoutNode(konva) ? konva._kmDrawnWidth?.(box.height)?.drawn : undefined;
+  if (!parent || !width || !isColumn(parent.attrs)) return;
+  const { alignSelf } = konva.attrs as FlexChildProps;
+  const align = alignSelf && alignSelf !== "auto" ? alignSelf : parent.attrs.alignItems;
+  const share = align === "center" ? 0.5 : align === "flex-end" ? 1 : 0;
+  const before = resolveDirection(parent) === "rtl" ? 1 - share : share;
+  box.left += Math.round((box.width - width) * before);
+  box.width = width;
 }
 
 /** Whether {@link layOutAgain} runs. */

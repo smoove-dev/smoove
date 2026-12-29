@@ -228,26 +228,76 @@ describe("where a resized round shape lands", () => {
   });
 
   it("never covers its neighbour when its new width moves its height again", () => {
-    // The wider column squeezes the text, which wraps and makes the row higher.
-    const circle = new Circle({ radius: 10, flexGrow: 1 });
-    const column = new Flex({ flexDirection: "column", alignSelf: "stretch", flexShrink: 0 });
+    // In a column as wide as the circle was, the text takes two lines. In the
+    // wider one it takes a single line, which leaves the circle more height.
+    const text = new Text({ text: "one two", fontSize: 16, lineHeight: 1 });
+    const circle = new Circle({ radius: 20, flexGrow: 1 });
+    const column = new Flex({ flexDirection: "column", height: 200, flexGrow: 1 });
+    column.add(text, circle);
+    const next = new Rect({ width: 10, height: 10 });
+    const root = new Flex({ flexDirection: "row" });
+    root.add(column, next);
+    for (let pass = 0; pass < 3; pass++) {
+      root.computeLayout();
+      expect(text.height()).toBe(16);
+      expect([circle.radius(), circle.x(), column.width(), next.x()]).toEqual([84, 84, 168, 168]);
+    }
+  });
+
+  it.each([
+    ["flex-start", "ltr", 20],
+    ["center", "ltr", 75],
+    ["flex-end", "ltr", 130],
+    ["flex-start", "rtl", 130],
+    ["center", "rtl", 75],
+    ["flex-end", "rtl", 20],
+  ] as const)("stays aligned when its new width wraps its neighbour: %s, %s", (align, direction, x) => {
+    const circle = new Circle({ radius: 20, flexGrow: 1 });
+    const column = new Flex({ flexDirection: "column", alignItems: align });
     column.add(circle);
-    const text = new Text({
-      text: "a few words that have to wrap here",
-      fontSize: 16,
-      flexShrink: 1,
-    });
-    const root = new Flex({ flexDirection: "row", width: 160 });
-    root.add(column, text);
-    root.computeLayout();
-    const first = [circle.radius(), column.width(), text.x()];
-    expect(circle.radius() * 2).toBeLessThanOrEqual(column.width());
-    expect(text.x()).toBe(column.width());
-    root.width(161);
-    root.computeLayout();
-    root.width(160);
-    root.computeLayout();
-    expect([circle.radius(), column.width(), text.x()]).toEqual(first);
+    const root = new Flex({ width: 200, flexWrap: "wrap", alignItems: "stretch", direction });
+    root.add(column, new Rect({ width: 100, height: 150 }));
+    for (let pass = 0; pass < 3; pass++) {
+      root.computeLayout();
+      expect([column.width(), circle.radius(), circle.x()]).toEqual([150, 20, x]);
+    }
+  });
+
+  // Props can come from JSON.
+  it.each(["abc", {}, Number.NaN, -20])("fills its box when its radius is %o", (radius) => {
+    const p = { flexGrow: 1 } as Props;
+    const shapes = [
+      new Circle({ radius, ...p } as never),
+      new Wedge({ radius, angle: 60, ...p } as never),
+      new RegularPolygon({ sides: 4, radius, ...p } as never),
+      new Star({ numPoints: 5, innerRadius: 5, outerRadius: radius, ...p } as never),
+      new Ring({ innerRadius: 5, outerRadius: radius, ...p } as never),
+      new Arc({ innerRadius: 5, outerRadius: radius, angle: 360, ...p } as never),
+    ];
+    for (const shape of shapes) {
+      const { root, next } = scene({ flexDirection: "column", height: 200 }, shape);
+      for (let pass = 0; pass < 2; pass++) {
+        root.computeLayout();
+        expect(shape.attrs.radius ?? shape.attrs.outerRadius, shape.className).toBe(100);
+        expect(next.x(), shape.className).toBe(200);
+      }
+    }
+  });
+
+  it.each([{ innerRadius: "abc" }, { angle: "abc" }])("keeps its layout finite with %o", (bad) => {
+    for (const flexDirection of ["row", "column"] as const) {
+      const arc = new Arc({
+        innerRadius: 5,
+        outerRadius: 20,
+        angle: 90,
+        flexGrow: 1,
+        ...bad,
+      } as never);
+      const { root, box, next } = scene({ flexDirection, height: 200 }, arc);
+      root.computeLayout();
+      const numbers = [arc.outerRadius(), box.width(), box.height(), next.x()];
+      expect(numbers.every(Number.isFinite), `${numbers}`).toBe(true);
+    }
   });
 
   it("follows a change that leaves its own bounds as they were", () => {

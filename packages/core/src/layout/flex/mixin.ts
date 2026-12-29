@@ -133,6 +133,8 @@ function konvaSize(shape: Konva.Shape, box: LayoutBox): { width: number; height:
  */
 function fitLength(own: number, bounds: number, box: number): number {
   if (Math.abs(box - bounds) < 1) return own;
+  // Props can come from JSON, so a radius may not be a usable number.
+  if (!(own > 0 && Number.isFinite(own))) return box;
   const limit = Math.max(own, box);
   return bounds > 0 ? Math.min(own * (box / bounds), limit) : limit;
 }
