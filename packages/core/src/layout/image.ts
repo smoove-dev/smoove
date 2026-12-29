@@ -4,7 +4,7 @@ import {
   UNIT_PERCENT,
   UNIT_POINT,
 } from "flexily/classic";
-import Konva from "konva";
+import { Image as KonvaImage } from "konva/lib/shapes/Image.js";
 import { findClip, findComposition, findSequence } from "../engine/ancestry.js";
 import { getComposition } from "../engine/composition.js";
 import { detectEnvironment } from "../engine/environment.js";
@@ -15,6 +15,7 @@ import {
   type ImageLoadOptions,
   type LoadedImage,
 } from "../engine/runtime-defaults.js";
+import Konva from "../konva.js";
 import { TICK_MARK } from "../markers.js";
 import type { KMLayoutNode, LayoutBox } from "./contract.js";
 import { clampCorners, normalizeCorners, roundRectPath } from "./corners.js";
@@ -129,7 +130,7 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
     // composition is reachable) to gate the async load during offline rendering.
     this.setAttr(TICK_MARK, true);
 
-    this._img = new Konva.Image({ image: undefined, listening: false });
+    this._img = new KonvaImage({ image: undefined, listening: false });
     super.add(this._img);
 
     this.setAttrs({

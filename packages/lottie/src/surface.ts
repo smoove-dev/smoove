@@ -1,4 +1,4 @@
-import Konva from "konva";
+import { Util } from "konva/lib/Util.js";
 
 /**
  * An offscreen canvas plus the `ImageData` scratch used to push RGBA pixels
@@ -17,7 +17,7 @@ export type LottieSurface = {
 export function createSurface(width: number, height: number): LottieSurface {
   const w = Math.max(1, Math.round(width));
   const h = Math.max(1, Math.round(height));
-  const canvas = Konva.Util.createCanvasElement();
+  const canvas = Util.createCanvasElement();
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d");

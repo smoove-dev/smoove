@@ -188,6 +188,21 @@ dependency tree break `instanceof` checks and layout.
 **Why:** a node from copy A won't be recognized by code holding copy B. Dedupe in
 the consumer (e.g. pnpm's single version, or a bundler `dedupe`).
 
+## Import from `konva` only what core doesn't have
+
+Shapes, groups and text come from core, and a bundler keeps only the ones you
+use. Importing `konva` itself adds every shape and filter it has to your app.
+
+```ts
+import { Group, Rect } from "@smoove/core";
+```
+
+Import `konva` when you need something core doesn't wrap, such as
+`Konva.Filters`, `Konva.Transformer`, or creating nodes from JSON. It's the same
+Konva that core uses, so the nodes mix freely.
+
+**Why:** a smaller bundle, and nodes that take part in layout.
+
 ## Let layout reflow; don't hand-position structure
 
 Use `Flex`/`Block` and animate `gap`, size, or `padding`; the engine checks

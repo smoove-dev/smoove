@@ -1,6 +1,7 @@
-import Konva from "konva";
 import type { HitCanvas, SceneCanvas } from "konva/lib/Canvas.js";
+import { Rect as KonvaRect } from "konva/lib/shapes/Rect.js";
 import { findClip, findComposition, findSequence } from "../engine/ancestry.js";
+import Konva from "../konva.js";
 import type { KMLayoutNode, LayoutBox } from "./contract.js";
 import {
   clampCorners,
@@ -148,7 +149,7 @@ export class Block extends Sized(Konva.Group) implements KMLayoutNode {
   constructor(config: BlockConfig) {
     super(pickKonvaConfig(config));
 
-    this._bg = new Konva.Rect({
+    this._bg = new KonvaRect({
       x: 0,
       y: 0,
       width: 0,

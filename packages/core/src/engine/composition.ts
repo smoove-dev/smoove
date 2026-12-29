@@ -1,4 +1,4 @@
-import Konva from "konva";
+import Konva from "../konva.js";
 import { FONT_MARK, MEDIA_MARK } from "../markers.js";
 import type { AudioAsset } from "../media/audio/asset.js";
 import { type AudioChannel, AudioMixer } from "../media/audio/mixer.js";

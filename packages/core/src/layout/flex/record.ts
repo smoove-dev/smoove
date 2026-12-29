@@ -1,4 +1,5 @@
-import Konva from "konva";
+import type Konva from "../../konva.js";
+import { isKonvaImage, isKonvaText } from "../../konva.js";
 import { isKMLayoutNode, type KMLayoutNode, type LayoutBox, ownDirection } from "../contract.js";
 import { declaredHeight, declaredWidth } from "../size.js";
 import { fontVersion } from "../text/font-version.js";
@@ -152,7 +153,7 @@ function readChild(record: LayoutRecord, child: Konva.Node, parentRtl: boolean):
     } else {
       record.noteUnknown();
     }
-  } else if (child instanceof Konva.Text) {
+  } else if (isKonvaText(child)) {
     note(child.text());
     note(child.fontSize());
     note(child.fontFamily());
@@ -164,7 +165,7 @@ function readChild(record: LayoutRecord, child: Konva.Node, parentRtl: boolean):
     note(child.wrap());
     note(child.ellipsis());
     note(child.attrs.height);
-  } else if (child instanceof Konva.Image) {
+  } else if (isKonvaImage(child)) {
     const size = imageSize(child);
     note(size.width);
     note(size.height);

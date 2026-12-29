@@ -6,7 +6,9 @@ import {
   type FontFaceRef,
   type LeafConfig,
 } from "@smoove/core";
-import Konva from "konva";
+import type Konva from "konva";
+import { Shape as KonvaShape } from "konva/lib/Shape.js";
+import { Util } from "konva/lib/Util.js";
 import {
   type CodeContent,
   normalizeSelection,
@@ -80,7 +82,7 @@ function isSelectionContent(
   );
 }
 
-const CodeBase = FlexShape<Konva.Shape, CodeConfig>(Konva.Shape);
+const CodeBase = FlexShape<Konva.Shape, CodeConfig>(KonvaShape);
 
 /**
  * A timeline-driven, syntax-highlighted code node. Like {@link Text} it is a
@@ -131,7 +133,7 @@ export class Code extends CodeBase {
       ? konvaFontStyle(this._fontRef.weight, this._fontRef.style)
       : (config.fontStyle ?? "normal");
 
-    const canvas = Konva.Util.createCanvasElement();
+    const canvas = Util.createCanvasElement();
     this._measureCtx = canvas.getContext("2d") as CanvasRenderingContext2D;
 
     if (config.selection !== undefined) {

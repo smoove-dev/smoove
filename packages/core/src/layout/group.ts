@@ -1,8 +1,8 @@
-import Konva from "konva";
 import { findClip, findComposition, findSequence } from "../engine/ancestry.js";
 import type { Clip } from "../engine/clip.js";
 import type { Composition } from "../engine/composition.js";
 import type { Sequence } from "../engine/sequence.js";
+import Konva from "../konva.js";
 import { GROUP_MARK } from "../markers.js";
 import { Originated, type OriginProps } from "./origin.js";
 

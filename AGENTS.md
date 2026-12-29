@@ -71,6 +71,13 @@ consumers never deep-import; internal moves just need the barrel repointed.
   not a regular dep, so consumers pin the version. The kitchen-sink app pins a
   real `konva` version. Aim: an app imports the whole drawing vocabulary from core, not
   `Konva.*`.
+- **Never import a value from `"konva"` in a package that runs in the browser.**
+  One such import puts all of Konva in every app's bundle. `import type` is
+  fine. Core uses `src/konva.ts`; everything else imports a class from its own
+  module (`konva/lib/shapes/Rect.js`). `scripts/smoke-browser.mjs` fails if all
+  of Konva gets back in. A core module that does something when it loads must be
+  listed in `sideEffects` in core's `package.json`, or a bundler may drop it.
+  Nothing checks that list.
 - **Layout is built in.** Wrappers use flexily (synchronous JS flexbox; no
   WASM/async init). `Sequence._apply` asks every layout root for its layout each
   tick, so animated sizes/gaps reflow without user wiring. A root skips the work
@@ -124,7 +131,7 @@ consumers never deep-import; internal moves just need the barrel repointed.
 | `pnpm check` | Biome lint + format check |
 | `pnpm format` | Biome auto-format |
 | `pnpm --filter @smoove/studio dev` | tsc watch for one package (swap the package name) |
-| `node scripts/smoke-browser.mjs` | Pack core, build it into a config-free Vite 6, 7 and 8 app, and run each in headless Chrome (needs `pnpm build` first; CI runs it) |
+| `node scripts/smoke-browser.mjs` | Pack core, build it into a config-free Vite 6, 7 and 8 app, and run each in headless Chrome. Does the same with every browser package in one app, and fails if all of Konva is in a bundle (needs `pnpm build` first; CI runs it) |
 | `node scripts/smoke-slim.mjs` | Pack the renderer, render an MP4 in `node:22-slim` and `node:26-slim`, and decode it back (needs `pnpm build` first and Docker; CI runs it on x64 and arm64). With `--frames`, render frames instead in `node:20-slim`, `node:20-alpine` and `node:22-alpine`, where the encoder doesn't load, and check the error for video |
 | `./scripts/smoke-create.sh` | Scaffold + install + build every create-smoove template (slow) |
 

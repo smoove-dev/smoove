@@ -63,3 +63,35 @@ describe("?comp-url media", () => {
     expect(demo).toContain(`"https://media.example.com/assets/${video}"`);
   });
 });
+
+describe("?comp-url Konva", () => {
+  it("takes Konva's classes from the player's Konva, however they are imported", async () => {
+    project = makeProject();
+    writeFileSync(
+      join(project, "demo.ts"),
+      `import Konva from "konva";
+import { Shape } from "konva/lib/Shape.js";
+import { Image } from "konva/lib/shapes/Image.js";
+export default [Konva.Group, Shape, Image];
+`,
+    );
+    await build({
+      root: project,
+      configFile: false,
+      logLevel: "silent",
+      plugins: [smoove({ agent: false })],
+    });
+    const assets = join(project, "dist/assets");
+    const demo = readdirSync(assets).find((f) => /^demo-[0-9a-f]{8}\.js$/.test(f)) ?? "";
+    const globals = globalThis as { window?: unknown };
+    const Konva = { Group: class {}, Shape: class {}, Image: class {} };
+    globals.window = { Konva };
+    try {
+      const code = readFileSync(join(assets, demo), "utf8");
+      const composition = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+      expect(composition.default).toEqual([Konva.Group, Konva.Shape, Konva.Image]);
+    } finally {
+      delete globals.window;
+    }
+  });
+});

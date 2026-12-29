@@ -308,19 +308,21 @@ interface CompiledComposition {
 /**
  * Rewrites `@smoove/core` and `konva` to the globals the standalone player pins
  * (`window.Smoove` / `window.Konva`), keeping them out of the bundle so the
- * composition shares the player's single core/konva instance. A CommonJS body
+ * composition shares the player's single core/konva instance. smoove packages
+ * import single classes (`konva/lib/shapes/Image.js`), and each of those is on
+ * `window.Konva` under the same name. A CommonJS body
  * (`module.exports = window.…`) lets esbuild's interop satisfy default, named
  * and namespace imports alike.
  */
 const smooveGlobals: EsbuildPlugin = {
   name: "smoove-window-globals",
   setup(build) {
-    build.onResolve({ filter: /^(?:@smoove\/core|konva)$/ }, (a) => ({
+    build.onResolve({ filter: /^(?:@smoove\/core|konva(?:\/lib\/.+)?)$/ }, (a) => ({
       path: a.path,
       namespace: "smoove-global",
     }));
     build.onLoad({ filter: /.*/, namespace: "smoove-global" }, (a) => ({
-      contents: `module.exports = window.${a.path === "konva" ? "Konva" : "Smoove"};`,
+      contents: `module.exports = window.${a.path === "@smoove/core" ? "Smoove" : "Konva"};`,
       loader: "js",
     }));
   },

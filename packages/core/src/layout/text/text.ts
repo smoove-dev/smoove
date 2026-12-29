@@ -1,6 +1,7 @@
-import Konva from "konva";
+import { Rect as KonvaRect } from "konva/lib/shapes/Rect.js";
 import { stringToArray } from "konva/lib/shapes/Text.js";
 import { findClip, findComposition, findSequence } from "../../engine/ancestry.js";
+import Konva from "../../konva.js";
 import { TICK_MARK } from "../../markers.js";
 import {
   isKMContainer,
@@ -1139,7 +1140,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       left = Math.min(left, maxR);
       right = Math.min(right, maxR);
       this._hl.add(
-        new Konva.Rect({
+        new KonvaRect({
           x,
           y: geo.pad + m.li * geo.lineH + (geo.lineH - markH) / 2,
           width: w,
@@ -1264,7 +1265,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       return;
     }
     if (!this._cursor) {
-      this._cursor = new Konva.Rect({ listening: false });
+      this._cursor = new KonvaRect({ listening: false });
       super.add(this._cursor);
     }
     const width = opts.width ?? 2;

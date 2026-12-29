@@ -1,8 +1,8 @@
-import Konva from "konva";
 import { SceneCanvas } from "konva/lib/Canvas.js";
 import { Factory } from "konva/lib/Factory.js";
 import { clearCanvas } from "../engine/clear-canvas.js";
 import { getCompositor } from "../gl/compositor.js";
+import Konva from "../konva.js";
 import {
   type EffectFrameContext,
   type EffectPaddingBox,

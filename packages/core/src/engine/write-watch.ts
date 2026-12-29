@@ -1,5 +1,5 @@
-import Konva from "konva";
 import { isDerivedWrite } from "../effects/dirty.js";
+import Konva from "../konva.js";
 
 /** One position write an updater made. */
 export type WriteRecord = { node: Konva.Node; attr: "x" | "y" };
