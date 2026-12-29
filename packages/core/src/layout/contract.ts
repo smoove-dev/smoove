@@ -54,9 +54,7 @@ export interface KMLayoutNode {
   _kmMeasure?(flexNode: FlexilyNode, ctx: MeasureContext): void;
   /**
    * Leaf-only: measure at the natural size, for a percentage that counts as
-   * `auto`. A leaf without it counts as 0 there. Shapes leave it out because
-   * layout writes the box back onto their geometry (a circle's radius), so they
-   * have no natural size left to report on the next frame.
+   * `auto`. A leaf without it counts as 0 there, as shapes do.
    */
   _kmMeasureNatural?(flexNode: FlexilyNode): void;
   /**

@@ -21,9 +21,11 @@ import {
   declaredWidth,
   enterLayout,
   exitLayout,
+  fitToBox,
   markLaidOut,
   Sized,
   type SizedApi,
+  withOwnGeometry,
 } from "../size.js";
 import {
   applyChildProps,
@@ -797,8 +799,7 @@ export function buildChildren(
       }
     } else {
       // Any other raw Konva node: size from numeric width/height attrs.
-      const w = child.attrs.width;
-      const h = child.attrs.height;
+      const { width: w, height: h } = withOwnGeometry(child, () => child.attrs);
       if (typeof w === "number" && w > 0) node.setWidth(w);
       if (typeof h === "number" && h > 0) node.setHeight(h);
     }
@@ -938,14 +939,17 @@ function place(konva: Konva.Node, box: LayoutBox, again: boolean): void {
   // shapes (e.g. a bare Konva.Circle) land their bounding box at the slot;
   // top-left-origin nodes have selfRect.x === 0, so this is a no-op for them.
   // Containers (a plain Group) have no self rect: their origin is the slot.
-  const r = konva instanceof Konva.Shape ? konva.getSelfRect() : { x: 0, y: 0 };
-  konva.x(box.left - r.x);
-  konva.y(box.top - r.y);
+  // Size first: a centred shape's offset depends on it.
   if (konva instanceof Konva.Text) {
     if (konva.attrs.wrap === undefined) konva.wrap("word");
     konva.width(box.width);
   } else {
-    konva.width(box.width);
-    konva.height(box.height);
+    fitToBox(konva, () => {
+      konva.width(box.width);
+      konva.height(box.height);
+    });
   }
+  const r = konva instanceof Konva.Shape ? konva.getSelfRect() : { x: 0, y: 0 };
+  konva.x(box.left - r.x);
+  konva.y(box.top - r.y);
 }

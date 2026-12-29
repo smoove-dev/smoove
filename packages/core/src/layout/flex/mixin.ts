@@ -9,7 +9,14 @@ import {
 import { type KMLayoutNode, type LayoutBox, startInSlot } from "../contract.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "../measure.js";
 import type { OriginProps } from "../origin.js";
-import { declaredHeight, declaredWidth, Sized, type SizedApi } from "../size.js";
+import {
+  declaredHeight,
+  declaredWidth,
+  fitToBox,
+  Sized,
+  type SizedApi,
+  withOwnGeometry,
+} from "../size.js";
 import { applySize } from "./engine.js";
 import type { FlexChildProps, SizeInput } from "./types.js";
 
@@ -52,15 +59,16 @@ export function applyLeafFlexAttrs(node: Konva.Node, config: LeafConfig): void {
  * Configure a leaf shape's flexily sizing: honor an explicit `px`/`%`
  * width/height, and when neither is given fall back to the shape's intrinsic
  * size (its `getSelfRect()` bounds — diameter for a circle, points-bbox for a
- * line, etc.) as a fixed basis. Using a fixed width/height (rather than a
- * flexily measure callback) keeps the size deterministic — a measure callback
- * isn't reliably consulted for these leaf nodes.
+ * line, etc.) as a fixed basis. That is the size before any layout resized the
+ * shape, so laying out again gives the same result. Using a fixed width/height
+ * (rather than a flexily measure callback) keeps the size deterministic — a
+ * measure callback isn't reliably consulted for these leaf nodes.
  */
 export function leafMeasure(shape: Konva.Shape, node: FlexilyNode): void {
   const w = declaredWidth(shape);
   const h = declaredHeight(shape);
   if (w === undefined && h === undefined) {
-    const r = shape.getSelfRect();
+    const r = withOwnGeometry(shape, () => shape.getSelfRect());
     if (r.width > 0) node.setWidth(r.width);
     if (r.height > 0) node.setHeight(r.height);
     return;
@@ -81,12 +89,36 @@ export function leafMeasure(shape: Konva.Shape, node: FlexilyNode): void {
 export function leafPlace(shape: Konva.Shape, box: LayoutBox): void {
   // Size first: a centred shape's origin offset is half its laid-out size, and
   // `width()` may have just set a different (declared) size on it.
-  (shape as Konva.Shape & SizedApi)._kmBoxWidth(box.width);
-  (shape as Konva.Shape & SizedApi)._kmBoxHeight(box.height);
+  const size = konvaSize(shape, box);
+  fitToBox(shape, () => {
+    (shape as Konva.Shape & SizedApi)._kmBoxWidth(size.width);
+    (shape as Konva.Shape & SizedApi)._kmBoxHeight(size.height);
+  });
   const r = shape.getSelfRect();
   // A circle in a wide slot keeps its height as its size, so it can be narrower.
   shape.x(box.left + startInSlot(shape, box.width, r.width) - r.x);
   shape.y(box.top - r.y);
+}
+
+/**
+ * The size to give Konva for `shape` to fill `box`. The two differ for a shape
+ * whose bounds aren't its diameter: a quarter `Arc` is measured as one radius
+ * wide, but Konva takes its width as two. Scale such a shape by how much the box
+ * differs from its own bounds. A declared size goes to Konva as it is.
+ */
+function konvaSize(shape: Konva.Shape, box: LayoutBox): { width: number; height: number } {
+  if (declaredWidth(shape) !== undefined || declaredHeight(shape) !== undefined) return box;
+  return withOwnGeometry(shape, () => {
+    const width = shape.width();
+    const height = shape.height();
+    // A `Path` has no size of its own in Konva, so the box is all there is to report.
+    if (width === 0 && height === 0) return box;
+    const r = shape.getSelfRect();
+    return {
+      width: r.width > 0 && width > 0 ? width * (box.width / r.width) : box.width,
+      height: r.height > 0 && height > 0 ? height * (box.height / r.height) : box.height,
+    };
+  });
 }
 
 /**
@@ -121,7 +153,7 @@ export function FlexShape<N extends Konva.Shape, C extends LeafConfig = LeafConf
     }
     _kmLayoutInputs(note: (value: unknown) => void): void {
       if (declaredWidth(this) !== undefined || declaredHeight(this) !== undefined) return;
-      const r = this.getSelfRect();
+      const r = withOwnGeometry(this, () => this.getSelfRect());
       note(r.width);
       note(r.height);
     }

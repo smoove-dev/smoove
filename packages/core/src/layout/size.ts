@@ -44,6 +44,52 @@ export function layoutEpoch(): number {
   return epoch;
 }
 
+// ----- own geometry ----------------------------------------------------------
+
+/**
+ * Layout writes the box it computed onto a shape's geometry: a circle's
+ * `radius`, a rect's `width`. A shape with no declared size is measured from
+ * that same geometry, so each attribute layout writes keeps the value it had
+ * before, until something other than layout sets it.
+ */
+type Fitted = Konva.Node & { __kmOwnGeometry?: Map<string, unknown> };
+
+let fitting: Konva.Node | null = null;
+
+/** Run `write`, which puts a laid-out size on `node`, without losing its own. */
+export function fitToBox(node: Konva.Node, write: () => void): void {
+  const outer = fitting;
+  fitting = node;
+  try {
+    write();
+  } finally {
+    fitting = outer;
+  }
+}
+
+function trackOwnGeometry(node: Fitted, key: string): void {
+  if (fitting !== node) {
+    node.__kmOwnGeometry?.delete(key);
+    return;
+  }
+  node.__kmOwnGeometry ??= new Map();
+  if (!node.__kmOwnGeometry.has(key)) node.__kmOwnGeometry.set(key, node.attrs[key]);
+}
+
+/** Run `read` with `node`'s geometry as it was before layout resized it. */
+export function withOwnGeometry<T>(node: Konva.Node, read: () => T): T {
+  const own = (node as Fitted).__kmOwnGeometry;
+  if (!own?.size) return read();
+  // Swapped in place, not set: nothing has changed, so no event may say so.
+  const { attrs } = node;
+  node.attrs = { ...attrs, ...Object.fromEntries(own) };
+  try {
+    return read();
+  } finally {
+    node.attrs = attrs;
+  }
+}
+
 const warned = new Set<string>();
 
 function install(): void {
@@ -54,6 +100,7 @@ function install(): void {
   const origSetAttr = nodeProto._setAttr;
   nodeProto._setAttr = function patchedSetAttr(this: Konva.Node, key: string, val: unknown) {
     if (!isDerivedWrite()) epoch += 1;
+    trackOwnGeometry(this, key);
     if ((key === "flexWidth" || key === "flexHeight") && !warned.has(key)) {
       warned.add(key);
       const fn = key === "flexWidth" ? "width()" : "height()";
@@ -61,6 +108,18 @@ function install(): void {
     }
     return origSetAttr.call(this, key, val);
   } as typeof origSetAttr;
+
+  // A clone looks like the original, and still knows the size it started from.
+  const origClone = nodeProto.clone;
+  nodeProto.clone = function patchedClone(this: Fitted, config?: Record<string, unknown>) {
+    const copy = origClone.call(this, config) as Fitted;
+    for (const [key, value] of this.__kmOwnGeometry ?? []) {
+      if (config && key in config) continue;
+      copy.__kmOwnGeometry ??= new Map();
+      copy.__kmOwnGeometry.set(key, value);
+    }
+    return copy;
+  } as typeof origClone;
 
   // Drawing reads sizes constantly (a Rect draws from `this.width()`); it must
   // never trigger a layout mid-paint.

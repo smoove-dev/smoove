@@ -1,6 +1,6 @@
 import Konva from "konva";
 import { isKMLayoutNode, type KMLayoutNode, type LayoutBox, ownDirection } from "../contract.js";
-import { declaredHeight, declaredWidth } from "../size.js";
+import { declaredHeight, declaredWidth, withOwnGeometry } from "../size.js";
 import { fontVersion } from "../text/font-version.js";
 import { imageSize, normalizeEdges } from "./engine.js";
 import type { EdgeValue, FlexChildProps, FlexProps } from "./types.js";
@@ -169,8 +169,10 @@ function readChild(record: LayoutRecord, child: Konva.Node, parentRtl: boolean):
     note(size.width);
     note(size.height);
   } else {
-    note(child.attrs.width);
-    note(child.attrs.height);
+    withOwnGeometry(child, () => {
+      note(child.attrs.width);
+      note(child.attrs.height);
+    });
   }
 }
 
