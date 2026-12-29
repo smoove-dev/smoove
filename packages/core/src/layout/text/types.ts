@@ -1,5 +1,6 @@
 import type Konva from "konva";
 import type { FlexChildProps, SizeInput } from "../flex/types.js";
+import type { OriginProps } from "../origin.js";
 import type { Font, FontFaceRef } from "./font.js";
 
 export type TextAlign = "left" | "center" | "right" | "justify";
@@ -89,7 +90,8 @@ export type HighlightConfig = {
 };
 
 export type TextConfig = Omit<Konva.GroupConfig, "width" | "height" | "text"> &
-  FlexChildProps & {
+  FlexChildProps &
+  OriginProps & {
     /** Text content. */
     text: string;
     // ----- layout (CSS-like) -----

@@ -1,5 +1,5 @@
+import { measureSpring, type SpringConfig, spring } from "@smoove/core";
 import type { Timing } from "../types.js";
-import { measureSpring, type SpringConfig, spring } from "./spring/index.js";
 
 export type SpringTimingOptions = {
   config?: Partial<SpringConfig>;

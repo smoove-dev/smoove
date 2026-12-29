@@ -20,6 +20,7 @@ import type { FlexilyNode } from "./flex/engine.js";
 import { applySize } from "./flex/engine.js";
 import type { FlexChildProps, SizeInput } from "./flex/types.js";
 import { type Measurement, type MeasureOptions, measure as measureNode } from "./measure.js";
+import type { OriginProps } from "./origin.js";
 import { declaredHeight, declaredWidth, Sized } from "./size.js";
 
 export type ObjectFit = "cover" | "contain" | "fill" | "none";
@@ -35,7 +36,8 @@ export type ObjectPosition =
   | "bottom right";
 
 export type ImageConfig = Omit<Konva.GroupConfig, "width" | "height"> &
-  FlexChildProps & {
+  FlexChildProps &
+  OriginProps & {
     width?: SizeInput;
     height?: SizeInput;
     src: HTMLImageElement | string;
@@ -104,6 +106,8 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   private _loadPromise: Promise<void> | null = null;
   /** Guards the one-time render gate registered on first tick. */
   private _renderGated = false;
+  /** Stops waiting for an element that had no size yet. */
+  private _stopWaiting: (() => void) | null = null;
 
   constructor(config: ImageConfig) {
     super(pickKonvaConfig(config));
@@ -147,6 +151,7 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
         .then((img) => {
           this._source = img;
           this._img.image(img);
+          this._kmOriginBoxChanged();
           this._layoutImage();
           this.getLayer()?.batchDraw();
         })
@@ -154,8 +159,15 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
           console.error("[smoove] Image load failed:", err);
         });
     } else {
-      this._source = config.src;
-      this._img.image(config.src);
+      const { src } = config;
+      this._source = src;
+      this._img.image(src);
+      // An element may still be loading, with no size until it is done.
+      if (src?.naturalWidth === 0) {
+        const onLoad = () => this._kmOriginBoxChanged();
+        src.addEventListener?.("load", onLoad, { once: true });
+        this._stopWaiting = () => src.removeEventListener?.("load", onLoad);
+      }
     }
 
     this._layoutImage();
@@ -179,6 +191,13 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
 
   /** @internal — called by `Sequence` when it goes out of range. */
   _kmDeactivate(): void {}
+
+  /** The element belongs to the caller and may never load, so it must not keep this node. */
+  override destroy(): this {
+    this._stopWaiting?.();
+    this._stopWaiting = null;
+    return super.destroy();
+  }
 
   /** @internal — {@link KMLayoutNode}: size from explicit width/height (cover/contain handle the rest). */
   _kmMeasure(node: FlexilyNode): void {
@@ -238,6 +257,14 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   /** Measure this node's stage-space bounds — see {@link measureNode}. */
   measure(opts?: MeasureOptions): Measurement {
     return measureNode(this, opts);
+  }
+
+  /** @internal Without a full size the bitmap draws at its natural size, so measure that. */
+  override _kmOriginBox(): { x: number; y: number; width: number; height: number } {
+    const box = super._kmOriginBox();
+    if (box.width > 0 && box.height > 0) return box;
+    const { _img: img } = this;
+    return { x: img.x(), y: img.y(), width: img.width(), height: img.height() };
   }
 
   /** @internal */

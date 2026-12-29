@@ -124,13 +124,54 @@ const fill = interpolateColors(localFrame, [0, 60], ["#ff6b6b", "#4ea1ff"]);
 Same input-range shape as `interpolate`; output is an array of color
 strings interpolated channel-wise.
 
-## Spring-style timing
+## `spring`
 
-Plain `@smoove/core` doesn't ship a spring primitive — `Easing.elastic`/
-`Easing.back` cover most "bouncy" needs via `interpolate`. If you need an
-actual physically-modeled spring (e.g. for a transition's progress curve),
-`@smoove/transitions` exports `spring`/`springTiming` — see
-[transitions.md](transitions.md).
+A physics spring that goes from 0 to 1, past it, and settles. Use it for pops
+and entrances. Get `fps` from the updater's second argument:
+
+```ts
+import { measureSpring, spring } from "@smoove/core";
+
+seq.register((frame, { fps }) => {
+  cards.forEach((card, i) => {
+    const s = spring({ frame, fps, delay: i * 5, config: { damping: 12 } });
+    card.scale({ x: s, y: s }); // set origin: "center" on the card, see below
+  });
+});
+```
+
+- `delay` is in frames. The value holds still until then. Use it for staggers
+  instead of subtracting from `frame`.
+- `from`/`to` map the value. It passes `to` before settling, so for `opacity`
+  set `config: { overshootClamping: true }`.
+- `config`: `damping` (10), `mass` (1), `stiffness` (100). More damping
+  bounces less.
+- `durationInFrames` fits the curve to a length, not counting `delay`.
+- `reverse: true` plays it backwards, for an exit.
+- `delay + measureSpring({ fps, config })` is the frame it settles on.
+
+To run a scene transition on a spring, use `springTiming` from
+`@smoove/transitions`: [transitions.md](transitions.md).
+
+## `origin`: the point scale and rotation turn around
+
+A node scales and rotates around its top left corner unless you say
+otherwise, so a card that pops in grows down and to the right. Set `origin`:
+
+```ts
+const card = new Block({ width: 320, height: 200, origin: "center" });
+const bar = new Rect({ width: 40, height: 300, origin: "bottom" }); // scaleY grows it up
+const needle = new Rect({ width: 8, height: 120, origin: ["50%", 110] }); // px or %
+```
+
+- Values: `"center"`, a side (`"top"`), a corner (`"top left"`), or `[x, y]`
+  from the box's top left.
+- It never changes `x`/`y` or where a `Flex`/`Block` places the node, and it
+  follows the node's size. Don't use `offsetX`/`offsetY` with a corrected `x`
+  for this: layout overwrites that `x`.
+- `Circle`, `Star` and other round shapes already turn around their centre.
+- A plain `Group` or `Clip` has no size, so give it a `width` and `height`, or
+  an origin in px. Otherwise `"center"` is its top left, with a warning.
 
 ## The one big gotcha: animating Flex/Block children
 

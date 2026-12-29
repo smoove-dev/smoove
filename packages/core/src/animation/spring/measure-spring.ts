@@ -17,7 +17,7 @@ export function measureSpring({
   if (threshold === 0) return Number.POSITIVE_INFINITY;
   if (threshold === 1) return 0;
   if (!Number.isFinite(threshold) || threshold < 0) {
-    throw new TypeError(`springTiming: durationRestThreshold must be >= 0 (got ${threshold})`);
+    throw new TypeError(`measureSpring: threshold must be >= 0 (got ${threshold})`);
   }
 
   const calc = (frame: number) => springCalculation({ fps, frame, config });

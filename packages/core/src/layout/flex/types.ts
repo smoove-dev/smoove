@@ -1,4 +1,5 @@
 import type Konva from "konva";
+import type { OriginProps } from "../origin.js";
 import type { TextDirection } from "../text/types.js";
 
 export type FlexDirection = "row" | "column" | "row-reverse" | "column-reverse";
@@ -67,7 +68,8 @@ export type FlexChildProps = {
 
 export type FlexConfig = Omit<Konva.GroupConfig, "width" | "height"> &
   FlexProps &
-  FlexChildProps & {
+  FlexChildProps &
+  OriginProps & {
     width?: SizeInput;
     height?: SizeInput;
   };

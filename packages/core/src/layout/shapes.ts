@@ -1,6 +1,7 @@
 import Konva from "konva";
 import { FlexShape } from "./flex/mixin.js";
 import type { FlexChildProps, SizeInput } from "./flex/types.js";
+import type { OriginProps } from "./origin.js";
 import { canvasFont } from "./text/font-family.js";
 
 /**
@@ -17,7 +18,8 @@ import { canvasFont } from "./text/font-family.js";
  */
 
 type WithFlex<C> = Omit<C, "width" | "height"> &
-  FlexChildProps & {
+  FlexChildProps &
+  OriginProps & {
     width?: SizeInput;
     height?: SizeInput;
   };
