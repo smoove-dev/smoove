@@ -51,7 +51,7 @@ import {
   resolveHeights,
   resolveWidths,
 } from "./percent.js";
-import { layoutRecord, placeAgain, readInputs, takesPart } from "./record.js";
+import { type LayoutRecord, layoutRecord, placeAgain, readInputs, takesPart } from "./record.js";
 import type { EdgeValue, FlexChildProps, FlexConfig, FlexProps, SizeValue } from "./types.js";
 import {
   breakLines,
@@ -173,15 +173,11 @@ export class Flex extends Sized(Konva.Group) implements KMLayoutNode {
 export function layoutRoot(group: Konva.Group & SizedApi): void {
   enterLayout();
   try {
-    const w = rootSize(group, declaredWidth(group), "width");
-    const h = rootSize(group, declaredHeight(group), "height");
-
-    const rtl = resolveDirection(group) === "rtl";
     const record = layoutRecord(group);
     const { boxes } = record;
     // Stays null if anything below throws, so a half-done layout is never reused.
     record.boxes = null;
-    const changed = record.update((r) => readInputs(r, group, w, h, rtl));
+    const { changed, w, h, rtl } = readRoot(record, group);
     if (!changed && boxes) {
       group._kmBoxWidth(record.width);
       group._kmBoxHeight(record.height);
@@ -204,6 +200,31 @@ export function layoutRoot(group: Konva.Group & SizedApi): void {
     exitLayout();
   }
   markLaidOut(group);
+}
+
+/** Read everything the layout of `group` depends on into `record`. */
+function readRoot(record: LayoutRecord, group: Konva.Group & SizedApi) {
+  const w = rootSize(group, declaredWidth(group), "width");
+  const h = rootSize(group, declaredHeight(group), "height");
+  const rtl = resolveDirection(group) === "rtl";
+  const changed = record.update((r) => readInputs(r, group, w, h, rtl));
+  return { changed, w, h, rtl };
+}
+
+/**
+ * @internal Whether laying `group` out now would run flexily, because something
+ * it reads changed since the last time. Doesn't move any node.
+ */
+export function layoutChanged(group: Konva.Group & SizedApi): boolean {
+  enterLayout();
+  try {
+    const record = layoutRecord(group);
+    // The record now holds the new values, so tell the next layout to run.
+    if (readRoot(record, group).changed) record.boxes = null;
+    return record.boxes === null;
+  } finally {
+    exitLayout();
+  }
 }
 
 /** Wider than any text. */

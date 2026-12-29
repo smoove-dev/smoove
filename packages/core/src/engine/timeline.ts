@@ -1,8 +1,10 @@
 import type Konva from "konva";
 import { withDerivedWrites } from "../effects/dirty.js";
 import { isIndependentLayoutRoot, type KMLayoutNode } from "../layout/contract.js";
+import { layoutChanged } from "../layout/flex/flex.js";
+import type { SizedApi } from "../layout/size.js";
 import { mayAddFonts, shareFontCheck } from "../layout/text/font-version.js";
-import { MEDIA_MARK, TICK_MARK, TIMELINE_MARK } from "../markers.js";
+import { isClipNode, MEDIA_MARK, TICK_MARK, TIMELINE_MARK } from "../markers.js";
 import { getComposition } from "./composition.js";
 import { type FrameAnchor, Marker, type MarkerSource, type ScenePlacement } from "./marker.js";
 import { structureVersion } from "./structure.js";
@@ -199,6 +201,7 @@ export type TimelineFace = MarkerSource & {
   queryOne<T extends Konva.Node = Konva.Node>(selector: QuerySelector): T | null;
   _kmTickables(): TickableNode[];
   _kmRunFrame(local: number, tickMedia: boolean): void;
+  _kmLayOutAgain(): void;
   _kmDeactivateSubtree(): void;
   _kmFrameInfo(local: number): FrameInfo;
 };
@@ -383,15 +386,38 @@ export function TimelineMixin<TBase extends TimelineBase>(
         }
       });
 
+      this._kmLayOut();
+    }
+
+    /** Lay out the layout roots this timeline owns: all, or only those that changed. */
+    private _kmLayOut(onlyChanged = false): void {
       // Layout writes are derived from state that already bumped, so they must
       // not count as content changes: otherwise every Flex/Block subtree
       // invalidates its cached effect data on every frame.
       withDerivedWrites(() => {
         // Read after updaters and ticks: either may have added a layout.
         shareFontCheck(() => {
-          for (const r of this._kmLayoutRoots()) r._kmComputeLayout();
+          for (const r of this._kmLayoutRoots()) {
+            if (onlyChanged && !layoutChanged(r as unknown as Konva.Group & SizedApi)) continue;
+            r._kmComputeLayout();
+          }
         });
       });
+    }
+
+    /**
+     * @internal lay the current frame out again, in the clips on screen too,
+     * for a size that is only known since the frame pass ran. No updater and no
+     * tick runs. A layout whose inputs didn't change isn't touched, not even to
+     * put its boxes back: a later sequence's updater may have moved a node in it.
+     */
+    _kmLayOutAgain(): void {
+      if (!this._kmActive) return;
+      // Clips first, as in the frame pass.
+      for (const v of this._kmTickables()) {
+        if (isClipNode(v)) (v as unknown as TimelineFace)._kmLayOutAgain();
+      }
+      this._kmLayOut(true);
     }
 
     /** @internal deactivate every tickable this timeline drives (recurses via clips). */
