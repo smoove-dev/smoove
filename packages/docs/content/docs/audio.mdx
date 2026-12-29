@@ -130,7 +130,24 @@ envelopeRmsAt(env, 12.5); // loudness at 12.5s into the file
 ```
 
 To cancel a decode you no longer need, pass an `AbortSignal` as the `signal`
-option: aborting it stops the download and rejects the promise.
+option. Aborting it stops the download and rejects the promise, so catch the
+error. This decode gives up after five seconds:
+
+```ts
+import { buildEnvelope } from "@smoove/media";
+
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), 5000);
+
+try {
+  const env = await buildEnvelope("/audio/track.mp3", { signal: controller.signal });
+  console.log(env.duration);
+} catch (err) {
+  if (!controller.signal.aborted) throw err; // a real error, not the cancel
+} finally {
+  clearTimeout(timer);
+}
+```
 
 If you know what you are doing, you can drop all the way to the decoder:
 `audio.source` returns the live media source, and on the default

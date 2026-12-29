@@ -31,11 +31,25 @@ side means the middle of that side.
 
 For any other point, pass a pair: first how far across, then how far down, both
 from the top left of the node's box. Each is a number of pixels or a percentage
-of the node's size. This needle turns around a point near its lower end:
+of the node's size. This needle turns around a point near its lower end, halfway
+across and 110 pixels down:
 
 ```ts
-const needle = new Rect({ width: 8, height: 120, origin: ["50%", 110] });
+import { interpolate, Rect } from "@smoove/core";
+
+const needle = new Rect({ x: 200, y: 80, width: 8, height: 120, fill: "#ffd166", origin: ["50%", 110] });
+scene.add(needle);
+
+scene.register((frame) => {
+  needle.rotation(interpolate(frame, [0, 60], [-60, 60], { extrapolateRight: "clamp" }));
+});
 ```
+
+The demo swings the same needle from side to side, drawn larger. A blue dot
+marks the point it turns around. The dot stays still, the long end sweeps along the
+marks, and the short end below the dot moves the other way.
+
+<Demo name="origin-needle" label="a needle swings around a blue dot, which marks its origin near the lower end" />
 
 Change it later by calling `origin` with a new value. `node.origin(undefined)`
 goes back to the default.

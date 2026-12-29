@@ -39,6 +39,10 @@ Change the content with `setText("...")`, which re-runs fitting, clamping, and
 layout, and read it back with `getText()`. Calling `.text(...)` throws.
 </Callout>
 
+A `Text` with no `width` gets a box that fits the new text, and that box still
+starts at the same `x`. So centred or right-aligned text moves when it changes. Set a
+`width` to keep it in place.
+
 `getText()` is always the full string you set. An ellipsis-trimmed line or a
 typewriter halfway through still reads back whole.
 
@@ -99,7 +103,8 @@ new Text({
 
 `highlights` paints a marker behind a character range. Each entry is a
 `{ start, end }` range plus styling, and a `progress` from 0 to 1 that you
-animate to sweep the marker in.
+animate to sweep the marker in. The sweep moves smoothly by width and fills one
+line before the next.
 
 ```ts
 const hl = {

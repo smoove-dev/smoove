@@ -25,7 +25,21 @@ scene.register((frame, { fps }) => {
 The value depends only on what you pass in, so seeking to a frame gives the same
 picture as playing to it.
 
-<Demo name="spring-origin" label="three cards pop in one after another, each around a different point" />
+In this demo, five dots start at the same moment and make the same move. Each
+row changes one setting and names it, and a line marks the target.
+
+- The default passes the target by about a sixth of the way, comes back, and settles.
+- With `damping` at 30, the dot slows down into the target and never passes it.
+- With `stiffness` at 300, the dot gets there first, and swings past the target
+  further and more often.
+- With `overshootClamping`, the dot moves like the default and stops dead when it
+  reaches the target.
+- With `reverse`, the dot starts at the target and makes the default trip
+  backwards.
+
+<Demo name="spring-config" label="the same move under five settings, one dot for each" />
+
+The sections below explain each setting.
 
 ## Move between other values
 

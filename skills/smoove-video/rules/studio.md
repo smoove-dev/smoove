@@ -221,7 +221,8 @@ npx smoove render --comp promo          # writes out/promo.mp4 through the studi
 ```
 
 Both affect the user. Seek only when they ask to be shown something. Render
-only when they ask for a video; never to check your own work.
+only when they ask for a video; never to check your own work. A render whose
+download breaks off leaves the earlier file at that path as it was.
 
 ## When something fails
 

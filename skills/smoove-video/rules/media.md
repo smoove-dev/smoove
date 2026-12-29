@@ -83,6 +83,15 @@ contrast it couldn't check there (`layout/contrast-unchecked`). An area the
 user marks there still lists its nodes, but its picture is a placeholder.
 Server renders ignore the option and are not affected.
 
+A server render leaves out an image it can't load and carries on, with an error in
+the log, so read the log or look at the frame before you hand over the file. If you
+write your own `loader`, call `fetch(src, { signal: options?.signal })` in it, so a
+canceled render ends the request. `options` can be undefined in the browser. A whole
+loader to copy: https://smoove.dev/docs/images#write-a-custom-loader
+
+For pixel art, or any small image you scale up with hard edges, set
+`imageSmoothingEnabled: false` on its `Sequence`.
+
 ## Audio (authoring only — playback wiring, not asset pipeline)
 
 ```ts
@@ -196,7 +205,8 @@ Working references: the kitchen-sink `audio-visuals`, `eq-spectrum`, and
 
 For analysis without a node, `buildEnvelope(src, opts)` and the
 `envelopeRmsAt` family are exported as plain functions (they take media-time
-seconds, not frames). Advanced escape hatch: `audio.source` / `video.source`
+seconds, not frames). Pass `signal` in `opts` to cancel the decode: it rejects when
+the signal aborts. Advanced escape hatch: `audio.source` / `video.source`
 return the live media source, and the default Mediabunny sources expose their
 `input` demuxer; read from it, never dispose it.
 

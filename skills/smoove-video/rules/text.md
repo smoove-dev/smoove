@@ -44,6 +44,26 @@ highlights — it's the project convention to import from `@smoove/core`
 rather than reach for `Konva.Text` directly, and a plain `Text({ text, ... })`
 with no `width`/flex parent behaves like a normal static label.
 
+## Box size, and text that changes
+
+A `Text` with no `width` is as wide as its text, and `setText()` fits the box to
+the new text. The box starts at `x` and grows to the right, so a centred or
+right-aligned label with no `width` moves every time its text changes. Give it a
+`width` to hold it in place:
+
+```ts
+// ✅ do: the middle stays at x 640, whatever the text says
+const status = new Text({ text: "Ready", x: 340, width: 600, align: "center", fontSize: 64, ellipsis: false });
+
+// 🚫 don't: no width, so longer text pushes the middle to the right
+const status = new Text({ text: "Ready", x: 340, align: "center", fontSize: 64 });
+```
+
+Text in a row wraps at a width, never at the row's height. In a `Flex` or `Block`
+row with a `height` and no `width`, long text stays on one line and runs off the
+frame, so give the text a `width` or `maxWidth`. A row with no `height` is as tall
+as the wrapped text in it.
+
 ## Type for video
 
 Text in a video is read in passing, at a size and speed the viewer doesn't
@@ -184,7 +204,9 @@ several typewriters off one sequence's clock instead of nesting sequences.
 ## Highlights
 
 A highlight is a marker drawn behind a character range; animate `progress`
-(0→1) in `register()` to sweep it in:
+(0→1) in `register()` to sweep it in. It sweeps smoothly by width, one line after
+the other, and from the right in right-to-left text. Values outside 0 to 1 count
+as the nearest of the two, so a `spring` works too:
 
 ```ts
 import type { HighlightConfig } from "@smoove/core";

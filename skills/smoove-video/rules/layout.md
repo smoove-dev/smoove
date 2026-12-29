@@ -114,10 +114,13 @@ for (const label of props.tags) {
 
 - A row needs a width to wrap at (its own, or room from its parent), and a column
   needs a height. Without one everything stays on one line.
+- `"wrap-reverse"` puts the first line at the bottom and adds new ones above it.
 - `gap` is both directions. `rowGap` (vertical) and `columnGap` (horizontal)
   replace it in theirs, in rows and columns alike.
 - Leave `height` off and the container is as tall as its lines. With a taller
   `height`, the lines spread out to fill it.
+- Inside another `Flex` and with no `width` of its own, it shrinks to the room it
+  has. `flexShrink: 0` stops that.
 - `justifyContent`, `alignItems` and `flexGrow` work on each line by itself. For
   equal cards that fill the row, give each one `flexBasis` and `flexGrow: 1`.
 - An animated width can move a child to another line from one frame to the next.
@@ -208,6 +211,9 @@ parent's content box; on a root `Flex`/`Block`, of the composition), or
 it report its intrinsic size (`getSelfRect()`-based) instead of being
 flex-grown — give it an explicit size if you want it to shrink/grow.
 
+Text never wraps at a height, so a row with a `height` but no `width` keeps long
+text on one line: see "Box size, and text that changes" in [text.md](text.md).
+
 See `rules/assets/flex-card.composition.ts` for a complete worked example
 (gradient `Block` card, `Image` cover, `Text` heading/body, animated root
 width).
@@ -243,7 +249,7 @@ badge.y(p.y);
 
 ## Current limitations
 
-As of 0.4. These are bugs, not design: each one has a workaround until it is
+As of 0.8. These are bugs, not design: each one has a workaround until it is
 fixed.
 
 **On `@smoove/core` 0.4.0 and earlier, a layout behind a plain `Group`
@@ -265,9 +271,11 @@ text is off screen. A row with no `width` does hug its `Text`.
 drawn to the right of its `x`, so under `"rtl"` it lands past the right edge.
 Give a `Group` or `Clip` inside a `Flex`/`Block` a `width` and `height`.
 
-**Auto-width `Text` can keep its fallback-font width in the browser.** The
-comp is built before webfonts load, the label measures against the fallback
-face, and the measurement isn't refreshed when the real face lands. A wider
-real face then clips ("MASSIV") or truncates with an ellipsis. Node doesn't
-show it, because fonts are ready there first. Give one-line labels an
-explicit `width` and `ellipsis: false` (see [text.md](text.md)).
+**Auto-width `Text` that names its face with `fontFamily` can keep its
+fallback-font width in the browser.** The comp is built before webfonts load,
+the label measures against the fallback face, and the measurement isn't
+refreshed when the real face lands. A wider real face then clips ("MASSIV") or
+truncates with an ellipsis. Node doesn't show it, because fonts are ready there
+first. Pass the face as `font` instead, which measures again once it loads (see
+[fonts.md](fonts.md)), or give the label an explicit `width` and
+`ellipsis: false`.
