@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { type Composition, isAudioNode, isVideoNode } from "@smoove/core";
 import Konva from "konva";
 import { Canvas } from "skia-canvas";
-import { abortError, cancelVideos, renderFrame, startRender, throwIfAborted } from "./abort.js";
+import { abortError, renderFrame, startRender, throwIfAborted, videosStopped } from "./abort.js";
 import { mixAudio } from "./audio-mix.js";
 import { collectAudioTrack } from "./audio-track.js";
 import {
@@ -92,7 +92,7 @@ export async function* renderFrames(
   } finally {
     endRender();
     // The loop can also stop between two frames.
-    if (opts.signal?.aborted) await cancelVideos(comp);
+    if (opts.signal?.aborted) await videosStopped(comp);
   }
 }
 
@@ -188,7 +188,7 @@ async function encodeFrames(
       hasAudio,
     };
   } catch (err) {
-    if (opts.signal?.aborted) await cancelVideos(comp);
+    if (opts.signal?.aborted) await videosStopped(comp);
     await encoder.cancel().catch(() => {});
     throw err;
   }
