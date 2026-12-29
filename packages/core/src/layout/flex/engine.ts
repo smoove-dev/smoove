@@ -242,9 +242,13 @@ function setWrapMeasure(
     }
     // `NaN` is a row that doesn't know its width yet.
     if (Number.isNaN(width)) text.avail = UNLIMITED;
-    const size = measure(text.settled ?? text.avail);
-    text.heights.add(size.height);
-    return size;
+    const size = measure(text.avail);
+    if (text.settled === null) {
+      text.heights.add(size.height);
+      return size;
+    }
+    // Only the height: another width would change how the row shares its space.
+    return { width: size.width, height: measure(text.settled).height };
   });
 }
 
@@ -270,7 +274,10 @@ export function layoutRowText(nodes: readonly FlexilyNode[], layout: () => void)
   for (const { node, text } of texts) {
     if (settleRowText(node, text)) stale = true;
   }
-  if (stale) layout();
+  if (!stale) return;
+  // Start where the first layout did, so every text comes out as wide again.
+  for (const { text } of texts) text.avail = UNLIMITED;
+  layout();
 }
 
 /** Note the width `node` came out at. Returns whether its height is wrong for it. */

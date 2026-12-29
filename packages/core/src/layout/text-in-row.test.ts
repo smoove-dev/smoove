@@ -135,4 +135,17 @@ describe("text in a row", () => {
     const squeezed = row({ width: 300 }, left, label, right);
     expect(squeezed.height()).toBe(SIZE);
   });
+
+  it("shares a row between two cards by what their text asks for", () => {
+    const labels = [text("short", { flexShrink: 1 }), text(`${LONG} seven`, { flexShrink: 1 })];
+    const cards = labels.map((label) => {
+      const card = new Block({ flexGrow: 1, flexShrink: 1, padding: 20, gap: 10 });
+      card.add(new Rect({ width: 40, height: 40, flexShrink: 0 }));
+      card.add(label);
+      return card;
+    });
+    const shared = row({ width: 400, gap: 20 }, ...cards);
+    expect(cards.map((card) => card.width())).toEqual([81, 299]);
+    expect(shared.height()).toBe(Math.max(...labels.map(linesHeight)) + 40);
+  });
 });
