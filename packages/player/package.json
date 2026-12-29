@@ -31,6 +31,8 @@
     "build": "vite build && vite build --mode standalone",
     "dev": "vite build --watch",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "clean": "rm -rf dist *.tsbuildinfo",
     "prepublishOnly": "pnpm build"
   },
@@ -44,8 +46,10 @@
   },
   "devDependencies": {
     "konva": "^10.3.0",
+    "skia-canvas": "^3.0.8",
     "vite": "^8.0.0",
-    "vite-plugin-dts": "^5.0.2"
+    "vite-plugin-dts": "^5.0.2",
+    "vitest": "^3.2.4"
   },
   "publishConfig": {
     "access": "public"
