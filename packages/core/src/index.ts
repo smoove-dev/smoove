@@ -156,6 +156,7 @@ export type {
   FlexConfig,
   FlexDirection,
   FlexProps,
+  FlexWrap,
   Justify,
   SizeValue,
 } from "./layout/flex/types.js";

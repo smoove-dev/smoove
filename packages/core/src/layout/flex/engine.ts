@@ -14,6 +14,8 @@ import {
   FLEX_DIRECTION_ROW_REVERSE,
   Node as FlexilyNode,
   GUTTER_ALL,
+  GUTTER_COLUMN,
+  GUTTER_ROW,
   JUSTIFY_CENTER,
   JUSTIFY_FLEX_END,
   JUSTIFY_FLEX_START,
@@ -162,6 +164,8 @@ export function applyContainerProps(
   applyMainAxis(node, props.flexDirection ?? "row", props.justifyContent);
   if (props.alignItems) node.setAlignItems(alignItems(props.alignItems));
   if (props.gap !== undefined) node.setGap(GUTTER_ALL, props.gap);
+  if (props.rowGap !== undefined) node.setGap(GUTTER_ROW, props.rowGap);
+  if (props.columnGap !== undefined) node.setGap(GUTTER_COLUMN, props.columnGap);
   applyEdges(node, flowEdges(props.padding, rtl), "setPadding");
   // A `Block`'s border occupies layout space the way CSS's does: it insets the
   // content box without changing the node's own size (flexily sizes
@@ -206,6 +210,13 @@ type RowText = {
   heights: Set<number>;
 };
 
+const textMeasures = new WeakMap<FlexilyNode, (avail: number) => TextSize>();
+
+/** How big the text on `node` is when it wraps at a width, `Infinity` for no limit. */
+export function textMeasure(node: FlexilyNode): ((avail: number) => TextSize) | undefined {
+  return textMeasures.get(node);
+}
+
 const rowTexts = new WeakMap<FlexilyNode, RowText>();
 
 /** Have flexily size `node` with `measure`, which gets the width to wrap at. */
@@ -224,6 +235,7 @@ function setWrapMeasure(
     }
     return size;
   };
+  textMeasures.set(node, (avail) => measure(Math.min(avail, UNLIMITED)));
   if (parentIsColumn) {
     // flexily quirk: from the flex-basis path, args are (mainAxis, mainMode, crossAxis, crossMode).
     // For a column parent, the cross-axis (width we want to wrap to) is the THIRD arg.

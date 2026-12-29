@@ -1,9 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { createWriteStream, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute, join, relative, resolve as resolvePath } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import {
   AGENT_PREFIX,
   AGENT_TAB_PARAM,
@@ -54,6 +52,7 @@ import {
   NoBrowserError,
 } from "./headless.js";
 import { MarkStore } from "./marks.js";
+import { saveFile } from "./save-file.js";
 import { drawnBy, summarize, type Tab, TabList } from "./tabs.js";
 
 export interface AgentBridgeOptions {
@@ -629,8 +628,9 @@ export function createAgentBridge(options: AgentBridgeOptions): AgentBridge {
       if (!base) throw new Error("The dev server's URL isn't known.");
       const res = await fetch(new URL(result, base));
       if (!res.ok || !res.body) throw new Error(`Downloading the render failed (${res.status}).`);
-      mkdirSync(join(job.out, ".."), { recursive: true });
-      await pipeline(Readable.fromWeb(res.body as never), createWriteStream(job.out));
+      const { body } = res;
+      // Free the connection if the file can't be opened. A no-op once it is being read.
+      await saveFile(download(body), job.out).finally(() => body.cancel().catch(() => {}));
       job.status = "done";
     } catch (err) {
       job.status = "error";
@@ -1094,6 +1094,16 @@ function parseRender(body: Record<string, unknown> | null, root: string): Render
     out.out = abs;
   }
   return out;
+}
+
+/** The bytes of a response, with an error that says what failed: fetch only says "terminated". */
+async function* download(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  try {
+    yield* body as unknown as AsyncIterable<Uint8Array>;
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    throw new Error(`Downloading the render broke off (${why}).`, { cause: err });
+  }
 }
 
 function isFrame(v: unknown): v is number {

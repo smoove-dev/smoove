@@ -143,8 +143,8 @@ Details: [rules/components.md](rules/components.md).
 ## Layout
 
 Drop `Flex`/`Block` into a sequence for CSS-flexbox-like auto layout
-(`flexDirection`, `justifyContent`, `alignItems`, `gap`, `padding`,
-gradients/shadows/borders/`cornerRadius` on `Block`). Reflow is automatic —
+(`flexDirection`, `justifyContent`, `alignItems`, `flexWrap`, `gap`,
+`padding`, gradients/shadows/borders/`cornerRadius` on `Block`). Reflow is automatic —
 no manual wiring. Reach for it when content is dynamic (props, templates,
 lists of varying length); when every line of copy is static and known up
 front, as in a reel or a one-off explainer, fixed `x`/`y` is simpler and

@@ -10,6 +10,7 @@ import { reflowCases } from "./cases/reflow.js";
 import { sizingCases } from "./cases/sizing.js";
 import { spacingCases } from "./cases/spacing.js";
 import { textCases } from "./cases/text.js";
+import { wrapCases } from "./cases/wrap.js";
 import type { LayoutCase } from "./types.js";
 
 export const corpus: LayoutCase[] = [
@@ -17,6 +18,7 @@ export const corpus: LayoutCase[] = [
   ...crossAxisCases,
   ...sizingCases,
   ...spacingCases,
+  ...wrapCases,
   ...blockPaintCases,
   ...overflowCases,
   ...nestingCases,

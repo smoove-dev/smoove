@@ -43,7 +43,8 @@ const row = new Flex({
   flexDirection: "row",                    // "row" | "column" | "row-reverse" | "column-reverse"
   justifyContent: "center",                // flex-start | center | flex-end | space-between | space-around | space-evenly
   alignItems: "center",                    // flex-start | center | flex-end | stretch
-  gap: 40,
+  gap: 40,                                 // rowGap / columnGap override it in one direction
+  flexWrap: "nowrap",                      // nowrap | wrap | wrap-reverse
   padding: 16,                             // number | [v,h] | [t,r,b,l] | {top,right,bottom,left}
 });
 row.add(childA, childB);
@@ -96,6 +97,32 @@ The Block's own shadow and border stay whole (`shadow` needs a `background` to
 show, with or without `overflow`), so don't build this with
 `clipFunc`, which cuts them too. Layout and `measure()` ignore `overflow`: a
 clipped child still measures at its full size.
+
+## Wrapping onto more lines
+
+`flexWrap: "wrap"` starts a new line when the next child doesn't fit. Use it for
+tags, chips and grids of cards whose count you don't know:
+
+```ts
+const tags = new Flex({ width: 900, flexWrap: "wrap", gap: 16, rowGap: 24 });
+for (const label of props.tags) {
+  const tag = new Block({ padding: [8, 18], cornerRadius: 999, background: "#1f6feb" });
+  tag.add(new Text({ text: label, fontSize: 32, fill: "#fff" }));
+  tags.add(tag);
+}
+```
+
+- A row needs a width to wrap at (its own, or room from its parent), and a column
+  needs a height. Without one everything stays on one line.
+- `gap` is both directions. `rowGap` (vertical) and `columnGap` (horizontal)
+  replace it in theirs, in rows and columns alike.
+- Leave `height` off and the container is as tall as its lines. With a taller
+  `height`, the lines spread out to fill it.
+- `justifyContent`, `alignItems` and `flexGrow` work on each line by itself. For
+  equal cards that fill the row, give each one `flexBasis` and `flexGrow: 1`.
+- An animated width can move a child to another line from one frame to the next.
+  That is a jump, not a glide, so keep the width still while it's on screen
+  unless you want the jump.
 
 ## Child props (on Flex/Block children, and on shape/Image/Text wrappers)
 

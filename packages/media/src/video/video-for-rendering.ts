@@ -11,6 +11,9 @@ export class RenderingVideoDriver implements VideoDriver {
   private _lastMediaTime = Number.NaN;
   /** The seek to `_lastMediaTime`, while it runs. */
   private _running: Promise<void> | null = null;
+  /** The render handles that wait for a seek. */
+  private readonly _handles = new Set<number>();
+  private _disposed = false;
 
   constructor(private readonly ctx: VideoDriverContext) {}
 
@@ -36,8 +39,12 @@ export class RenderingVideoDriver implements VideoDriver {
     // the exact media time. Holding the handle across both steps is what keeps
     // `renderFrame()` from capturing a blank frame before the video is ready.
     const running = this._waitReady()
-      .then(() => source.seek(mediaTime))
-      .then(() => this.ctx.redraw())
+      .then(() => {
+        if (!this._disposed) return source.seek(mediaTime);
+      })
+      .then(() => {
+        if (!this._disposed) this.ctx.redraw();
+      })
       .catch((err: unknown) => {
         // The source still shows another frame, so a second try has to seek again.
         if (this._running === running) this._lastMediaTime = Number.NaN;
@@ -54,9 +61,17 @@ export class RenderingVideoDriver implements VideoDriver {
   private _hold(seek: Promise<void>, mediaTime: number): void {
     const { comp } = this.ctx;
     const handle = comp.delayRender(`seek video -> ${mediaTime.toFixed(4)}s`);
+    this._handles.add(handle);
+    // After a dispose the handle is gone already, and both of these do nothing.
     seek.then(
-      () => comp.continueRender(handle),
-      (err: unknown) => comp._kmFailRender(handle, err),
+      () => {
+        this._handles.delete(handle);
+        comp.continueRender(handle);
+      },
+      (err: unknown) => {
+        this._handles.delete(handle);
+        comp._kmFailRender(handle, err);
+      },
     );
   }
 
@@ -81,5 +96,10 @@ export class RenderingVideoDriver implements VideoDriver {
     this._running = null;
   }
 
-  dispose(): void {}
+  /** A destroyed source may never get ready or end its seeks, so stop waiting for it. */
+  dispose(): void {
+    this._disposed = true;
+    for (const handle of this._handles) this.ctx.comp.continueRender(handle);
+    this._handles.clear();
+  }
 }

@@ -14,6 +14,12 @@ export type Justify =
 export type Align = "flex-start" | "center" | "flex-end" | "stretch";
 export type AlignSelf = "auto" | Align;
 
+/**
+ * Whether children that don't fit go on to a new line. `"wrap-reverse"` stacks
+ * the lines from the other side.
+ */
+export type FlexWrap = "nowrap" | "wrap" | "wrap-reverse";
+
 export type EdgeValue =
   | number
   | [number, number]
@@ -36,7 +42,18 @@ export type FlexProps = {
   flexDirection?: FlexDirection;
   justifyContent?: Justify;
   alignItems?: Align;
+  /**
+   * `"wrap"` starts a new line when the next child doesn't fit. A row needs to
+   * get its width from somewhere (its own `width`, or the container it is in)
+   * and a column its height. Default `"nowrap"`.
+   */
+  flexWrap?: FlexWrap;
+  /** Space between children, in px, and between lines when they wrap. */
   gap?: number;
+  /** Vertical space: between the lines of a row, or the children of a column. Default: `gap`. */
+  rowGap?: number;
+  /** Horizontal space: between the children of a row, or the lines of a column. Default: `gap`. */
+  columnGap?: number;
   padding?: EdgeValue;
 };
 

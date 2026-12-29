@@ -68,6 +68,8 @@ export class Audio extends Konva.Group implements AudioChannel {
   private readonly _envelope: Signal<AudioEnvelope | null>;
   private _envelopeLoad: Promise<void> | null = null;
   private _envelopeGated = false;
+  /** Aborted on destroy, which also ends the envelope's decode. */
+  private readonly _destroyed = new AbortController();
 
   constructor(config: AudioConfig) {
     super({ listening: false, visible: false, id: config.id });
@@ -94,11 +96,13 @@ export class Audio extends Konva.Group implements AudioChannel {
     this.envelope = this._envelope;
     if (config.introspect) {
       const opts = config.introspect === true ? {} : config.introspect;
-      this._envelopeLoad = buildEnvelope(config.src, opts)
+      const { signal } = this._destroyed;
+      this._envelopeLoad = buildEnvelope(config.src, { ...opts, signal })
         .then((env) => {
           this._envelope.set(env);
         })
         .catch((err: unknown) => {
+          if (signal.aborted) return;
           console.error("[smoove] Audio envelope decode failed:", err);
         });
     }
@@ -115,10 +119,13 @@ export class Audio extends Konva.Group implements AudioChannel {
    * and again by {@link _kmResume} after {@link _kmSuspend} dropped it.
    */
   private _acquireSource(): void {
-    this._source = this._factory(this._env);
+    const source = this._factory(this._env);
+    this._source = source;
     this._applyAudio(); // honor config/mixer volume+muted before playback
     this._source.setPlaybackRate(this._playbackRate);
     this._source.load(this._src).catch((err: unknown) => {
+      // Dropping a source ends its load too, and that is no failure.
+      if (this._source !== source || this._suspended || this._destroyed.signal.aborted) return;
       console.error("[smoove] Audio load failed:", err);
     });
   }
@@ -334,6 +341,7 @@ export class Audio extends Konva.Group implements AudioChannel {
     this._mixer = null;
     this._driver?.dispose();
     this._driver = null;
+    this._destroyed.abort();
     this._source.destroy();
     return super.destroy();
   }

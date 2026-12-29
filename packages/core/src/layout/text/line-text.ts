@@ -94,14 +94,37 @@ export class LineText extends Konva.Text {
   }
 
   override _sceneFunc(context: Context): void {
-    const layout = this.text() ? this.bidiLayout() : null;
-    if (!layout) {
+    this.drawLines(context, 0, this.textArr.length);
+  }
+
+  /** Draw the wrapped lines `[from, to)` where they belong, in `fill` if given. */
+  drawLines(context: Context, from: number, to: number, fill?: string): void {
+    const { attrs, textArr } = this;
+    const own = { fill: attrs.fill, fillPriority: attrs.fillPriority };
+    // Written past the setters: this lasts for one draw and is not a change.
+    if (fill !== undefined) Object.assign(attrs, { fill, fillPriority: "color" });
+    try {
+      const layout = this.text() ? this.bidiLayout() : null;
+      if (layout) {
+        this._drawBidi(context, layout, from, to);
+        return;
+      }
       // Unset, the canvas would take the direction of the page around it, and
       // a render on the server has no page.
       context.setAttr("direction", "ltr");
+      if (from > 0 || to < textArr.length) {
+        // Konva draws every line it holds, from the top.
+        this.textArr = textArr.slice(from, to);
+        context.translate(0, from * this.fontSize() * this.lineHeight());
+      }
       super._sceneFunc(context);
-      return;
+    } finally {
+      this.textArr = textArr;
+      if (fill !== undefined) Object.assign(attrs, own);
     }
+  }
+
+  private _drawBidi(context: Context, layout: BidiLayout, from: number, to: number): void {
     const pad = this.padding();
     const area = this.width() - pad * 2;
     const lineH = this.fontSize() * this.lineHeight();
@@ -110,14 +133,14 @@ export class LineText extends Konva.Text {
     context.setAttr("font", this._getContextFont());
     context.setAttr("textBaseline", legacy ? "middle" : "alphabetic");
     context.setAttr("textAlign", "left");
-    layout.lines.forEach((line, i) => {
+    layout.lines.slice(from, to).forEach((line, i) => {
       const x = pad + alignOffset(this.resolvedAlign(), area, line.width, line.rtl);
       for (const piece of line.pieces) {
         context.setAttr("direction", piece.rtl ? "rtl" : "ltr");
         if (!piece.text) continue;
         this._partialText = piece.text;
         this._partialTextX = x + piece.textX;
-        this._partialTextY = pad + i * lineH + baseline;
+        this._partialTextY = pad + (from + i) * lineH + baseline;
         context.fillStrokeShape(this);
       }
     });
