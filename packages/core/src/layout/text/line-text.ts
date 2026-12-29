@@ -1,6 +1,6 @@
-import Konva from "konva";
 import type { Context } from "konva/lib/Context.js";
-import { stringToArray } from "konva/lib/shapes/Text.js";
+import { Text as KonvaText, stringToArray } from "konva/lib/shapes/Text.js";
+import Konva from "../../konva.js";
 import {
   type BidiLine,
   type LineMetrics,
@@ -28,7 +28,7 @@ export type BidiLayout = LineMetrics & { ranges: LineRange[]; lines: BidiLine[] 
  * Arabic. A run reads one way only, so the canvas has nothing left to reorder,
  * but still shapes and mirrors it.
  */
-export class LineText extends Konva.Text {
+export class LineText extends KonvaText {
   private _bidi?: BidiLayout | null;
 
   baseDirection(): TextDirection {

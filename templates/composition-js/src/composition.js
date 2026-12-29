@@ -2,6 +2,7 @@ import {
   Circle,
   Composition,
   Easing,
+  Group,
   interpolate,
   Line,
   plan,
@@ -10,7 +11,6 @@ import {
   Text,
 } from "@smoove/core";
 import Comfortaa from "@smoove/google-fonts/comfortaa";
-import Konva from "konva";
 
 const fps = 60;
 const width = 1280;
@@ -96,7 +96,7 @@ const SLOGAN_START = 120; // slogan starts typing
 // ---------------------------------------------------------------------------
 // The logo: bars + dot in one group, born at 200% in the stage center.
 // ---------------------------------------------------------------------------
-const logo = new Konva.Group({
+const logo = new Group({
   x: width / 2,
   y: STAGE_MID_Y,
   offsetX: LOGO_CENTER.x,
@@ -142,7 +142,7 @@ logo.add(dot);
 // ---------------------------------------------------------------------------
 // The clip's left edge sits 8px left of the text at rest, so the "s" is
 // never cut — the reveal only ever uncovers to the right.
-const wordmarkClip = new Konva.Group({
+const wordmarkClip = new Group({
   x: WORDMARK_X,
   y: STAGE_MID_Y,
   clip: { x: -8, y: -90, width: 0, height: 180 },

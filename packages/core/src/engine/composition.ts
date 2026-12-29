@@ -1,4 +1,4 @@
-import Konva from "konva";
+import Konva from "../konva.js";
 import { FONT_MARK, MEDIA_MARK } from "../markers.js";
 import type { AudioAsset } from "../media/audio/asset.js";
 import { type AudioChannel, AudioMixer } from "../media/audio/mixer.js";
@@ -579,9 +579,10 @@ export class Composition<
 
   /**
    * Apply a frame and wait until all {@link delayRender} handles registered
-   * during that application clear. Rejects when the frame can't be drawn, for
-   * example because a video on it failed to load. This is the offline / server
-   * render entrypoint — e.g. `for (f) { await comp.renderFrame(f); capture(); }`.
+   * during that application clear, then lay out again what changed size
+   * meanwhile. Updaters run once, before the wait. Rejects when the frame can't
+   * be drawn, for example because a video on it failed to load. This is the
+   * offline / server render entrypoint — e.g. `for (f) { await comp.renderFrame(f); capture(); }`.
    */
   async renderFrame(target: number): Promise<void> {
     return this._kmStartFrame(target).done;
@@ -589,8 +590,9 @@ export class Composition<
 
   /**
    * @internal {@link renderFrame} for a caller that may stop wanting the frame.
-   * `giveUp` releases its {@link _kmDelayFrame} handles, so they don't hold the frames
-   * of other renders. Other handles stay: a font, say, is loaded once for all frames.
+   * `giveUp` releases its {@link _kmDelayFrame} handles and forgets their errors, so they
+   * don't hold or fail the frames of other renders. Other handles stay: a font, say, is
+   * loaded once for all frames.
    */
   _kmStartFrame(target: number): { done: Promise<void>; giveUp: () => void } {
     const handles = new Set<number>();
@@ -598,6 +600,9 @@ export class Composition<
     const done = this._drawFrame(target);
     this._frameHandles = null;
     const giveUp = () => {
+      // All errors first: releasing a handle can end the wait of another render's frame,
+      // which would then fail with an error that is still here.
+      for (const handle of handles) this._renderErrors.delete(handle);
       for (const handle of handles) this.continueRender(handle);
     };
     return { done, giveUp };
@@ -615,6 +620,11 @@ export class Composition<
     });
     // A handle from before this call held some other frame: not this one's error.
     for (const [handle, error] of errors) if (handle >= firstHandle) throw error;
+    // An image or a font that loaded while the frame waited changed what layout
+    // measures. Updaters don't run again: one may do more than set attributes.
+    for (const child of this.getChildren()) {
+      if (child instanceof Sequence) child._kmLayOutAgain();
+    }
   }
 
   /**

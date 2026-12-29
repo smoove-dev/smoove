@@ -1,5 +1,30 @@
 # @smoove/studio
 
+## 0.8.0
+
+### Patch Changes
+
+- [#106](https://github.com/smoove-dev/smoove/pull/106) [`801f0c8`](https://github.com/smoove-dev/smoove/commit/801f0c83a9336da7bfc39c4456d847d977b58737) Thanks [@shemi](https://github.com/shemi)! - `<smoove-player>` keeps `imageSmoothingEnabled: false` on the scene that is showing when it mounts or is resized. Scaled images in that scene were drawn blurred. The snapshots and contact sheets that `smoove agent` takes from the studio had the same problem.
+
+- [#107](https://github.com/smoove-dev/smoove/pull/107) [`6c33a82`](https://github.com/smoove-dev/smoove/commit/6c33a82debc79eb64eab4d269033f71b2970b085) Thanks [@shemi](https://github.com/shemi)! - `renderComposition`, `renderFrames` and `renderToStream` now check `range` before the first frame. A range that runs backwards used to report success and replace the file at `output` with an empty video. Now it throws an error that says what is wrong, and the old file stays as it was.
+
+  **Breaking:** both ends of `range` must be whole numbers from 0 to `durationInFrames - 1`. A range that went past either end used to repeat the first or last frame, and a fractional one gave a wrong frame count. Both throw now. If you passed `durationInFrames` as `to`, pass `durationInFrames - 1`.
+
+  The studio's render dialog keeps a loop region inside the composition, so marking "out" on the last frame still renders.
+
+- [#112](https://github.com/smoove-dev/smoove/pull/112) [`fd56442`](https://github.com/smoove-dev/smoove/commit/fd5644234da6ed7e32d1f038c551e974013a7e7f) Thanks [@shemi](https://github.com/shemi)! - A media server that accepts a request and then goes silent no longer holds a render for many minutes. A request now fails after 30 seconds without any data, and after four failed requests in a row the render fails with an error that names the file. A slow server that keeps sending still works.
+
+  Aborting a render now takes effect at once, also while a frame waits for its media, and it ends the running video and audio requests. In the studio, canceling a render lets the next one in the queue start.
+
+  `renderStill` takes a `signal` too.
+
+- Updated dependencies [[`43968c3`](https://github.com/smoove-dev/smoove/commit/43968c3bb445b8b439ec9237a780de959ec5d146), [`3263853`](https://github.com/smoove-dev/smoove/commit/32638536e2944c410db3a71c9996ac59abb551ea), [`801f0c8`](https://github.com/smoove-dev/smoove/commit/801f0c83a9336da7bfc39c4456d847d977b58737), [`6b34c29`](https://github.com/smoove-dev/smoove/commit/6b34c296ed8ec783ba9d82b59436fca562da2a3f), [`6c33a82`](https://github.com/smoove-dev/smoove/commit/6c33a82debc79eb64eab4d269033f71b2970b085), [`afbe311`](https://github.com/smoove-dev/smoove/commit/afbe311635fbba0703f292edb24eb986675de529), [`fd56442`](https://github.com/smoove-dev/smoove/commit/fd5644234da6ed7e32d1f038c551e974013a7e7f), [`8ece51d`](https://github.com/smoove-dev/smoove/commit/8ece51d4572f88e581f13a6ca47f9b7d5f3333fc), [`f700002`](https://github.com/smoove-dev/smoove/commit/f700002c48c410962f2cd7f76cca889affac7f9b), [`7eaded6`](https://github.com/smoove-dev/smoove/commit/7eaded6e804128f6510f0b6e518952e090980af8)]:
+  - @smoove/core@0.8.0
+  - @smoove/player@0.8.0
+  - @smoove/agent@0.8.0
+  - @smoove/renderer@0.8.0
+  - @smoove/vite@0.8.0
+
 ## 0.7.0
 
 ### Patch Changes

@@ -1,5 +1,5 @@
-import Konva from "konva";
 import { Sequence } from "../engine/sequence.js";
+import Konva from "../konva.js";
 import { isKMLayoutNode, type KMLayoutNode, type LayoutBox, layoutRootOf } from "./contract.js";
 
 export type MeasureOptions = {

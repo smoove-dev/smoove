@@ -1,4 +1,5 @@
-import { ALL_FORMATS, FilePathSource, Input, type Source, UrlSource } from "mediabunny";
+import { ALL_FORMATS, Input, type Source, UrlSource } from "mediabunny";
+import { localFileSource } from "./local-file-source.js";
 
 /** A read fails after this many requests in a row that failed and brought no data. */
 const MAX_FAILED_REQUESTS = 4;
@@ -151,8 +152,8 @@ export class MediaInput {
         getRetryDelay: (_attempts, error) => this._onFailedRequest(error),
       });
     }
-    if (src.startsWith("file://")) return new FilePathSource(fileUrlToPath(src));
-    return new FilePathSource(src);
+    if (src.startsWith("file://")) return localFileSource(fileUrlToPath(src));
+    return localFileSource(src);
   }
 
   /** @internal */

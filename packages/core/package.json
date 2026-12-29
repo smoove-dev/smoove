@@ -1,6 +1,6 @@
 {
   "name": "@smoove/core",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "A timeline-driven animation engine, built on top of Konva. Runs in the browser or on the server and renders to any target.",
   "license": "MIT",
   "publishConfig": {
@@ -14,6 +14,12 @@
   "homepage": "https://smoove.dev",
   "bugs": "https://github.com/smoove-dev/smoove/issues",
   "type": "module",
+  "sideEffects": [
+    "./dist/konva.js",
+    "./dist/effects/apply.js",
+    "./dist/engine/structure.js",
+    "./dist/layout/size.js"
+  ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",

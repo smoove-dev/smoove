@@ -1,4 +1,4 @@
-import Konva from "konva";
+import Konva from "../konva.js";
 
 /**
  * Global scene-graph **structure version** — a monotonic counter bumped on
