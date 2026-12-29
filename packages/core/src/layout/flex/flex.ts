@@ -32,6 +32,7 @@ import {
   applySize,
   FlexilyNode,
   flowEdges,
+  layoutRowText,
   parseSize,
   setImageMeasure,
   setTextMeasure,
@@ -296,7 +297,9 @@ function createTree(ref: ContainerRef, size: Size, measured: Measured): Tree {
 /** Run flexily until every percentage and every wrapping container has its size. */
 function settle(tree: Tree, line?: Line): void {
   const { root, size, pairs, wraps } = tree;
-  const layout = () => root.calculateLayout(size.width, size.height, DIRECTION_LTR);
+  const nodes = pairs.map((pair) => pair.flex);
+  const layout = () =>
+    layoutRowText(nodes, () => root.calculateLayout(size.width, size.height, DIRECTION_LTR));
   for (const wrap of wraps) setNaturalWidth(wrap, tree.measured);
   const texts = line ? widthsFirst(pairs) : null;
   if (line?.column) {
