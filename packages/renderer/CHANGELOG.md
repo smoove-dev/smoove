@@ -1,5 +1,13 @@
 # @smoove/renderer
 
+## 0.10.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @smoove/core@0.10.2
+  - @smoove/transitions@0.10.2
+
 ## 0.10.1
 
 ### Patch Changes

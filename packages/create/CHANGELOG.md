@@ -1,5 +1,19 @@
 # create-smoove
 
+## 0.10.2
+
+### Patch Changes
+
+- [#140](https://github.com/smoove-dev/smoove/pull/140) [`2d37331`](https://github.com/smoove-dev/smoove/commit/2d37331338f18e24cd21dcdb857e6651c66caa30) Thanks [@shemi](https://github.com/shemi)! - New projects have a transcript from the start, so a screen reader can read them in `<smoove-player>` and `smoove agent check` doesn't warn with `a11y/no-transcript`.
+
+  The starter composition and the ones `smoove new` writes follow their props:
+
+  ```ts
+  transcript: ({ props }) => props.title,
+  ```
+
+  A composition made with `smoove new --template recut` takes its transcript from the words in `transcripts/` that the cut keeps. When you change `cuts.json`, the transcript changes with it.
+
 ## 0.10.1
 
 ## 0.10.0
