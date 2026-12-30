@@ -36,7 +36,6 @@ export interface FakeBridge {
 
 export interface FakeTab {
   close(): void;
-  id(): string;
 }
 
 /**
@@ -49,17 +48,21 @@ export async function startBridge(
 ): Promise<FakeBridge> {
   const requests: TabRequest[] = [];
   const closers: Array<() => void> = [];
-  let tab: FakeTab | null = null;
+  let tabId = "";
   let origin = "";
   const launcher: BrowserLauncher | false = answer
     ? (url) => {
         const secret = new URL(url).searchParams.get("smoove-agent-tab") ?? "";
-        void connectTab(() => origin, answer, requests, { "smoove-agent-tab": secret }).then(
-          (t) => {
-            tab = t;
-            closers.push(t.close);
-          },
-        );
+        const onHello = (id: string) => {
+          tabId = id;
+        };
+        void connectTab(
+          () => origin,
+          answer,
+          requests,
+          { "smoove-agent-tab": secret },
+          onHello,
+        ).then((t) => closers.push(t.close));
         return { exited: new Promise<void>(() => {}), close: () => {} };
       }
     : false;
@@ -72,7 +75,7 @@ export async function startBridge(
     origin,
     bridge,
     requests,
-    tabId: () => tab?.id() ?? "",
+    tabId: () => tabId,
     async close() {
       for (const c of closers) c();
       bridge.close();
@@ -82,15 +85,19 @@ export async function startBridge(
   };
 }
 
-/** A studio tab that answers every request with `answer`. */
+/**
+ * A studio tab that answers every request with `answer`. `onHello` gets the
+ * tab's id before the first answer goes out, so a test whose command was just
+ * answered can already post as that tab.
+ */
 export async function connectTab(
   origin: () => string,
   answer: (req: TabRequest) => Answer,
   requests: TabRequest[],
   query: Record<string, string> = {},
+  onHello: (id: string) => void = () => {},
 ): Promise<FakeTab> {
   const abort = new AbortController();
-  let id = "";
   const qs = new URLSearchParams({ path: "/c/promo", composition: "promo", ...query });
   const res = await fetch(`${origin()}/__smoove/agent/tab/connect?${qs}`, { signal: abort.signal });
   const reader = res.body?.getReader();
@@ -106,7 +113,7 @@ export async function connectTab(
           const block = buf.slice(0, i);
           buf = buf.slice(i + 2);
           if (block.startsWith("event: hello")) {
-            id = (JSON.parse(block.split("data: ")[1] ?? "{}") as { tabId: string }).tabId;
+            onHello((JSON.parse(block.split("data: ")[1] ?? "{}") as { tabId: string }).tabId);
             continue;
           }
           if (!block.startsWith("event: request")) continue;
@@ -125,8 +132,7 @@ export async function connectTab(
       // aborted
     }
   })();
-  while (!id) await new Promise((r) => setTimeout(r, 2));
-  return { close: () => abort.abort(), id: () => id };
+  return { close: () => abort.abort() };
 }
 
 /** A one-pixel PNG, for snapshot and sheet answers. */
