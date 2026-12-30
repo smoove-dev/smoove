@@ -1,5 +1,5 @@
 import Konva from "../konva.js";
-import { FONT_MARK, MEDIA_MARK } from "../markers.js";
+import { MEDIA_MARK } from "../markers.js";
 import type { AudioAsset } from "../media/audio/asset.js";
 import { type AudioChannel, AudioMixer } from "../media/audio/mixer.js";
 import { clearCanvas } from "./clear-canvas.js";
@@ -33,6 +33,12 @@ export type CompositionOptions<P extends Record<string, unknown> = Record<string
     /** Force the runtime environment. Defaults to ambient detection (see `detectEnvironment`). */
     mode?: EnvironmentMode;
     /**
+     * The longest one file can hold back `play()`, in seconds. After that,
+     * playback starts without it, and it appears when it arrives. Defaults to 10.
+     * `0` never waits and `Infinity` has no limit. Rendering offline ignores it.
+     */
+    maxWaitInSeconds?: number;
+    /**
      * The beats this composition was planned with: the object `plan()`
      * returned. The engine doesn't read it. It's there so tools (the studio,
      * the agent's contact sheet and timeline) can name and find each beat.
@@ -50,12 +56,29 @@ export type CompositionEvent = {
 
 /**
  * Asset-buffering state. `"idle"` — nothing pending; `"buffering"` — one or more
- * assets (fonts, …) are still loading; `"ready"` — everything registered so far
- * has settled. Observe it to show a spinner; `play()` honors it (see below).
+ * assets (fonts, images, …) are still loading; `"ready"` — nothing registered so
+ * far holds playback any more. Observe it to show a spinner; `play()` honors it.
  */
 export type BufferState = "idle" | "buffering" | "ready";
 
-/** A node that registers itself with the composition when discovered (e.g. {@link Font}). */
+/** How {@link Composition.registerAsset} waits. */
+export type AssetOptions = {
+  /** Names it in the warning when the wait runs out. */
+  label?: string;
+  /** Show nothing until it is done, as fonts do. Defaults to `true`. */
+  hidesScene?: boolean;
+  /** Replaces the composition's `maxWaitInSeconds` for this wait. */
+  maxWaitInSeconds?: number;
+};
+
+/** An outstanding {@link Composition.registerAsset}. */
+type PendingAsset = { hidesScene: boolean; end: (inTime: boolean) => void };
+
+const DEFAULT_MAX_WAIT_SECONDS = 10;
+/** The longest delay `setTimeout` takes. A longer one would fire at once. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+/** A node that makes playback wait for what it loads (e.g. {@link Font}). */
 type RegisterableNode = Konva.Node & {
   // biome-ignore lint/suspicious/noExplicitAny: props-shape-agnostic, like the CompositionMarker.
   _kmRegister?: (comp: Composition<any>) => void;
@@ -119,6 +142,8 @@ export class Composition<
   readonly buffer: ReadonlySignal<BufferState>;
   /** Convenience: `buffer.get() === "buffering"`. */
   readonly isBuffering: ReadonlySignal<boolean>;
+  /** `true` while a `play()` waits for assets. `pause()` cancels it. */
+  readonly isPlayPending: ReadonlySignal<boolean>;
 
   private readonly _frame: Signal<number>;
   private readonly _props: Signal<P>;
@@ -141,10 +166,12 @@ export class Composition<
 
   // Asset-buffering gate (the preview analogue of the delayRender render gate):
   // outstanding asset loads that should be ready before playback advances.
-  private readonly _assets = new Set<Promise<unknown>>();
+  private readonly _assets = new Set<PendingAsset>();
+  private readonly _maxWaitInSeconds: number;
   private _readyWaiters: Array<() => void> = [];
   // Set when play() is called while buffering — playback starts on buffer ready.
-  private _resumeOnReady = false;
+  private readonly _playPending = createSignal(false);
+  private _destroyed = false;
 
   // delayRender/continueRender gate — outstanding async work that must complete
   // before a rendered frame is captured (Remotion's delayRender model).
@@ -183,7 +210,11 @@ export class Composition<
       throw new Error("Composition: durationInFrames must be a positive integer");
     }
 
-    const { fps, durationInFrames, loop = false, props, mode, plan, ...stageOpts } = opts;
+    const { fps, durationInFrames, loop = false, props, mode, plan, ...rest } = opts;
+    const { maxWaitInSeconds = DEFAULT_MAX_WAIT_SECONDS, ...stageOpts } = rest;
+    if (!(maxWaitInSeconds >= 0)) {
+      throw new Error("Composition: maxWaitInSeconds must be zero or more");
+    }
     // Konva requires a container element. In the browser, fall back to a
     // detached <div> when none is given, so a Composition can be constructed
     // up-front and mounted later via `setContainer` (e.g. handed to a player).
@@ -201,6 +232,7 @@ export class Composition<
     marker.__SmooveComposition = this;
 
     this.fps = fps;
+    this._maxWaitInSeconds = maxWaitInSeconds;
     this.environment = detectEnvironment(mode);
     this._plan = plan ? Object.freeze({ ...plan }) : null;
 
@@ -234,6 +266,8 @@ export class Composition<
     this.props = this._props;
     this.buffer = this._buffer;
     this.isBuffering = derived([this._buffer], () => this._buffer.get() === "buffering");
+
+    this.isPlayPending = this._playPending;
 
     this.isStopped = derived(
       [this._isPlaying, this._frame],
@@ -292,23 +326,21 @@ export class Composition<
     super.add(...(layers as [Konva.Layer, ...Konva.Layer[]]));
     const frame = this._frame.get();
     // Pass 1 — register assets first (across ALL added layers) so a Font in any
-    // of them flips the buffer to "buffering" before we paint anything. Media is
-    // registered eagerly so mixer channels exist before playback (lazy fallback
-    // lives in each node's _ensureDriver / Font._kmTick).
+    // of them hides the scene before we paint anything. Media is registered
+    // eagerly so mixer channels exist before playback (lazy fallback lives in
+    // each node's _ensureDriver).
     for (const l of layers) {
       if (l instanceof Sequence) {
         for (const v of l.find((n: Konva.Node) => n.getAttr(MEDIA_MARK) === true)) {
           this.mixer.register(v as unknown as AudioChannel);
         }
-        for (const f of l.find((n: Konva.Node) => n.getAttr(FONT_MARK) === true)) {
-          (f as RegisterableNode)._kmRegister?.(this);
-        }
       }
     }
-    // Pass 2 — paint the current frame, unless we're now buffering: leave the
-    // sequences hidden (transparent) until assets load. The buffer-drain in
-    // registerAsset paints the first frame once everything is ready.
-    if (this._buffer.get() !== "buffering") {
+    this._registerAssets();
+    // Pass 2 — paint the current frame, unless a font hides the scene: leave the
+    // sequences hidden (transparent) until it loads. registerAsset paints the
+    // first frame then.
+    if (!this._isSceneHidden()) {
       for (const l of layers) {
         if (l instanceof Sequence) l._apply(frame, true);
       }
@@ -323,10 +355,11 @@ export class Composition<
       );
     }
     if (this._isPlaying.get()) return;
+    this._registerAssets();
     // Buffer-aware: if assets are still loading, defer the clock and resume
     // automatically once buffering completes (see registerAsset).
     if (this._buffer.get() === "buffering") {
-      this._resumeOnReady = true;
+      this._playPending.set(true);
       return;
     }
     this._startClock();
@@ -334,6 +367,7 @@ export class Composition<
 
   private _startClock(): void {
     this._isPlaying.set(true);
+    this._playPending.set(false);
     this._startFrame = this._frame.get();
     this._startWallMs = wallNow();
 
@@ -343,14 +377,16 @@ export class Composition<
   }
 
   override destroy(): this {
-    this._resumeOnReady = false;
+    this._destroyed = true;
+    this._playPending.set(false);
     this._cancelTick();
     this._isPlaying.set(false);
+    for (const asset of [...this._assets]) asset.end(false);
     return super.destroy();
   }
 
   pause(): void {
-    this._resumeOnReady = false;
+    this._playPending.set(false);
     if (!this._isPlaying.get()) return;
     this._cancelTick();
     this._isPlaying.set(false);
@@ -386,7 +422,7 @@ export class Composition<
   suspend(): void {
     if (this._suspended) return;
     this._suspended = true;
-    this._resumeOnReady = false;
+    this._playPending.set(false);
     this._cancelTick();
     if (this._isPlaying.get()) this._isPlaying.set(false);
     this._forEachMedia((n) => n._kmSuspend?.());
@@ -401,6 +437,7 @@ export class Composition<
     if (!this._suspended) return;
     this._suspended = false;
     this._forEachMedia((n) => n._kmResume?.());
+    this._registerAssets();
     // force: sources were dropped, so the same frame must be re-applied.
     this._applyFrame(this._frame.get(), false, true);
   }
@@ -417,7 +454,7 @@ export class Composition<
   }
 
   stop(): void {
-    this._resumeOnReady = false;
+    this._playPending.set(false);
     this._cancelTick();
     if (this._isPlaying.get()) this._isPlaying.set(false);
     this._frame.set(0);
@@ -472,6 +509,7 @@ export class Composition<
    * active sequences `batchDraw` — exactly like a normal tick at the same frame.
    */
   refresh(): void {
+    this._registerAssets();
     // force: props/external state may have changed at the same frame, so the
     // sequence dedupe must not skip this re-apply.
     this._applyFrame(this._frame.get(), false, true);
@@ -491,45 +529,108 @@ export class Composition<
   }
 
   /**
-   * Register an outstanding asset load (e.g. a {@link Font}). While any asset is
-   * pending, {@link buffer} is `"buffering"`; once all settle it flips to
-   * `"ready"` and {@link whenReady} waiters resolve. A `play()` issued while
-   * buffering is deferred and starts automatically here. Errors are swallowed
-   * (the asset logs its own) so one bad asset can't wedge playback.
+   * Make `play()` wait for something that loads, such as a {@link Font} or an
+   * `Image`. While any of it is pending, {@link buffer} is `"buffering"`; after
+   * that it is `"ready"`, {@link whenReady} resolves, and a `play()` that waited
+   * starts. Work that fails counts as done: it should log its own error.
    *
-   * This is the preview-side buffer; offline rendering uses the per-frame
+   * No wait lasts longer than `maxWaitInSeconds`. The returned promise gives
+   * `true` when the work ended by itself, and `false` when the wait ran out or the
+   * composition was destroyed.
+   *
+   * This is for playback; offline rendering uses the per-frame
    * {@link delayRender}/{@link renderFrame} gate instead.
    */
-  registerAsset(load: Promise<unknown>, _label?: string): void {
-    this._assets.add(load);
-    if (this._buffer.get() !== "buffering") {
-      this._buffer.set("buffering");
-      // Hide everything so the stage is transparent while assets load — no frame
-      // is shown over not-yet-loaded fonts.
-      this._hideAllSequences();
-    }
-    const settle = (): void => {
-      if (!this._assets.delete(load)) return;
-      if (this._assets.size > 0) return;
-      this._buffer.set("ready");
-      const waiters = this._readyWaiters;
-      this._readyWaiters = [];
-      for (const resolve of waiters) resolve();
-      // Now that assets are loaded, paint. If a play() was deferred, resume the
-      // clock (which applies the frame); otherwise paint the current frame once.
-      if (this._resumeOnReady) {
-        this._resumeOnReady = false;
-        this._startClock();
-      } else {
-        // force: first paint after assets settled, even though the frame is unchanged.
-        this._applyFrame(this._frame.get(), false, true);
+  registerAsset(load: Promise<unknown>, options: string | AssetOptions = {}): Promise<boolean> {
+    const {
+      label = "an asset",
+      hidesScene = true,
+      maxWaitInSeconds = this._maxWaitInSeconds,
+    } = typeof options === "string" ? { label: options } : options;
+    return new Promise<boolean>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const asset: PendingAsset = {
+        hidesScene,
+        end: (inTime) => {
+          clearTimeout(timer);
+          resolve(inTime);
+          if (this._assets.delete(asset)) this._assetEnded(asset);
+        },
+      };
+      const settled = (): void => {
+        // It arrived after its wait ran out, and may change what the frame shows.
+        const late = !this._assets.has(asset);
+        asset.end(true);
+        if (late && !this._destroyed) this._applyFrame(this._frame.get(), false, true);
+      };
+      load.then(settled, settled);
+      if (maxWaitInSeconds <= 0 || this._destroyed) {
+        resolve(false);
+        return;
       }
-    };
-    load.then(settle, settle);
+      const ms = maxWaitInSeconds * 1000;
+      if (ms <= MAX_TIMEOUT_MS) {
+        timer = setTimeout(() => {
+          console.warn(
+            `[smoove] stopped waiting for ${label} after ${maxWaitInSeconds} seconds. It will appear when it arrives.`,
+          );
+          asset.end(false);
+        }, ms);
+      }
+      const wasHidden = this._isSceneHidden();
+      this._assets.add(asset);
+      // No frame is shown over fonts that aren't loaded yet.
+      if (hidesScene && !wasHidden) this._hideAllSequences();
+      this._buffer.set("buffering");
+    });
   }
 
-  /** Resolves once no assets are pending — immediately if idle/ready. */
+  private _assetEnded(asset: PendingAsset): void {
+    const showsScene = asset.hidesScene && !this._isSceneHidden();
+    try {
+      if (!this._destroyed && (showsScene || this._assets.size === 0)) {
+        // force: what loaded may change the frame, even though its number is the same.
+        this._applyFrame(this._frame.get(), false, true);
+      }
+    } finally {
+      // Also when the scene throws, or it would seem to load forever.
+      this._endWait();
+    }
+  }
+
+  private _endWait(): void {
+    // Drawing the frame may have found more to wait for.
+    if (this._assets.size > 0) return;
+    this._buffer.set(this._destroyed ? "idle" : "ready");
+    // And so may a listener.
+    if (this._assets.size > 0) return;
+    const waiters = this._readyWaiters;
+    this._readyWaiters = [];
+    for (const resolve of waiters) resolve();
+    if (this._playPending.get() && !this._isPlaying.get()) this._startClock();
+  }
+
+  /** Let every node that loads something hold playback, wherever it is on the timeline. */
+  private _registerAssets(): void {
+    for (const child of this.getChildren()) {
+      if (!(child instanceof Sequence)) continue;
+      for (const n of child.find((x: RegisterableNode) => typeof x._kmRegister === "function")) {
+        (n as RegisterableNode)._kmRegister?.(this);
+      }
+    }
+  }
+
+  private _isSceneHidden(): boolean {
+    for (const asset of this._assets) if (asset.hidesScene) return true;
+    return false;
+  }
+
+  /**
+   * Resolves once nothing holds playback any more: immediately if nothing is
+   * loading, and also when the composition is destroyed. Never rejects.
+   */
   whenReady(): Promise<void> {
+    this._registerAssets();
     if (this._assets.size === 0) return Promise.resolve();
     return new Promise<void>((resolve) => {
       this._readyWaiters.push(resolve);
@@ -709,24 +810,23 @@ export class Composition<
   }
 
   private _applyFrame(frame: number, emit: boolean, force = false): void {
-    // While buffering, draw nothing — the stage stays transparent until every
-    // registered asset (fonts, …) has loaded. Sequences are left hidden so no
-    // frame is painted over not-yet-loaded fonts. Offline rendering never
+    // While a font loads, draw nothing — the stage stays transparent, so no frame
+    // is painted over fonts that aren't there yet. Offline rendering never
     // buffers (fonts gate via delayRender), so this only affects preview.
-    if (this._buffer.get() === "buffering") return;
+    if (this._isSceneHidden()) return;
     for (const child of this.getChildren()) {
       if (child instanceof Sequence) child._apply(frame, force);
     }
     // Recorded after the apply, so nodes the frame itself rebuilds (a Text's
     // highlights, say) don't count as a structural change and defeat the next
-    // same-frame dedupe. And only past the buffering guard: a buffering call
+    // same-frame dedupe. And only past the guard above: a call while hidden
     // paints nothing, so counting it would let `setFrame(0)` dedupe against a
     // frame never applied.
     this._lastAppliedStructure = structureVersion();
     if (emit) this._emitter.emit("time", this._event());
   }
 
-  /** Hide every sequence (transparent stage) — used while buffering assets. */
+  /** Hide every sequence (transparent stage) — used while fonts load. */
   private _hideAllSequences(): void {
     for (const child of this.getChildren()) {
       if (child instanceof Sequence) child._kmHide();

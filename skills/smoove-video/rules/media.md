@@ -59,10 +59,11 @@ reading it, then:
   the other. `npx smoove agent check` reports both as `layout/stretched`,
   an error once it holds.
 
-It registers itself with the composition's asset-buffering gate, so
-playback/rendering waits for the image to load before painting — drop it
-into a `Flex`/`Block` like any other child, no manual readiness handling
-needed. Use `Image` for full-bleed backgrounds too, not just cropped/flex
+Playback and rendering wait for the image to load, so drop it into a
+`Flex`/`Block` like any other child, no manual readiness handling needed. One
+that fails or takes longer than 10 seconds (`maxWaitInSeconds` on the
+`Composition`) doesn't hold playback. `waitForLoad: false` starts playback
+without waiting for a decorative image. Use `Image` for full-bleed backgrounds too, not just cropped/flex
 covers — `src` also accepts an already-loaded `HTMLImageElement` if you need
 manual load control, so there's no need to reach for raw `Konva.Image`.
 
@@ -232,7 +233,8 @@ main.add(new Video({
 `Video` mirrors `Image`'s layout/crop props (`width`/`height`/`objectFit`/
 `objectPosition`/`cornerRadius`, flex-aware) plus `Audio`'s playback props
 (`trimBefore`/`trimAfter`/`loop`/`muted`/`volume`/`playbackRate`). Like
-`Image`, it self-registers with the buffering gate.
+`Image`, playback waits for its first picture unless you set
+`waitForLoad: false`.
 
 `startFrom`/`endAt` are deprecated aliases of `trimBefore`/`trimAfter`
 (pre-Remotion-v4.0.319 names) — prefer the new names in new code.

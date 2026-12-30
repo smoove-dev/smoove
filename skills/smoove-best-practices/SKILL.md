@@ -36,8 +36,9 @@ deterministic.** Anything not derived from `frame` + `props` —
 diverges (or breaks) in the renderer. If a render disagrees with the preview,
 suspect non-determinism first and check the authoring rules in **smoove-video**.
 
-Assets (fonts, images, video) load **asynchronously**. The composition buffers
-and paints nothing until they're ready — so a "blank" surface is often "still
+Assets (fonts, images, video) load **asynchronously**, and `play()` waits for
+them, at most 10 seconds each. Fonts hide the scene while they load; images and
+videos leave a gap where they will appear. So a "blank" surface is often "still
 buffering" or "asset failed to load", not a broken clock.
 
 ## The three subsystems

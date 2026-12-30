@@ -21,11 +21,7 @@ export const AUDIO_MARK = "__kmIsAudio";
  * registered with the audio mixer.
  */
 export const TICK_MARK = "__kmIsTick";
-/**
- * Set by `Font` nodes. Walked by `Composition.add` so a scene-declared font is
- * loaded (and buffered on) before playback — discovered by string so
- * `composition.ts` need not import `layout/text/`.
- */
+/** Set by `Font` nodes, so tools can find them without importing the class. */
 export const FONT_MARK = "__kmIsFont";
 /**
  * Set by smoove's `Group` container — distinguishes an author-created grouping

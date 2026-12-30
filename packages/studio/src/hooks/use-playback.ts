@@ -18,7 +18,8 @@ export function usePlayback() {
   const player = useSignalValue(store.player);
   const frame = usePlayerSignal(player?.state.frame ?? ZERO);
   const total = usePlayerSignal(player?.state.duration ?? ONE);
-  const playing = usePlayerSignal(player?.state.playing ?? FALSE);
+  const running = usePlayerSignal(player?.state.playing ?? FALSE);
+  const pending = usePlayerSignal(player?.state.playPending ?? FALSE);
   const loop = usePlayerSignal(player?.state.loop ?? FALSE);
   const volume = usePlayerSignal(player?.state.volume ?? VOL);
   const muted = usePlayerSignal(player?.state.muted ?? FALSE);
@@ -28,7 +29,8 @@ export function usePlayback() {
     player,
     frame,
     total,
-    playing,
+    /** Also while a start waits for files, since the play button then cancels it. */
+    playing: running || pending,
     loop,
     volume,
     muted,

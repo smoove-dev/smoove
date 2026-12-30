@@ -7,10 +7,13 @@ import type { PlayerApi } from "./player-api.js";
 export class SmoovePlayerPlayToggleButton extends SmooveControl {
   protected override bind(api: PlayerApi): void {
     this.watch(api.state.playing);
+    this.watch(api.state.playPending);
   }
 
   protected override render(): TemplateResult {
-    const playing = this.api?.state.playing.get() ?? false;
+    const state = this.api?.state;
+    // While a start waits, a press cancels it.
+    const playing = state ? state.playing.get() || state.playPending.get() : false;
     const label = playing ? "Pause" : "Play";
     return html`<button
       type="button"

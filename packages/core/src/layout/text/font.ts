@@ -62,7 +62,7 @@ function normalizeStyle(style: string | undefined): FontStyleName {
 /**
  * A declarative font: a family name plus its faces. Lives in the `Sequence`
  * tree as an invisible {@link Konva.Group} (so `seq.add(font)` works) and is
- * discovered by `Composition.add` via {@link FONT_MARK}, which kicks the load and
+ * discovered by the `Composition` through `_kmRegister`, which kicks the load and
  * buffers on it before playback. Loading is environment-aware (the browser
  * `FontFace` API in preview; skia-canvas `FontLibrary` when a server renderer
  * has installed its loader) and deduped per face.
@@ -204,7 +204,7 @@ export class Font extends Konva.Group {
   }
 
   /**
-   * @internal — `Composition.add` walks {@link FONT_MARK} and calls this once:
+   * @internal — the `Composition` calls this, more than once:
    * kicks the load and either buffers on it (preview, via `registerAsset`) or
    * gates `renderFrame` on it (offline, via `delayRender`). Idempotent.
    */

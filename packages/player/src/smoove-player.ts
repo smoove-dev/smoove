@@ -82,6 +82,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   private readonly _muted = createSignal(false);
   private readonly _fullscreen = createSignal(false);
   private readonly _scale = createSignal(1);
+  private readonly _buffering = createSignal(false);
+  private readonly _playPending = createSignal(false);
 
   readonly state: PlayerState = {
     frame: this._frame,
@@ -93,6 +95,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     muted: this._muted,
     fullscreen: this._fullscreen,
     scale: this._scale,
+    buffering: this._buffering,
+    playPending: this._playPending,
   };
 
   private _comp: Composition | null = null;
@@ -103,6 +107,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   // Whether the `tabindex` on the element is ours, not the author's.
   private _addedTabStop = false;
   private _prevPlaying = false;
+  // The last of the two events sent for this composition, so neither repeats.
+  private _loadEvent: "waiting" | "canplay" | null = null;
   private _lastTimeupdate = 0;
 
   // --- controls auto-hide state ----------------------------------------------
@@ -373,6 +379,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     this._volume.set(comp.mixer.volume.get());
     this._muted.set(comp.mixer.muted.get());
     this._prevPlaying = comp.isPlaying.get();
+    this._loadEvent = null;
 
     this._bind(comp);
 
@@ -382,6 +389,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     comp.refresh();
     this._layout();
     this._syncControlsVisibility();
+    // Loading may have started, or ended, before the player got the composition.
+    this._syncBuffering(comp);
 
     if (this.autoPlay) {
       try {
@@ -392,8 +401,25 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     }
   }
 
+  /** Report whether the composition still loads: `waiting` when it does, else `canplay`. */
+  private _syncBuffering(comp: Composition): void {
+    const buffering = comp.isBuffering.get();
+    this._buffering.set(buffering);
+    const event = buffering ? "waiting" : "canplay";
+    if (event === this._loadEvent) return;
+    this._loadEvent = event;
+    this._emit(event, { frame: comp.frame.get() }, false);
+  }
+
   private _bind(comp: Composition): void {
+    this._playPending.set(comp.isPlayPending.get());
     this._unsubs.push(
+      comp.buffer.subscribe((state) => {
+        // Only a destroyed composition goes back to idle.
+        if (state === "idle") this._buffering.set(false);
+        else this._syncBuffering(comp);
+      }),
+      comp.isPlayPending.subscribe((pending) => this._playPending.set(pending)),
       comp.frame.subscribe((frame) => {
         this._frame.set(frame);
         this._emit("frameupdate", { frame }, false);
@@ -446,6 +472,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   private _unbind(): void {
     for (const u of this._unsubs) u();
     this._unsubs = [];
+    this._buffering.set(false);
+    this._playPending.set(false);
   }
 
   // --- remote loading --------------------------------------------------------
@@ -741,7 +769,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
 
   toggle(): void {
-    if (this.isPlaying()) this.pause();
+    if (this.isPlaying() || this._playPending.get()) this.pause();
     else this.play();
   }
 

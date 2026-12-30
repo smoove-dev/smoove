@@ -1,3 +1,5 @@
+import type { Composition } from "@smoove/core";
+import type { PlayerApi } from "@smoove/player";
 import { describe, expect, it } from "vitest";
 import { defineRegistry } from "../registry/define-registry.js";
 import { keepEdits, kf } from "../schema/kf.js";
@@ -64,4 +66,20 @@ describe("props after a hot reload", () => {
 
     expect(props.get()).toEqual({ title: "Edited", color: "#000" });
   });
+});
+
+it("a hot reload keeps a start that still waits for files", async () => {
+  const comp = { setProps() {} } as unknown as Composition;
+  const registry = defineRegistry([
+    { id: "promo", title: "Promo", composition: () => Promise.resolve(comp) },
+  ]);
+  const store = createStore({ registry, initialId: "promo" });
+  await store.loadActive();
+  store.setPlayer({
+    getCurrentFrame: () => 7,
+    isPlaying: () => false,
+    state: { playPending: { get: () => true, subscribe: () => () => {} } },
+  } as unknown as PlayerApi);
+  registry.update("promo", () => new Promise(() => {}));
+  expect(store.takeRestore()).toEqual({ frame: 7, playing: true });
 });

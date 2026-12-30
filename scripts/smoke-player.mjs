@@ -13,6 +13,12 @@ import { fileURLToPath } from "node:url";
 
 const TIMEOUT_MS = 30_000;
 
+/** A picture of one pixel. */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 /**
  * `before` is a classic script that runs before the player loads, `body` is the
  * markup, and `test` is module code that runs after it and throws when something
@@ -161,6 +167,107 @@ const PAGES = [
     `,
   },
   {
+    // A one-second composition whose image takes 1.5 seconds: it used to end first.
+    name: "autoplay waits for a slow image",
+    body: `<smoove-player autoplay></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const { comp, image } = makeImageComp("/slow.png");
+      const events = record(player);
+      player.composition = comp;
+      equal(events.join(), "waiting", "events before the image");
+      equal(player.state.buffering.get(), true, "state.buffering");
+      equal(comp.getLayers()[0].visible(), true, "the scene is visible");
+      let shown;
+      player.addEventListener("play", () => (shown = !!image.findOne("Image").image()));
+      await heard(player, "play");
+      equal(shown, true, "the image is there when playback starts");
+      equal(events.join(), "waiting,canplay,play", "events");
+      equal(player.state.buffering.get(), false, "state.buffering after the wait");
+    `,
+  },
+  {
+    name: "a missing image doesn't stop playback",
+    body: `<smoove-player autoplay></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const events = record(player);
+      player.composition = makeImageComp("/missing.png").comp;
+      await heard(player, "play");
+      equal(events.join(), "waiting,canplay,play", "events");
+    `,
+  },
+  {
+    name: "canplay comes once when nothing has to load",
+    body: `<smoove-player></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const events = record(player);
+      let onDocument = 0;
+      document.addEventListener("canplay", () => onDocument++);
+      player.composition = makeComp();
+      equal(events.join(), "canplay", "events");
+      player.seekTo(10);
+      equal(events.join(), "canplay", "events after a seek");
+      equal(onDocument, 0, "canplay on the document");
+      player.composition = makeComp();
+      equal(events.join(), "canplay,canplay", "events after a second composition");
+    `,
+  },
+  {
+    name: "a second press cancels a start that waits",
+    body: `<smoove-player controls></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const events = record(player);
+      player.composition = makeImageComp("/slow.png").comp;
+      const button = async () => {
+        const toggle = player.querySelector("smoove-player-play-toggle-button");
+        await toggle.updateComplete;
+        return toggle.querySelector("button");
+      };
+      (await button()).click();
+      equal(player.state.playPending.get(), true, "state.playPending");
+      equal((await button()).getAttribute("aria-label"), "Pause", "label while it waits");
+      (await button()).click();
+      equal(player.state.playPending.get(), false, "state.playPending after the second press");
+      equal((await button()).getAttribute("aria-label"), "Play", "label after the second press");
+      await heard(player, "canplay");
+      equal(player.isPlaying(), false, "isPlaying()");
+      equal(events.join(), "waiting,canplay", "events");
+    `,
+  },
+  {
+    name: "seeking with the bar keeps a start that waits",
+    body: `<smoove-player controls style="display: block; width: 320px; height: 180px"></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      player.composition = makeImageComp("/slow.png").comp;
+      const progress = player.querySelector("smoove-player-progress");
+      await progress.updateComplete;
+      player.play();
+      progress.firstElementChild.dispatchEvent(new PointerEvent("pointerdown", { clientX: 0 }));
+      equal(player.state.playPending.get(), false, "state.playPending during the drag");
+      window.dispatchEvent(new PointerEvent("pointerup"));
+      equal(player.state.playPending.get(), true, "state.playPending after the drag");
+    `,
+  },
+  {
+    name: "a removed player reports nothing, and waits again when it is back",
+    body: `<smoove-player></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const events = record(player);
+      player.composition = makeImageComp("/slow.png").comp;
+      player.remove();
+      equal(events.join(), "waiting", "events after the removal");
+      document.body.append(player);
+      equal(events.join(), "waiting,waiting", "events after the return");
+      player.composition = null;
+      equal(player.state.buffering.get(), false, "state.buffering without a composition");
+    `,
+  },
+  {
     // 375 CSS pixels at a pixel ratio of 3, not the composition's 1280 times 3.
     // Read right away: the player sizes the canvas when it gets a composition, and
     // waiting for an animation frame can hang on Linux.
@@ -194,6 +301,29 @@ function makeComp() {
   seq.add(ball);
   seq.register((frame) => ball.x(frame * 10));
   return comp;
+}
+/** One second long, and it shows only an image. */
+function makeImageComp(src) {
+  const { Composition, Image, Sequence } = window.Smoove;
+  const comp = new Composition({
+    id: "image", width: 320, height: 180, fps: 30, durationInFrames: 30,
+  });
+  const seq = new Sequence({ from: 0, durationInFrames: 30 });
+  const image = new Image({ src, width: 320, height: 180 });
+  seq.add(image);
+  comp.add(seq);
+  return { comp, image };
+}
+/** The names of the loading and playback events the player sends, as they come. */
+function record(player) {
+  const events = [];
+  for (const type of ["waiting", "canplay", "play", "pause", "ended", "error"]) {
+    player.addEventListener(type, () => events.push(type));
+  }
+  return events;
+}
+function heard(player, type) {
+  return new Promise((resolve) => player.addEventListener(type, resolve, { once: true }));
 }
 /** Returns a function that makes \`element\` the fullscreen one in \`root\`. */
 function fakeFullscreen(root) {
@@ -250,6 +380,10 @@ function serve(player) {
   const server = createServer((req, res) => {
     if (req.url === "/player.global.js") {
       res.writeHead(200, { "content-type": "text/javascript" }).end(player);
+      return;
+    }
+    if (req.url === "/slow.png") {
+      setTimeout(() => res.writeHead(200, { "content-type": "image/png" }).end(PNG), 1500);
       return;
     }
     const page = PAGES[Number(req.url.slice(1))];

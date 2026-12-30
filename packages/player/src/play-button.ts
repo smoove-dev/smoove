@@ -20,6 +20,7 @@ export class SmoovePlayerPlayButton extends SmooveControl {
 
   protected override bind(api: PlayerApi): void {
     this.watch(api.state.playing);
+    this.watch(api.state.playPending);
   }
 
   protected override willUpdate(_changed: PropertyValues): void {
@@ -27,7 +28,9 @@ export class SmoovePlayerPlayButton extends SmooveControl {
   }
 
   protected override render(): TemplateResult {
-    const playing = this.api?.state.playing.get() ?? false;
+    const state = this.api?.state;
+    // While a start waits, a press cancels it.
+    const playing = state ? state.playing.get() || state.playPending.get() : false;
     const size = SIZES[this.size ?? "medium"] ?? SIZES.medium;
     const label = playing ? "Pause" : "Play";
     return html`<button

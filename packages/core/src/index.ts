@@ -38,6 +38,7 @@ export {
 } from "./engine/ancestry.js";
 export { Clip, type ClipOptions, isClip } from "./engine/clip.js";
 export {
+  type AssetOptions,
   type BufferState,
   Composition,
   type CompositionEvent,
