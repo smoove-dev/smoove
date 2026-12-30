@@ -1,6 +1,20 @@
 import type { Composition } from "@smoove/core";
 
 /**
+ * The page's CSS that Chrome applies to text drawn on a canvas in the page. Konva
+ * measures on a canvas outside the page, and renders have no page, so with these
+ * the text would no longer fit what was measured.
+ */
+const TEXT_DEFAULTS = {
+  "letter-spacing": "normal",
+  "word-spacing": "normal",
+  "font-feature-settings": "normal",
+  "font-variation-settings": "normal",
+  "font-variant": "normal",
+  direction: "ltr",
+};
+
+/**
  * The element one composition is drawn in, scaled to fit the player. The player
  * has one for what is on screen, and a hidden one for each composition that a
  * playlist prepares.
@@ -36,7 +50,20 @@ export class StageBox {
   mount(comp: Composition): void {
     this.clear();
     comp.setContainer(this._canvasEl);
+    this._resetText();
     this._pixelRatio = 0;
+  }
+
+  /**
+   * Keep the page's text CSS out of the composition. On the canvases too, because
+   * a page rule for `*` or `div` beats what they inherit.
+   */
+  private _resetText(): void {
+    for (const el of [this._canvasEl, ...this._canvasEl.querySelectorAll<HTMLElement>("*")]) {
+      for (const [name, value] of Object.entries(TEXT_DEFAULTS)) {
+        el.style.setProperty(name, value, "important");
+      }
+    }
   }
 
   /** Whether the composition is still here, and not in another player by now. */
