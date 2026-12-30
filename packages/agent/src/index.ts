@@ -614,7 +614,7 @@ export const CHECK_TIMEOUT_MS = 120_000;
 
 export interface CheckParams extends MaySwitch {
   composition?: string;
-  /** Run only these groups: purity, layout, intent, motion, style. */
+  /** Run only these groups: purity, layout, intent, motion, style, a11y. */
   groups?: string[];
   /** Write an image for each error and held warning. */
   images?: boolean;

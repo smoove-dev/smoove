@@ -4,14 +4,12 @@
 // its own. The player's unit tests have no browser, so what needs one goes here.
 //
 // Needs built packages (`pnpm build`) and Chrome (SMOOVE_BROWSER to name one).
-import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-
-const TIMEOUT_MS = 30_000;
+import { findChrome, runInChrome } from "./chrome.mjs";
 
 /** A picture of one pixel. */
 const PNG = Buffer.from(
@@ -771,6 +769,464 @@ const PAGES = [
     `,
   },
   {
+    name: "captions follow the frame",
+    before: FRAMES,
+    body: `<smoove-player></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const wrong = [];
+      let frames = 0;
+      player.addEventListener("frameupdate", ({ detail: { frame } }) => {
+        frames++;
+        const text = player.state.caption.get();
+        if (text !== (frame < 10 ? "one" : frame < 20 ? "two" : "")) wrong.push(frame + ":" + text);
+      });
+      const comp = makeCaptionComp({ loop: true });
+      player.composition = comp;
+      equal(player.state.caption.get(), "one", "caption before anything happened");
+      for (const frame of [9, 10, 20, 0]) player.seekTo(frame);
+      frames = 0;
+      player.play();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      equal(frames > 30, true, "played over the loop");
+      player.setPlaybackRate(-1);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      equal(wrong.join(), "", "wrong captions");
+    `,
+  },
+  {
+    name: "captionchange stays on the player",
+    body: `<smoove-player></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const sent = [];
+      let onDocument = 0;
+      document.addEventListener("captionchange", () => onDocument++);
+      player.composition = makeCaptionComp();
+      player.addEventListener("captionchange", ({ detail }) => sent.push(detail));
+      for (const frame of [10, 12, 20, 0]) player.seekTo(frame);
+      equal(JSON.stringify(sent), JSON.stringify([
+        { text: "two", frame: 10 }, { text: "", frame: 20 }, { text: "one", frame: 0 },
+      ]), "captionchange");
+      player.composition = null;
+      equal(sent.at(-1).text, "", "text without a composition");
+      equal(player.state.caption.get(), "", "state.caption without a composition");
+      equal(onDocument, 0, "events on the document");
+    `,
+  },
+  {
+    name: "captions start hidden",
+    before: FRAMES,
+    body: `
+      <style>smoove-player-controls { position: absolute; left: 0; right: 0; bottom: 0; height: 40px }</style>
+      <smoove-player controls style="display: block; width: 320px; height: 180px"></smoove-player>
+    `,
+    test: `
+      const player = document.querySelector("smoove-player");
+      player.composition = makeCaptionComp();
+      resized();
+      const shown = () => {
+        const el = player.querySelector(".smoove-player__captions");
+        return el.checkVisibility({ visibilityProperty: true }) ? el.innerText.trim() : "hidden";
+      };
+      equal(shown(), "hidden", "at first");
+      player.setAttribute("captions", "");
+      equal(shown(), "one", "with the attribute");
+      equal(player.state.captionsVisible.get(), true, "state.captionsVisible");
+      const text = player.querySelector(".smoove-player__captions span").getBoundingClientRect();
+      const box = player.getBoundingClientRect();
+      const bar = player.querySelector("smoove-player-controls").getBoundingClientRect();
+      equal(text.left >= box.left && text.right <= box.right && text.top >= box.top, true, "inside the player");
+      equal(text.bottom <= bar.top, true, "above the bar, " + text.bottom + " and " + bar.top);
+      equal(text.top > box.top + box.height / 2, true, "in the lower half");
+      player.seekTo(20);
+      equal(shown(), "hidden", "where there is no caption");
+      player.seekTo(10);
+      equal(shown(), "two", "after a seek");
+      player.toggleCaptions();
+      equal(shown(), "hidden", "after toggleCaptions()");
+      equal(player.hasAttribute("captions"), false, "the attribute after toggleCaptions()");
+      player.setCaptionsVisible(true);
+      equal(shown(), "two", "after setCaptionsVisible(true)");
+      player.removeAttribute("captions");
+      equal(shown(), "hidden", "without the attribute");
+      equal(player.state.captionsVisible.get(), false, "state.captionsVisible without it");
+    `,
+  },
+  {
+    name: "the transcript is there for screen readers",
+    body: `<smoove-player></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const lines = () => {
+        const el = player.querySelector(".smoove-player__transcript");
+        if (!el) return "none";
+        equal(el.getAttribute("role") + " " + el.getAttribute("aria-label"), "group Transcript", "role and label");
+        equal(el.closest("[aria-hidden=true]"), null, "hidden ancestor of the transcript");
+        equal(getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility, "visible", "rendered");
+        return [...el.querySelectorAll("p")].map((p) => p.textContent).join("|");
+      };
+      equal(lines(), "none", "without a composition");
+      player.composition = makeCaptionComp({ transcript: "First.\\nSecond." });
+      equal(lines(), "First.|Second.", "with a transcript");
+      player.composition = makeCaptionComp();
+      equal(lines(), "one|two", "with captions only");
+      player.composition = makeCaptionComp({ transcript: "" });
+      equal(lines(), "none", "with nothing to read");
+      player.composition = makeComp();
+      equal(lines(), "none", "without words");
+      const caption = player.querySelector(".smoove-player__captions");
+      equal(caption.getAttribute("aria-hidden"), "true", "aria-hidden of the visible caption");
+    `,
+  },
+  {
+    name: "captions are read aloud only when asked",
+    body: `<smoove-player></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const live = () => {
+        const all = player.querySelectorAll("[aria-live]");
+        equal(all.length <= 1, true, "live regions");
+        equal(all[0]?.closest("[aria-hidden=true]") ?? null, null, "hidden ancestor");
+        return all[0] ? all[0].getAttribute("aria-live") + ":" + all[0].textContent : "none";
+      };
+      player.composition = makeCaptionComp();
+      equal(live(), "none", "by default");
+      player.setAttribute("announce-captions", "");
+      equal(live(), "polite:one", "with the attribute");
+      equal(player.state.captionsVisible.get(), false, "state.captionsVisible");
+      player.seekTo(10);
+      equal(live(), "polite:two", "after a seek");
+      player.removeAttribute("announce-captions");
+      equal(live(), "none", "without the attribute");
+    `,
+  },
+  {
+    name: "a right-to-left caption",
+    body: `<smoove-player captions></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const hebrew = "\\u05e9\\u05dc\\u05d5\\u05dd!";
+      player.composition = makeCaptionComp({ captions: { 0: hebrew, 10: "one\\ntwo" } });
+      const direction = (selector) => getComputedStyle(player.querySelector(selector)).direction;
+      equal(direction(".smoove-player__captions span"), "rtl", "direction of the caption");
+      equal(direction(".smoove-player__transcript p"), "rtl", "direction in the transcript");
+      equal(direction(".smoove-player__transcript p:last-child"), "ltr", "direction of the English one");
+      player.seekTo(10);
+      equal(direction(".smoove-player__captions span"), "ltr", "direction after a seek");
+      equal(player.querySelector(".smoove-player__captions span").innerText, "one\\ntwo", "line break");
+    `,
+  },
+  {
+    name: "autoplay waits for the first captions",
+    before: FRAMES,
+    body: `<smoove-player autoplay></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const events = record(player);
+      let caption;
+      player.addEventListener("play", () => (caption = player.state.caption.get()));
+      player.composition = makeCaptionComp({ captions: () => later(300, { 0: "late" }) });
+      equal(events.join(), "waiting", "events before the captions");
+      equal(player.state.captionsAvailable.get(), false, "state.captionsAvailable before");
+      await heard(player, "play");
+      equal(events.join(), "waiting,canplay,play", "events");
+      equal(caption, "late", "caption when playback starts");
+      equal(player.state.captionsAvailable.get(), true, "state.captionsAvailable");
+    `,
+  },
+  {
+    name: "captions that fail don't stop playback",
+    before: FRAMES,
+    body: `<smoove-player autoplay captions></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const events = record(player);
+      const errors = [];
+      player.addEventListener("error", (event) => {
+        event.stopPropagation();
+        errors.push(event.detail);
+      });
+      player.composition = makeCaptionComp({
+        captions: async () => { throw new Error("offline"); },
+        transcript: "Still here.",
+      });
+      await heard(player, "play");
+      equal(events.join(), "waiting,error,canplay,play", "events");
+      equal(errors[0].error.message + "," + ("index" in errors[0]), "offline,false", "detail");
+      equal(!!player.querySelector(".smoove-player__transcript"), true, "transcript");
+      player.composition = makeComp();
+      equal(!!player.querySelector(".smoove-player__transcript"), false, "transcript of the old one");
+    `,
+  },
+  {
+    name: "new props bring new words",
+    before: FRAMES,
+    body: `<smoove-player autoplay></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const said = () => player.state.caption.get() + "," +
+        player.querySelector(".smoove-player__transcript").textContent;
+      player.composition = makeCaptionComp({
+        loop: true,
+        props: { name: "Ada" },
+        captions: ({ props }) => later(50, { 0: props.name }),
+        transcript: ({ props }) => later(50, "Hi " + props.name),
+      });
+      await heard(player, "play");
+      // Playback doesn't wait for the transcript.
+      await drawn();
+      equal(said(), "Ada,Hi Ada", "words at the start");
+      const events = record(player);
+      player.setProps({ name: "Grace" });
+      await heard(player, "captionchange");
+      await drawn();
+      equal(said(), "Grace,Hi Grace", "words after setProps");
+      equal(events.join(), "", "events");
+      equal(player.isPlaying(), true, "isPlaying()");
+    `,
+  },
+  {
+    name: "a playlist changes the words with the picture",
+    before: FRAMES,
+    body: `<smoove-player captions></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const seen = () => [
+        player.state.caption.get(),
+        player.querySelector(".smoove-player__captions").textContent,
+        player.querySelector(".smoove-player__transcript").textContent,
+      ].join();
+      let runs = 0;
+      player.playlist = [
+        plain("red", { captions: { 0: "first" }, transcript: "First." }),
+        plain("lime", { captions: () => (runs++, later(10, { 0: "second" })), transcript: "Second." }),
+      ];
+      await prepared(player);
+      equal(seen(), "first,first,First.", "words of the first one");
+      equal(player.querySelectorAll(".smoove-player__transcript").length, 1, "transcripts on the page");
+      equal(runs, 1, "runs before the switch");
+      const events = record(player, ["itemchange", "captionchange"]);
+      let atChange;
+      player.addEventListener("itemchange", () => (atChange = seen()));
+      player.next();
+      equal(atChange, "second,second,Second.", "words in the itemchange listener");
+      equal(events.join(), "itemchange,captionchange,canplay", "events");
+      equal(player.state.captionsVisible.get(), true, "state.captionsVisible");
+      equal(runs, 1, "runs after the switch");
+    `,
+  },
+  {
+    name: "a playlist shows the first frame while captions load",
+    before: FRAMES,
+    body: `<smoove-player style="display: block; width: 320px; height: 180px"></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const slow = () => later(1000, { 0: "late" });
+      player.playlist = [plain("red", { frames: 900 }), plain("lime", { frames: 900, captions: slow })];
+      await prepared(player);
+      player.play();
+      await drawn();
+      const events = record(player, ["itemchange"]);
+      watched = player;
+      player.next();
+      equal(events.join(), "itemchange,waiting", "events right after next()");
+      equal(player.state.caption.get(), "", "caption right after next()");
+      equal(player.state.playPending.get(), true, "state.playPending");
+      await drawn();
+      equal(onScreen(player), "lime", "on screen before the captions");
+      await heard(player, "canplay");
+      await drawn();
+      equal(player.state.caption.get(), "late", "caption after the wait");
+      equal(player.isPlaying(), true, "isPlaying() after the wait");
+      equal(distinct(painted).replace("red,", ""), "lime", "painted");
+      equal(events.join(), "itemchange,waiting,canplay", "events");
+    `,
+  },
+  ...["pause", "stop"].map((method) => ({
+    name: `${method}() while a switched composition waits for captions`,
+    before: FRAMES,
+    body: `<smoove-player></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const slow = () => later(1000, { 0: "late" });
+      player.playlist = [plain("red", { frames: 900 }), plain("lime", { frames: 900, captions: slow })];
+      await prepared(player);
+      player.play();
+      await drawn();
+      player.next();
+      const events = record(player);
+      player.${method}();
+      equal(events.join(), "pause", "events right after");
+      await heard(player, "canplay");
+      await drawn();
+      equal(player.isPlaying(), false, "isPlaying() after the wait");
+      player.play();
+      equal(events.join(), "pause,canplay,play", "events");
+    `,
+  })),
+  {
+    name: "leaving a composition that waits for captions",
+    before: FRAMES,
+    body: `<smoove-player></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const slow = plain("lime", { frames: 900, captions: () => later(1000, { 0: "late" }) })();
+      player.playlist = [plain("red", { frames: 900 }), slow];
+      await prepared(player);
+      player.play();
+      await drawn();
+      player.next();
+      const events = record(player);
+      player.previous();
+      await drawn();
+      equal(player.state.index.get(), 0, "place");
+      equal(player.isPlaying(), true, "isPlaying()");
+      equal(slow.isPlaying.get(), false, "the one that was left plays");
+      await later(1200);
+      equal(slow.frame.get(), 0, "frame of the one that was left");
+      equal(events.join(), "canplay", "events");
+      equal(player.state.caption.get(), "", "caption");
+    `,
+  },
+  {
+    name: "captions that fail while hidden",
+    before: FRAMES,
+    body: `<smoove-player></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const errors = [];
+      let runs = 0;
+      player.addEventListener("error", (event) => {
+        event.stopPropagation();
+        errors.push(event.detail.index + event.detail.error.message);
+      });
+      const fail = async () => { runs++; throw new Error("offline"); };
+      player.playlist = [plain("red"), plain("lime", { captions: fail })];
+      await prepared(player);
+      equal(runs + "," + errors.join(), "1,", "runs and errors before the switch");
+      player.next();
+      await drawn();
+      equal(runs + "," + errors.join(), "2,1offline", "runs and errors after the switch");
+    `,
+  },
+  // A module can bring its own core, from before compositions had words.
+  {
+    name: "an older composition plays without words",
+    before: FRAMES,
+    body: `<smoove-player controls captions announce-captions></smoove-player>`,
+    test: `
+      const { prototype } = window.Smoove.Composition;
+      for (const name of ["warmUp", "_kmWarmUp", "_kmHasWords"]) delete prototype[name];
+      const old = (color) => {
+        const comp = plain(color)();
+        for (const name of ["captions", "transcript", "maxWaitInSeconds"]) delete comp[name];
+        return comp;
+      };
+      const player = document.querySelector("smoove-player");
+      const events = record(player, ["itemchange", "captionchange"]);
+      const withoutWords = (when) => {
+        const button = player.querySelector("smoove-player-captions-button");
+        equal(getComputedStyle(button).display, "none", "the captions button " + when);
+        equal(player.querySelector(".smoove-player__transcript"), null, "the transcript " + when);
+        equal(player.state.caption.get(), "", "the caption " + when);
+      };
+      const alone = old("red");
+      player.composition = alone;
+      player.setProps({ name: "Grace" });
+      const ended = heard(player, "ended");
+      player.play();
+      await ended;
+      withoutWords("on its own");
+      equal(events.join(), "canplay,play,ended", "events on its own");
+
+      events.length = 0;
+      player.playlist = [() => old("lime"), () => old("blue")];
+      await prepared(player);
+      const listEnded = heard(player, "ended");
+      player.play();
+      await listEnded;
+      withoutWords("in a list");
+      equal(player.state.index.get(), 1, "the last index");
+      equal(events.filter((type) => type !== "canplay").join(), "waiting,itemchange,play,itemchange,ended", "events in a list");
+    `,
+  },
+  {
+    name: "a removed player forgets the words",
+    before: FRAMES,
+    body: `<smoove-player captions announce-captions></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      let runs = 0;
+      player.composition = makeCaptionComp({
+        captions: () => (runs++, later(300, { 0: "late" })),
+        transcript: "Hi.",
+      });
+      const events = record(player, ["captionchange"]);
+      const elements = () => ["captions", "transcript", "announcer"]
+        .map((name) => player.querySelectorAll(".smoove-player__" + name).length).join();
+      equal(elements(), "1,1,1", "elements");
+      player.remove();
+      equal(elements(), "0,0,0", "elements after the removal");
+      await later(500);
+      equal(events.join(), "", "events after the removal");
+      document.body.append(player);
+      equal(elements(), "1,1,1", "elements after the return");
+      equal(player.state.caption.get(), "late", "caption after the return");
+      equal(events.join(), "captionchange,canplay", "events after the return");
+      equal(runs, 1, "runs");
+    `,
+  },
+  {
+    name: "the captions button and key",
+    before: FRAMES,
+    body: `<smoove-player controls></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const el = player.querySelector("smoove-player-captions-button");
+      const button = el.querySelector("button") ?? (await el.updateComplete, el.querySelector("button"));
+      const state = async () => {
+        await el.updateComplete;
+        if (getComputedStyle(el).display === "none") return "hidden";
+        return (button.ariaDisabled === "true" ? "off" : "on") + ":" + button.ariaPressed;
+      };
+      const press = (key, init) => player.dispatchEvent(new KeyboardEvent("keydown", { key, ...init }));
+      const visible = () => player.state.captionsVisible.get();
+      equal(el.previousElementSibling.localName + "," + el.nextElementSibling.localName,
+        "smoove-player-space,smoove-player-loop-button", "place in the bar");
+      player.composition = makeComp();
+      equal(await state(), "hidden", "without captions");
+      press("c");
+      equal(visible(), false, "after c without captions");
+      player.composition = makeCaptionComp();
+      equal(await state(), "on:false", "with captions");
+      equal(button.ariaLabel, "Captions", "label");
+      button.click();
+      equal(await state(), "on:true", "after a click");
+      press("c");
+      equal(visible(), false, "after c");
+      press("C");
+      equal(visible(), true, "after C");
+      for (const init of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) press("c", init);
+      equal(visible(), true, "after copying");
+      player.setAttribute("no-keyboard", "");
+      press("c");
+      equal(visible(), true, "with no-keyboard");
+      player.removeAttribute("no-keyboard");
+
+      player.playlist = [plain("red", { captions: { 0: "one" } }), plain("lime")];
+      await prepared(player);
+      button.focus();
+      player.next();
+      equal(await state(), "off:true", "a composition of the list without captions");
+      equal(document.activeElement, button, "focus");
+      button.click();
+      equal(visible(), true, "after a click on the disabled button");
+      player.composition = makeComp();
+      equal(await state(), "hidden", "after the list ended");
+    `,
+  },
+  {
     // 375 CSS pixels at a pixel ratio of 3, not the composition's 1280 times 3.
     // Read right away: the player sizes the canvas when it gets a composition, and
     // waiting for an animation frame can hang on Linux.
@@ -830,9 +1286,11 @@ function makeImageComp(src) {
 /** A function for a playlist: ten frames of one color, the last one yellow. */
 function plain(color, options = {}) {
   const { Composition, Rect, Sequence } = window.Smoove;
-  const { frames = 10, width = 320, height = 180, fps = 60, loop } = options;
+  const { frames = 10, width = 320, height = 180, ...rest } = options;
   return () => {
-    const comp = new Composition({ id: color, width, height, fps, durationInFrames: frames, loop });
+    const comp = new Composition({
+      id: color, width, height, fps: 60, durationInFrames: frames, ...rest,
+    });
     const seq = new Sequence();
     const rect = new Rect({ width, height, fill: color });
     comp.add(seq);
@@ -841,6 +1299,11 @@ function plain(color, options = {}) {
     return comp;
   };
 }
+/** Half a second of black with captions, unless \`options\` says otherwise. */
+const makeCaptionComp = (options) =>
+  plain("black", { frames: 30, captions: { 0: "one", 10: "two", 20: "" }, ...options })();
+/** \`value\` after \`ms\`. */
+const later = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms));
 /** Until what is scheduled for the next animation frame is on screen. */
 const drawn = () => new Promise((resolve) => setTimeout(resolve, 50));
 /** Until the player has drawn the current composition and the next one. */
@@ -904,21 +1367,6 @@ try {
 </script>
 `;
 
-function findChrome() {
-  const candidates = [
-    process.env.SMOOVE_BROWSER,
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "google-chrome",
-    "google-chrome-stable",
-    "chromium",
-    "chromium-browser",
-  ];
-  for (const bin of candidates) {
-    if (bin && spawnSync(bin, ["--version"], { stdio: "ignore" }).status === 0) return bin;
-  }
-  throw new Error("No Chrome found. Install it, or set SMOOVE_BROWSER.");
-}
-
 /** Serve the player, and each entry of PAGES at its index. */
 function serve(player) {
   const server = createServer((req, res) => {
@@ -946,33 +1394,6 @@ function serve(player) {
   });
 }
 
-/** Load a page and return what it wrote to `#result`. */
-async function runInChrome(chrome, url, profile) {
-  const dom = await new Promise((resolve, reject) => {
-    const child = spawn(
-      chrome,
-      [
-        "--headless",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--force-device-scale-factor=3",
-        `--user-data-dir=${profile}`,
-        "--virtual-time-budget=5000",
-        "--dump-dom",
-        url,
-      ],
-      { stdio: ["ignore", "pipe", "ignore"], timeout: TIMEOUT_MS },
-    );
-    let out = "";
-    child.stdout.on("data", (chunk) => {
-      out += chunk;
-    });
-    child.on("error", reject);
-    child.on("close", () => resolve(out));
-  });
-  return /<div id="result">([^<]*)<\/div>/.exec(dom)?.[1] ?? "Chrome returned no page";
-}
-
 const bundle = fileURLToPath(new URL("../packages/player/dist/player.global.js", import.meta.url));
 if (!existsSync(bundle)) throw new Error("The player isn't built. Run `pnpm build` first.");
 
@@ -987,7 +1408,10 @@ try {
   const results = [];
   const worker = async () => {
     for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
-      results[i] = await runInChrome(chrome, `http://127.0.0.1:${port}/${i}`, join(tmp, `${i}`));
+      const url = `http://127.0.0.1:${port}/${i}`;
+      results[i] = await runInChrome(chrome, url, join(tmp, `${i}`), [
+        "--force-device-scale-factor=3",
+      ]);
     }
   };
   await Promise.all(Array.from({ length: 4 }, worker));
@@ -1001,6 +1425,7 @@ try {
   }
 } finally {
   server.close();
-  rmSync(tmp, { recursive: true, force: true });
+  server.closeAllConnections();
+  rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }
 if (failed) process.exit(1);

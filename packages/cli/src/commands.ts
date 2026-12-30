@@ -204,14 +204,14 @@ export const COMMANDS: Command[] = [
   define({
     name: "check",
     group: "agent",
-    summary: "Check a composition for purity, layout, motion and style problems",
+    summary: "Check a composition for purity, layout, motion, style and accessibility problems",
     description:
-      "Check a composition for what you'd otherwise catch by watching: code that breaks scrubbing, text cut or off the canvas, low contrast, colors outside the palette, frozen stretches, and the intents in its checks file. Fix every error; fix each warning or allow it with a reason in the checks file.",
+      "Check a composition for what you'd otherwise catch by watching: code that breaks scrubbing, text cut or off the canvas, low contrast, colors outside the palette, frozen stretches, text without a transcript, and the intents in its checks file. Fix every error; fix each warning or allow it with a reason in the checks file.",
     input: z.object({
       composition: composition.optional(),
       all: z.boolean().optional().describe("Check every composition in the catalog."),
       groups: z
-        .array(z.enum(["purity", "layout", "intent", "motion", "style"]))
+        .array(z.enum(["purity", "layout", "intent", "motion", "style", "a11y"]))
         .optional()
         .describe("Run only these groups."),
       images: z

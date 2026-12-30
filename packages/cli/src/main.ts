@@ -97,7 +97,7 @@ const USAGE = [
   "  --out <path>       Render: where the file goes (default out/<comp>.<format>)",
   "  --no-wait          Render: return once the job is queued",
   "  --all              Check: every composition in the catalog",
-  "  --only <groups>    Check: some of purity, layout, intent, motion, style (comma-separated)",
+  "  --only <groups>    Check: some of purity, layout, intent, motion, style, a11y (comma-separated)",
   "  --images           Check: write an image for each error and held warning",
   "  --template recut --source <file>",
   "                     New: a recut of footage, played from the original file",
@@ -185,7 +185,7 @@ export type Values = {
   overwrite?: boolean;
 };
 
-const CHECK_GROUPS = ["purity", "layout", "intent", "motion", "style"];
+const CHECK_GROUPS = ["purity", "layout", "intent", "motion", "style", "a11y"];
 
 function int(name: string, value: string | undefined): number | undefined {
   if (value === undefined) return undefined;

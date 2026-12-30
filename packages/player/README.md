@@ -60,6 +60,20 @@ decorative one, use `aria-hidden="true"` and leave `controls` off.
 <smoove-player src="/intro.js" controls aria-label="Meet smoove, a short intro"></smoove-player>
 ```
 
+A screen reader can't read text on a canvas. Write what the video says in the
+composition, and the player offers it. `captions` are for spoken words, by
+frame, and viewers turn them on with a button or the `c` key:
+
+```ts
+const comp = new Composition({
+  id: "intro",
+  fps: 30,
+  durationInFrames: 180,
+  transcript: "Meet smoove. Make videos with code.",
+  captions: { 0: "Meet smoove", 60: "Make videos with code", 120: "" },
+});
+```
+
 ## No bundler? Use the CDN build
 
 A self-contained build bundles Konva and the core authoring API, registers

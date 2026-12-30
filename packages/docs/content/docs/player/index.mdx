@@ -89,8 +89,9 @@ player.playlist = [
 
 While one plays, the player builds the next one, waits for its files and draws
 its first frame. The switch then happens without an empty frame in between.
-Volume, mute, speed and fullscreen stay as they are. The compositions can have
-different sizes and frame rates.
+Volume, mute, speed and fullscreen stay as they are, and so does showing
+[captions](/docs/player/captions). The words themselves come from the composition
+on screen. The compositions can have different sizes and frame rates.
 
 Your function must build a new composition on every call. The player destroys the
 one it left, and calls the function again when the viewer goes back. The function
@@ -177,6 +178,8 @@ player.
 | `initialframe` | number | `0` | Frame to seek to on mount, before any autoplay. |
 | `no-auto-advance` | boolean | off | Stop at the end of each composition in a [list](#playing-a-list). |
 | `prepare-ahead` | number | `1` | How many compositions of a list to prepare in advance. |
+| `captions` | boolean | off | Show [captions](/docs/player/captions) over the video. The player adds and removes it when the viewer turns them on or off. |
+| `announce-captions` | boolean | off | Have a screen reader [read captions aloud](/docs/player/captions#reading-captions-aloud) during playback. |
 | `no-click-to-play` | boolean | off | Disable click-on-stage to toggle play. |
 | `no-space-key` | boolean | off | Disable the spacebar play/pause shortcut. |
 | `no-keyboard` | boolean | off | Disable all keyboard shortcuts. |
@@ -198,7 +201,8 @@ See [best practices](/docs/best-practices) for keeping the composition itself
 cheap to draw.
 
 <Callout type="info" title="Which attributes react to live changes">
-`src`, `controls`, `loop`, `muted`, `volume`, and `playbackrate` re-apply when
+`src`, `controls`, `loop`, `muted`, `volume`, `playbackrate`, `captions`, and
+`announce-captions` re-apply when
 you change them after mount, so they are good targets for data binding. `autoplay`
 and `initialframe` are read **once**, when the composition mounts. To drive
 playback after mount, use the imperative API below instead of toggling attributes.
@@ -230,7 +234,8 @@ show "Pause" during that time.
 
 One slow file can't hold everything up. After 10 seconds playback starts without
 it, and the file appears when it arrives. A file that fails doesn't hold playback
-at all. Set another limit on the composition:
+at all. [Captions](/docs/player/captions#when-captions-are-late) that have to load
+first hold it for 5 seconds at most. Set another limit on the composition:
 
 ```ts
 const comp = new Composition({ id: "intro", fps: 30, durationInFrames: 180, maxWaitInSeconds: 3 });
@@ -259,6 +264,7 @@ When the player has focus it handles a few shortcuts:
 - **Left / Right arrow** steps one frame back or forward.
 - **`f`** toggles fullscreen.
 - **`l`** toggles loop.
+- **`c`** shows or hides [captions](/docs/player/captions), when there are any.
 - **Shift+N** and **Shift+P** go to the next and previous composition of a
   [list](#playing-a-list).
 
@@ -286,6 +292,7 @@ player.setPlaybackRate(2);
 | Queries | `getCurrentFrame()`, `isPlaying()`, `getPlaybackRate()` |
 | Volume | `setVolume(0..1)`, `getVolume()`, `mute()`, `unmute()`, `setMuted(bool)`, `toggleMute()`, `isMuted()` |
 | Loop | `setLoop(bool)`, `toggleLoop()`, `isLooping()` |
+| Captions | `setCaptionsVisible(bool)`, `toggleCaptions()` |
 | Fullscreen | `requestFullscreen()`, `exitFullscreen()`, `toggleFullscreen()`, `isFullscreen()`, `getScale()` |
 | Props | `setProps(props)` |
 
@@ -308,9 +315,9 @@ You can also read `composition` (the live `Composition` or `null`), `playlist`,
 ## Events
 
 The player dispatches `CustomEvent`s. They bubble and cross shadow roots, so you
-can listen on the player or any element around it. Four events don't:
-`frameupdate`, `fullscreenchange`, `waiting` and `canplay` are only sent to the
-player, so listen for them there.
+can listen on the player or any element around it. Five events don't:
+`frameupdate`, `captionchange`, `fullscreenchange`, `waiting` and `canplay` are
+only sent to the player, so listen for them there.
 
 ```ts
 player.addEventListener("timeupdate", (e) => {
@@ -331,6 +338,7 @@ player.addEventListener("ended", (e) => console.log("done at", e.detail.frame));
 | `itemchange` | `{ index, previousIndex, composition }` | Another composition of the list is on screen. `previousIndex` is `-1` for the first one. |
 | `itemended` | `{ index }` | A composition of the list reaches its end. |
 | `seeked` | `{ frame }` | `seekTo` / `stepBy` moves the playhead. |
+| `captionchange` | `{ text, frame }` | Another [caption](/docs/player/captions#your-own-display) starts, or one ends and `text` is empty. Also fires while captions are hidden. |
 | `ratechange` | `{ playbackRate }` | Playback rate changes. |
 | `volumechange` | `{ volume }` | Master volume changes. |
 | `mutechange` | `{ muted }` | Master mute changes. |
@@ -338,7 +346,7 @@ player.addEventListener("ended", (e) => console.log("done at", e.detail.frame));
 | `scalechange` | `{ scale }` | The letterbox scale factor changes (resize, fullscreen). |
 | `loadstart` | `{ src }` | A `src` import begins. |
 | `loaded` | `{ src, composition }` | A `src` module mounts. |
-| `error` | `{ error, index }` | A `src` load fails, a composition of a list fails, or `play()` throws. `index` is only there for a list. |
+| `error` | `{ error, index }` | A `src` load fails, a composition of a list fails, `play()` throws, or captions or a transcript fail or come too late. `index` is only there for a list. |
 
 `time` is in seconds (`frame / fps`). `frameupdate` fires on every frame for
 animation work; `timeupdate` is the throttled one to drive a UI without
@@ -370,14 +378,26 @@ still be reachable by keyboard:
 <smoove-player src="/background.js" autoplay loop aria-hidden="true"></smoove-player>
 ```
 
-A screen reader can't read text drawn on the canvas yet. If the video says
-something important, put it on the page as well.
+A screen reader can't read text drawn on the canvas. Write what the video says in
+its `transcript`, and the player offers it to screen readers:
+
+```ts
+const comp = new Composition({
+  id: "intro",
+  fps: 30,
+  durationInFrames: 180,
+  transcript: "Meet smoove. Make videos with code. Install it with npm.",
+});
+```
+
+For a video with speech, write `captions`. Both are explained in
+[Captions and transcripts](/docs/player/captions).
 
 ## Custom controls
 
 Set `controls` and the player injects a default bar: a progress track, a
-play/pause toggle, previous and next buttons for a [list](#playing-a-list), a sound control, a time readout, and loop and fullscreen
-buttons. To build your own, drop control elements **inside** `<smoove-player>` and
+play/pause toggle, previous and next buttons for a [list](#playing-a-list), a sound control, a time readout, a
+captions button for a composition that has them, and loop and fullscreen buttons. To build your own, drop control elements **inside** `<smoove-player>` and
 leave `controls` off. Any user-supplied `<smoove-player-controls>` replaces the
 default bar; the controls wire themselves to the player through context, so they
 work with no extra script.
@@ -397,6 +417,7 @@ The building blocks are plain custom elements:
 | `<smoove-player-progress>` | Draggable seek bar; pauses while you scrub, resumes on release. |
 | `<smoove-player-sound-control collapsed>` | Mute button plus a volume slider; `collapsed` hides the slider until hover. |
 | `<smoove-player-time>` | A `m:ss / m:ss` readout. |
+| `<smoove-player-captions-button>` | Shows or hides captions. Hidden for a composition without any. |
 | `<smoove-player-loop-button>` | Loop toggle. |
 | `<smoove-player-fullscreen-button>` | Fullscreen toggle. |
 
@@ -463,11 +484,14 @@ player?.state.frame.subscribe((frame) => render(frame));
 player?.state.playing.subscribe((playing) => toggleIcon(playing));
 // state also has: duration, loop, rate, volume, muted, fullscreen, scale,
 // buffering (files are loading), playPending (play() waits for them),
-// index and count (the place in a list, and its length)
+// index and count (the place in a list, and its length),
+// caption (the current text), captionsVisible and captionsAvailable
 ```
 
 ## Next steps
 
 - [Setup](/docs/player/install): npm and the no-bundler CDN build.
+- [Captions and transcripts](/docs/player/captions): make the words available to
+  everyone.
 - [Rendering](/docs/rendering): export the finished composition to an MP4 file.
 - [Core concepts](/docs/core-concepts): the frame clock the player drives.

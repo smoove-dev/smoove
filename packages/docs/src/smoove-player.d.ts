@@ -23,6 +23,8 @@ declare module "react" {
           "max-pixel-ratio"?: number | string;
           "no-auto-advance"?: BoolAttr;
           "prepare-ahead"?: number | string;
+          captions?: BoolAttr;
+          "announce-captions"?: BoolAttr;
         };
       "smoove-player-overlay": HTMLAttributes<HTMLElement>;
       "smoove-player-controls": HTMLAttributes<HTMLElement>;
@@ -37,6 +39,7 @@ declare module "react" {
       "smoove-player-progress": HTMLAttributes<HTMLElement>;
       "smoove-player-sound-control": HTMLAttributes<HTMLElement> & { collapsed?: BoolAttr };
       "smoove-player-time": HTMLAttributes<HTMLElement>;
+      "smoove-player-captions-button": HTMLAttributes<HTMLElement>;
       "smoove-player-loop-button": HTMLAttributes<HTMLElement>;
       "smoove-player-fullscreen-button": HTMLAttributes<HTMLElement>;
     }

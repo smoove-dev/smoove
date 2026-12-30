@@ -2,6 +2,17 @@ import Konva from "../konva.js";
 import { MEDIA_MARK } from "../markers.js";
 import type { AudioAsset } from "../media/audio/asset.js";
 import { type AudioChannel, AudioMixer } from "../media/audio/mixer.js";
+import {
+  type Caption,
+  type CaptionEntries,
+  type CaptionMap,
+  captionsSignal,
+  NO_CAPTIONS,
+  parseCaptions,
+  parseTranscript,
+  type WarmUpInfo,
+  Words,
+} from "./captions.js";
 import { clearCanvas } from "./clear-canvas.js";
 import { createEmitter, type Emitter } from "./emitter.js";
 import { detectEnvironment, type Environment, type EnvironmentMode } from "./environment.js";
@@ -44,6 +55,19 @@ export type CompositionOptions<P extends Record<string, unknown> = Record<string
      * the agent's contact sheet and timeline) can name and find each beat.
      */
     plan?: CompositionPlan;
+    /**
+     * What the video says, for a screen reader: its message, not every word on
+     * screen. A player offers it at any time. `""` says there is nothing to read.
+     * A function gets the props, and runs on {@link Composition.warmUp}.
+     */
+    transcript?: string | ((info: WarmUpInfo<P>) => string | Promise<string>);
+    /**
+     * Spoken words by frame, such as `{ 0: "Hello", 60: "" }`. Each one shows
+     * until the next, and empty text clears the screen. A player shows them over
+     * the video, so leave out words that the video draws itself. A function gets
+     * the props, and runs on {@link Composition.warmUp}.
+     */
+    captions?: CaptionMap | ((info: WarmUpInfo<P>) => CaptionMap | Promise<CaptionMap>);
   };
 
 /** A composition's beats by name, as `plan()` returns them. */
@@ -144,6 +168,15 @@ export class Composition<
   readonly isBuffering: ReadonlySignal<boolean>;
   /** `true` while a `play()` waits for assets. `pause()` cancels it. */
   readonly isPlayPending: ReadonlySignal<boolean>;
+  /** The captions in order. Empty when there are none, or while a function still runs. */
+  readonly captions: ReadonlySignal<readonly Caption[]>;
+  /**
+   * What the video says. `null` when there is none, or while a function still
+   * runs. `""` says there is nothing to read.
+   */
+  readonly transcript: ReadonlySignal<string | null>;
+  /** The longest one file can hold back `play()`, from the option of the same name. */
+  readonly maxWaitInSeconds: number;
 
   private readonly _frame: Signal<number>;
   private readonly _props: Signal<P>;
@@ -167,7 +200,8 @@ export class Composition<
   // Asset-buffering gate (the preview analogue of the delayRender render gate):
   // outstanding asset loads that should be ready before playback advances.
   private readonly _assets = new Set<PendingAsset>();
-  private readonly _maxWaitInSeconds: number;
+  private readonly _captions: Words<P, CaptionEntries>;
+  private readonly _transcript: Words<P, string | null>;
   private _readyWaiters: Array<() => void> = [];
   // Set when play() is called while buffering — playback starts on buffer ready.
   private readonly _playPending = createSignal(false);
@@ -211,10 +245,28 @@ export class Composition<
     }
 
     const { fps, durationInFrames, loop = false, props, mode, plan, ...rest } = opts;
-    const { maxWaitInSeconds = DEFAULT_MAX_WAIT_SECONDS, ...stageOpts } = rest;
+    const {
+      maxWaitInSeconds = DEFAULT_MAX_WAIT_SECONDS,
+      captions: captionsSource,
+      transcript: transcriptSource,
+      ...stageOpts
+    } = rest;
     if (!(maxWaitInSeconds >= 0)) {
       throw new Error("Composition: maxWaitInSeconds must be zero or more");
     }
+    // Before super(), where Konva registers the stage: wrong words throw.
+    const captions = new Words<P, CaptionEntries>({
+      name: "captions",
+      source: captionsSource,
+      empty: NO_CAPTIONS,
+      parse: parseCaptions,
+    });
+    const transcript = new Words<P, string | null>({
+      name: "transcript",
+      source: transcriptSource,
+      empty: null,
+      parse: parseTranscript,
+    });
     // Konva requires a container element. In the browser, fall back to a
     // detached <div> when none is given, so a Composition can be constructed
     // up-front and mounted later via `setContainer` (e.g. handed to a player).
@@ -232,7 +284,7 @@ export class Composition<
     marker.__SmooveComposition = this;
 
     this.fps = fps;
-    this._maxWaitInSeconds = maxWaitInSeconds;
+    this.maxWaitInSeconds = maxWaitInSeconds;
     this.environment = detectEnvironment(mode);
     this._plan = plan ? Object.freeze({ ...plan }) : null;
 
@@ -268,6 +320,11 @@ export class Composition<
     this.isBuffering = derived([this._buffer], () => this._buffer.get() === "buffering");
 
     this.isPlayPending = this._playPending;
+
+    this._captions = captions;
+    this._transcript = transcript;
+    this.captions = captionsSignal(captions.value, this.durationInFrames);
+    this.transcript = transcript.value;
 
     this.isStopped = derived(
       [this._isPlaying, this._frame],
@@ -378,6 +435,8 @@ export class Composition<
 
   override destroy(): this {
     this._destroyed = true;
+    this._captions.destroy();
+    this._transcript.destroy();
     this._playPending.set(false);
     this._cancelTick();
     this._isPlaying.set(false);
@@ -529,6 +588,39 @@ export class Composition<
   }
 
   /**
+   * Run the `captions` and `transcript` functions for the current props. Each runs
+   * once for the same props. A player calls this by itself; call it earlier to have
+   * the words ready. A function that fails is logged and runs again on the next
+   * call, so this never rejects. Playback doesn't wait for it, and exports don't run it.
+   */
+  async warmUp(): Promise<void> {
+    const { captions, transcript } = this._kmWarmUp();
+    await Promise.allSettled([captions, transcript]);
+  }
+
+  /**
+   * @internal The same, for the player. `null`: nothing runs. A promise rejects when
+   * its function failed, and resolves when a newer run replaced it.
+   */
+  _kmWarmUp(): { captions: Promise<void> | null; transcript: Promise<void> | null } {
+    const props = this._props.get();
+    const info = (): WarmUpInfo<P> => ({
+      props,
+      fps: this.fps,
+      durationInFrames: this.durationInFrames.get(),
+    });
+    return {
+      captions: this._captions.warmUp(props, info),
+      transcript: this._transcript.warmUp(props, info),
+    };
+  }
+
+  /** @internal Whether the author wrote either field, also as a function. */
+  get _kmHasWords(): boolean {
+    return this._captions.isWritten || this._transcript.isWritten;
+  }
+
+  /**
    * Make `play()` wait for something that loads, such as a {@link Font} or an
    * `Image`. While any of it is pending, {@link buffer} is `"buffering"`; after
    * that it is `"ready"`, {@link whenReady} resolves, and a `play()` that waited
@@ -545,7 +637,7 @@ export class Composition<
     const {
       label = "an asset",
       hidesScene = true,
-      maxWaitInSeconds = this._maxWaitInSeconds,
+      maxWaitInSeconds = this.maxWaitInSeconds,
     } = typeof options === "string" ? { label: options } : options;
     return new Promise<boolean>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;

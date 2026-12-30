@@ -1,5 +1,11 @@
 # Captions from a transcript
 
+This file is about words you draw on the canvas, as part of the picture. The
+`captions` field of the `Composition` is something else: the player shows it
+over the video. A video that draws its spoken words needs a `transcript` and no
+`captions` field, or viewers see the words twice. See
+[transcript.md](transcript.md).
+
 Short-form video plays muted more often than not, so captions carry the
 words. They come from a transcript with a time on every word (see
 "The transcript" in [footage.md](footage.md)), and every caption on screen is

@@ -6,6 +6,7 @@ import "./play-toggle-button.js";
 import "./item-buttons.js";
 import "./sound-control.js";
 import "./time.js";
+import "./captions-button.js";
 import "./loop-button.js";
 import "./fullscreen-button.js";
 
@@ -39,6 +40,8 @@ export function createDefaultControls(): HTMLElement {
   space.setAttribute("grow", "");
   row.appendChild(space);
 
+  // Shows up only with captions.
+  row.appendChild(document.createElement("smoove-player-captions-button"));
   row.appendChild(document.createElement("smoove-player-loop-button"));
   row.appendChild(document.createElement("smoove-player-fullscreen-button"));
 

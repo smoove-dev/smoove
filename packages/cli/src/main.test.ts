@@ -529,6 +529,8 @@ describe("smoove check", () => {
     await main(["agent", "check", "--only", "purity"], b.io);
     expect(seen.at(-1)?.groups).toEqual(["purity"]);
     expect(b.out.join("\n")).toContain("purity/math-random");
+    await main(["agent", "check", "--only", "a11y"], io().io);
+    expect(seen.at(-1)?.groups).toEqual(["a11y"]);
     expect(await main(["agent", "check", "--only", "nope"], io().io)).toBe(2);
   });
 

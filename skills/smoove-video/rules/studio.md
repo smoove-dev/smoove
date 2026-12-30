@@ -106,7 +106,7 @@ and line that made the node:
 ```sh
 npx smoove agent check --comp promo
 npx smoove agent check --all                 # every composition
-npx smoove agent check --only layout,style   # some of purity, layout, intent, motion, style
+npx smoove agent check --only layout,style   # some of purity, layout, intent, motion, style, a11y
 npx smoove agent check --images              # an image of each error and held warning
 ```
 
@@ -140,7 +140,9 @@ whose contrast couldn't be checked (`layout/contrast-unchecked`, see
 [media.md](media.md)), a
 stretch of more than two seconds where nothing moves (`motion/frozen`),
 colors outside the palette (`style/color`), fonts that weren't declared
-(`style/font`), and text drawn in a fallback face (`style/fallback-font`).
+(`style/font`), text drawn in a fallback face (`style/fallback-font`), and a
+video that shows text but has no words for a screen reader
+(`a11y/no-transcript`, see [transcript.md](transcript.md)).
 
 A finding is held when it's still there on a beat's settled stretch (from
 the moment the beat is fully revealed to the frame the sheet shows), or

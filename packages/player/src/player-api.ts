@@ -27,6 +27,12 @@ export interface PlayerState {
   readonly index: ReadonlySignal<number>;
   /** How many compositions the playlist has. 0 without one. */
   readonly count: ReadonlySignal<number>;
+  /** The caption at the current frame, also while captions are hidden. "" for none. */
+  readonly caption: ReadonlySignal<string>;
+  /** Whether captions show over the video. */
+  readonly captionsVisible: ReadonlySignal<boolean>;
+  /** Whether the current composition has any captions. */
+  readonly captionsAvailable: ReadonlySignal<boolean>;
 }
 
 /**
@@ -77,6 +83,10 @@ export interface PlayerApi {
   setLoop(loop: boolean): void;
   toggleLoop(): void;
   isLooping(): boolean;
+
+  /** Show captions over the video. Sets or removes the `captions` attribute. */
+  setCaptionsVisible(visible: boolean): void;
+  toggleCaptions(): void;
 
   setPlaybackRate(rate: number): void;
   getPlaybackRate(): number;
