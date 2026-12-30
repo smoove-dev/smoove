@@ -1226,6 +1226,48 @@ const PAGES = [
       equal(await state(), "hidden", "after the list ended");
     `,
   },
+  // Chrome uses the CSS of the canvas element for the text on it, but not for measuring.
+  ...["body", "*"].map((selector) => ({
+    name: `the page's text CSS on ${selector} doesn't change the composition`,
+    before: FRAMES,
+    body: `
+      <style>
+        ${selector} {
+          letter-spacing: 2px !important;
+          word-spacing: 10px !important;
+          direction: rtl !important;
+          font-feature-settings: "kern" 0 !important;
+          font-variant-numeric: tabular-nums !important;
+        }
+      </style>
+      <smoove-player style="display: block; width: 600px; height: 90px">
+        <span id="overlay">Overlay</span>
+      </smoove-player>
+    `,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const [single, first, second] = [{}, { letterSpacing: 3, text: "mini film" }, {}].map(makeTextComp);
+      const check = (made, what) => {
+        const { left, right } = ink(made.text);
+        const end = 20 + made.text.width() - made.spacing;
+        equal(Math.abs(left - 20) <= 3 && Math.abs(right - end) <= 3, true,
+          what + " is drawn from " + left + " to " + right + ", measured from 20 to " + end);
+        // Drawn by hand, so nothing sets a direction for it.
+        equal(ink(made.shape).left >= 299, true, what + ": the shape starts at " + ink(made.shape).left);
+      };
+      player.composition = single.comp;
+      await drawn();
+      check(single, "a single composition");
+      player.playlist = [() => first.comp, () => second.comp];
+      await prepared(player);
+      check(first, "text with its own letterSpacing");
+      check(second, "a prepared composition");
+      player.next();
+      await drawn();
+      check(second, "a prepared composition on screen");
+      equal(getComputedStyle(overlay).letterSpacing, "2px", "letter-spacing of the page's overlay");
+    `,
+  })),
   {
     // 375 CSS pixels at a pixel ratio of 3, not the composition's 1280 times 3.
     // Read right away: the player sizes the canvas when it gets a composition, and
@@ -1299,6 +1341,45 @@ function plain(color, options = {}) {
     return comp;
   };
 }
+/**
+ * A line of text, and in a layer of its own a shape that draws text itself.
+ * \`spacing\` is what the measured width has after the last letter.
+ */
+function makeTextComp(options) {
+  const { Composition, Sequence, Text } = window.Smoove;
+  const comp = new Composition({ id: "text", width: 600, height: 90, fps: 30, durationInFrames: 30 });
+  const text = new Text({
+    x: 20, y: 20, text: "AVA asked 1112 of us", fontSize: 24, fontFamily: "Arial", fill: "black", ...options,
+  });
+  const shape = new window.SmooveKonva.Shape({
+    x: 300,
+    y: 60,
+    sceneFunc: ({ _context: ctx }) => {
+      ctx.font = "24px Arial";
+      ctx.fillText("by hand", 0, 0);
+    },
+  });
+  for (const node of [text, shape]) {
+    const seq = new Sequence();
+    seq.add(node);
+    comp.add(seq);
+  }
+  return { comp, text, shape, spacing: options.letterSpacing ?? 0 };
+}
+/** Where the pixels of \`node\`'s layer start and end, in composition pixels. */
+function ink(node) {
+  const { _canvas: canvas, pixelRatio } = node.getLayer().getCanvas();
+  const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  let left = Infinity;
+  let right = -Infinity;
+  for (let i = 3; i < data.length; i += 4) {
+    if (!data[i]) continue;
+    const x = ((i - 3) / 4) % canvas.width;
+    left = Math.min(left, x);
+    right = Math.max(right, x + 1);
+  }
+  return { left: left / pixelRatio, right: right / pixelRatio };
+}
 /** Half a second of black with captions, unless \`options\` says otherwise. */
 const makeCaptionComp = (options) =>
   plain("black", { frames: 30, captions: { 0: "one", 10: "two", 20: "" }, ...options })();
@@ -1311,7 +1392,7 @@ async function prepared(player) {
   const near = () => {
     const { index, count } = player.state;
     if (index.get() < 0) return false;
-    const boxes = player.querySelectorAll(".smoove-player__canvas canvas").length;
+    const boxes = player.querySelectorAll(".smoove-player__canvas:has(canvas)").length;
     const next = index.get() + 1 < count.get() || player.loop;
     return boxes === (next ? 2 : 1) && !player.state.buffering.get();
   };
