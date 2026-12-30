@@ -49,12 +49,10 @@ export const schema = kf.object({
 }
 
 export function recutCompositionTs(f: RecutFiles): string {
-  const captions = f.transcriptImport
+  const words = f.transcriptImport
     ? `
-// Captions: the transcript's words, timed to the cut. A word lands on the
-// output frame its source time maps to; words in dropped ranges never show.
-// Two to five words at a time, the spoken one boxed, outlined to read over
-// any footage. (The "word-by-word captions" recipe in the smoove-video skill.)
+// The transcript's words, timed to the cut. A word lands on the output frame
+// its source time maps to; words in dropped ranges are left out.
 type Word = { text: string; from: number; to: number };
 const words: Word[] = (transcript as { words: { text: string; start: number; end: number }[] }).words.flatMap((w) => {
   const at = Math.round(w.start * fps);
@@ -64,7 +62,13 @@ const words: Word[] = (transcript as { words: { text: string; start: number; end
   const to = s.from + Math.min(s.b, Math.round(w.end * fps)) - s.a;
   return [{ text: w.text, from, to: Math.max(from + 1, to) }];
 });
-
+`
+    : "";
+  const captions = f.transcriptImport
+    ? `
+// Captions: the kept words, two to five at a time, the spoken one boxed,
+// outlined to read over any footage. (The "word-by-word captions" recipe in
+// the smoove-video skill.)
 function groupWords(list: Word[], maxWords = 5, maxChars = 18) {
   const groups: { words: Word[]; text: string; ranges: [number, number][]; from: number; to: number }[] = [];
   let cur: Word[] = [];
@@ -167,7 +171,8 @@ captions.register((frame) => {
 // Captions: there was no transcript when this was made. Transcribe the
 // footage (npx smoove agent transcribe ${f.source}), then follow the
 // "word-by-word captions" recipe in the smoove-video skill's text rules,
-// mapping each word's source time to the cut the way sourceTimeAt does.
+// mapping each word's source time to the cut the way sourceTimeAt does. Set
+// the Composition's \`transcript\` to the same words, for screen readers.
 export const firstCaption: number | null = null;
 `;
 
@@ -233,7 +238,7 @@ export const beats = plan(
     ? Object.fromEntries(segments.map((s) => [s.name, { durationInFrames: s.length }]))
     : { empty: { durationInFrames: 1 } },
 );
-
+${words}
 const comp = new Composition({
   id: ${q(f.id)},
   fps,
@@ -242,7 +247,14 @@ const comp = new Composition({
   durationInFrames: total,
   plan: beats,
   // Editable in the studio's props panel (see schema.ts).
-  props: { captions: true },
+  props: { captions: true },${
+    f.transcriptImport
+      ? `
+  // What the cut says, for screen readers. The player's own captions stay off,
+  // because this video draws the spoken words itself.
+  transcript: words.map((w) => w.text).join(" "),`
+      : ""
+  }
 });
 const p = () => comp.props.get();
 

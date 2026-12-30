@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { UsageError } from "../commands.js";
 import { tempProject } from "../test/fake-bridge.js";
 import { writeWav } from "../test/media-fixtures.js";
+import { runComposition, transcriptOf } from "../test/run-composition.js";
 import { createComposition, runNew } from "./new.js";
 import { createRecut } from "./recut.js";
 
@@ -74,6 +75,51 @@ describe("smoove new --template recut", () => {
     );
     await createRecut(project.root, { title: "Talk", source });
     expect(read("compositions/talk/composition.ts")).toContain('"../../transcripts/talk.json"');
+  });
+
+  it("gives a screen reader the words the cut keeps", async () => {
+    const source = footage();
+    const spoken = {
+      source,
+      duration: 3,
+      language: "en",
+      engine: "import",
+      words: [
+        { text: "Hello", start: 0.1, end: 0.4 },
+        { text: "um", start: 1.2, end: 1.4 },
+        { text: "everyone.", start: 2.1, end: 2.6 },
+      ],
+    };
+    mkdirSync(join(project.root, "transcripts"));
+    writeFileSync(join(project.root, "transcripts/talk.json"), JSON.stringify(spoken));
+    await createRecut(project.root, { title: "Talk", source });
+    const run = (segments: CutPlan["segments"]) =>
+      runComposition(
+        read("compositions/talk/composition.ts"),
+        {
+          "compositions/talk/cuts.json": { source, fps: 30, segments, seconds: 3 },
+          "transcripts/talk.json": spoken,
+        },
+        "compositions/talk",
+      );
+    expect(transcriptOf(run([{ start: 0, end: 3 }]))).toBe("Hello um everyone.");
+    const cut = run([
+      { start: 0, end: 1 },
+      { start: 2, end: 3 },
+    ]);
+    expect(transcriptOf(cut)).toBe("Hello everyone.");
+    // The video draws the spoken words itself, so the player mustn't too.
+    expect(cut.captions).toBeUndefined();
+  });
+
+  it("claims no words when the footage has no transcript", async () => {
+    await createRecut(project.root, { title: "Talk", source: footage() });
+    const config = runComposition(
+      read("compositions/talk/composition.ts"),
+      { "compositions/talk/cuts.json": JSON.parse(read("compositions/talk/cuts.json")) },
+      "compositions/talk",
+    );
+    expect(transcriptOf(config)).toBeUndefined();
   });
 
   it("uses nothing newer than ES2022, the projects' lib", async () => {

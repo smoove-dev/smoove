@@ -48,6 +48,8 @@ const comp = new Composition({
   // Editable in the studio (see the registry's propsSchema); the plain player
   // just uses this default.
   props: { slogan: "What you code is what you play." },
+  // What the video says and shows, for screen readers. Update it with the copy.
+  transcript: ({ props }) => `smoove. ${props.slogan}`,
 });
 const p = () => comp.props.get();
 

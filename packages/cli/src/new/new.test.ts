@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COMMANDS, commandNamed, UsageError } from "../commands.js";
 import { type Io, main } from "../main.js";
+import { runComposition, transcriptOf } from "../test/run-composition.js";
 import { createComposition, existingGroups } from "./new.js";
 
 let root = "";
@@ -60,6 +61,13 @@ describe("createComposition", () => {
   it("keeps quotes in the title safe", () => {
     createComposition(root, { title: 'Say "hi"', id: "say-hi", description: "It's here" });
     expect(read("compositions/say-hi/index.ts")).toContain('title: "Say \\"hi\\""');
+  });
+
+  it("gives the title as the transcript, and follows the prop", () => {
+    createComposition(root, { title: 'Say "hi"', id: "say-hi" });
+    const config = runComposition(read("compositions/say-hi/composition.ts"));
+    expect(transcriptOf(config)).toBe('Say "hi"');
+    expect(transcriptOf(config, { title: "Edited" })).toBe("Edited");
   });
 
   it("refuses a folder that's already there", () => {

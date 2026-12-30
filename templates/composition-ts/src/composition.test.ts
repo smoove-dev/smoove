@@ -33,6 +33,12 @@ describe("hello-smoove", () => {
     expect(wordmark?.box.x).toBeCloseTo(510, 0);
   });
 
+  it("has its words as text for screen readers", async () => {
+    // The transcript follows the slogan prop, so it is worked out on demand.
+    await comp.warmUp();
+    expect(comp.transcript.get()).toBe("smoove. What you code is what you play.");
+  });
+
   it("passes its checks", async () => {
     // The same checks `npx smoove agent check` runs. Errors fail the test; warnings
     // are left to the command's report.
