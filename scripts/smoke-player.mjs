@@ -602,6 +602,42 @@ const PAGES = [
     `,
   },
   {
+    name: "a playlist player that was removed while it played comes back paused",
+    before: FRAMES,
+    body: `<smoove-player></smoove-player>`,
+    test: `
+      const player = document.querySelector("smoove-player");
+      const { stages } = window.SmooveKonva;
+      const playing = () => [player.isPlaying(), player.state.playing.get()].join();
+      const leave = async () => {
+        player.remove();
+        equal(playing(), "false,false", "playing right after the removal");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        equal(stages.length, 0, "stages while it is away");
+        equal(playing(), "false,false", "playing while it is away");
+      };
+      player.playlist = [plain("red", { frames: 900 }), plain("lime")];
+      await prepared(player);
+      player.play();
+      equal(playing(), "true,true", "playing before the removal");
+      await leave();
+      const events = record(player);
+      document.body.append(player);
+      await prepared(player);
+      equal(playing(), "false,false", "playing after coming back");
+      equal(player.state.playPending.get(), false, "state.playPending after coming back");
+      equal(events.join(), "waiting,canplay", "events after coming back");
+      player.play();
+      await leave();
+      player.autoPlay = true;
+      events.length = 0;
+      document.body.append(player);
+      await prepared(player);
+      equal(playing(), "true,true", "playing after coming back with autoplay");
+      equal(events.join(), "waiting,canplay,play", "events with autoplay");
+    `,
+  },
+  {
     name: "a moved player gives back a composition of the page",
     before: FRAMES,
     body: `<smoove-player></smoove-player><div id="other"></div>`,

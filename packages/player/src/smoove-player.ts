@@ -308,6 +308,10 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     // downloading/decoding video/audio. A reconnect re-acquires via `_mount`.
     this._comp?.stop();
     this._comp?.suspend();
+    // We no longer listen to it, and a playlist that comes back plays on if these
+    // still say so.
+    this._playing.set(false);
+    this._prevPlaying = false;
 
     // Drop the injected chrome so a reconnect rebuilds a fresh stage.
     this._stage?.remove();
