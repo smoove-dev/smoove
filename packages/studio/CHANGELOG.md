@@ -1,5 +1,16 @@
 # @smoove/studio
 
+## 0.10.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @smoove/agent@0.10.2
+  - @smoove/core@0.10.2
+  - @smoove/player@0.10.2
+  - @smoove/renderer@0.10.2
+  - @smoove/vite@0.10.2
+
 ## 0.10.1
 
 ### Patch Changes
