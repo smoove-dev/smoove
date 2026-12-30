@@ -159,12 +159,14 @@ The composition reads those values in its updaters via `comp.props.get()`. See
 [Dynamic props](/docs/dynamic-props) for the full pattern. Read-only properties
 round out the API: `composition` (the live `Composition` or `null`), `fps`, and
 `state` (the signal bag the controls subscribe to, see
-[custom controls](#custom-controls)).
+[Build on the player](#build-on-the-player)).
 
 ## Events
 
-The player dispatches `CustomEvent`s that bubble and cross shadow boundaries
-(`composed: true`), so you can listen on the element or any ancestor.
+The player dispatches `CustomEvent`s. They bubble and cross shadow roots, so you
+can listen on the player or any element around it. Two events don't:
+`frameupdate` and `fullscreenchange` are only sent to the player, so listen for
+them there.
 
 ```ts
 player.addEventListener("timeupdate", (e) => {
@@ -193,6 +195,35 @@ player.addEventListener("ended", (e) => console.log("done at", e.detail.frame));
 `time` is in seconds (`frame / fps`). `frameupdate` fires on every frame for
 animation work; `timeupdate` is the throttled one to drive a UI without
 re-rendering 60 times a second.
+
+For fullscreen, ask the player instead of reading `detail`. The browser sends an
+event with the same name to the player, and that one has no `detail`:
+
+```ts
+player.addEventListener("fullscreenchange", () => {
+  showSidebar(!player.isFullscreen());
+});
+```
+
+## Accessibility
+
+Give each video an `aria-label` that says what it is. A screen reader reads it
+when it reaches the player:
+
+```html
+<smoove-player src="/intro.js" controls aria-label="Meet smoove, a short intro"></smoove-player>
+```
+
+If the video is only decoration, hide it with `aria-hidden="true"`. The player
+then stays out of the tab order. Leave `controls` off, because the buttons would
+still be reachable by keyboard:
+
+```html
+<smoove-player src="/background.js" autoplay loop aria-hidden="true"></smoove-player>
+```
+
+A screen reader can't read text drawn on the canvas yet. If the video says
+something important, put it on the page as well.
 
 ## Custom controls
 
@@ -256,9 +287,23 @@ center play overlay plus a one-row bar:
   </smoove-player-controls>
 </Demo>
 
-Need a control the kit does not ship? Read the player from the DOM with
-`getPlayerApi(el)` (or consume `playerContext` with `@lit/context`) and subscribe
-to its `state` signals. Every signal exposes `.get()` and `.subscribe(fn)`:
+`createDefaultControls()` is exported too, if you want to start from the default
+bar and tweak it.
+
+## Build on the player
+
+If you need something the player doesn't do, build it on top of the player
+instead of mounting the composition yourself. New playback features land in the
+player, and you get them with an update.
+
+- To drive playback, call [its methods](#imperative-api).
+- To react to what happens, listen to [its events](#events).
+- To show live values, subscribe to the signals on `player.state`.
+- To change how it looks, put [your own controls](#custom-controls) inside it.
+
+A control of your own finds its player with `getPlayerApi(el)`, or by consuming
+`playerContext` with `@lit/context`. Every signal in `state` has `.get()` and
+`.subscribe(fn)`:
 
 ```ts
 import { getPlayerApi } from "@smoove/player";
@@ -268,9 +313,6 @@ player?.state.frame.subscribe((frame) => render(frame));
 player?.state.playing.subscribe((playing) => toggleIcon(playing));
 // state also has: duration, loop, rate, volume, muted, fullscreen, scale
 ```
-
-`createDefaultControls()` is exported too, if you want to start from the default
-bar and tweak it.
 
 ## Next steps
 

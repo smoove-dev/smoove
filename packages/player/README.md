@@ -46,10 +46,18 @@ factory returning one):
 <smoove-player src="https://cdn.example/orbit.js" controls loop></smoove-player>
 ```
 
+Give each video an `aria-label`, so a screen reader can say what it is. For a
+decorative one, use `aria-hidden="true"` and leave `controls` off.
+
+```html
+<smoove-player src="/intro.js" controls aria-label="Meet smoove, a short intro"></smoove-player>
+```
+
 ## No bundler? Use the CDN build
 
 A self-contained build bundles Konva and the core authoring API, registers
-every element, and exposes `window.Smoove`:
+every element, and exposes `window.Smoove`. It leaves the page's own
+`window.Konva` alone:
 
 ```html
 <script type="module" src="https://cdn.jsdelivr.net/npm/@smoove/player/dist/player.global.js"></script>

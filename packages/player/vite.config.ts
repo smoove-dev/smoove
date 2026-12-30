@@ -9,8 +9,8 @@ import dts from "vite-plugin-dts";
  *   Declarations are emitted here via vite-plugin-dts.
  * - `--mode standalone` → self-contained **ESM** (`dist/player.global.js`) for
  *   a `<script type="module">` tag. Everything is bundled (konva, core,
- *   flexily, lit) and the entry also pins `window.Smoove` (core) +
- *   `window.Konva`.
+ *   flexily, lit) and the entry also pins `window.Smoove` (core) and
+ *   `window.SmooveKonva`, plus `window.Konva` when the page has none.
  *
  * Both extract `dist/player.css` (for `<link>` / `?styles.css` import).
  */

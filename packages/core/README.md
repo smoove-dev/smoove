@@ -20,22 +20,32 @@ drawing vocabulary from one place.
 ## Install
 
 ```sh
-pnpm add @smoove/core konva
+pnpm add konva @smoove/core @smoove/player
 ```
 
 `konva` is a peer dependency, so you pin the version. The package is
-ESM-only.
+ESM-only. `@smoove/player` puts a composition on a web page. Leave it out if you
+only render on the server.
 
 ## Quick example
 
+Add the player where the video should go:
+
+```html
+<smoove-player controls autoplay aria-label="A circle crossing the screen" style="aspect-ratio: 4/3"></smoove-player>
+```
+
+Then build the composition and hand it over:
+
 ```ts
+import "@smoove/player";
+import "@smoove/player/styles.css";
 import { Circle, Composition, Easing, interpolate, Sequence } from "@smoove/core";
 
 const comp = new Composition({
   id: "main",
   fps: 30,
   durationInFrames: 300,
-  container: "root",
   width: 800,
   height: 600,
 });
@@ -57,7 +67,8 @@ flash.register((localFrame) => {
   flash.opacity(1 - localFrame / 60);
 });
 
-comp.play();
+// Hand it to the player on your page.
+document.querySelector("smoove-player").composition = comp;
 ```
 
 Chain scenes back-to-back with `Series`, and overlap them with cross-fades,

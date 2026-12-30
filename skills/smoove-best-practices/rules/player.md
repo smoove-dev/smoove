@@ -4,6 +4,12 @@ A framework-agnostic web component (Lit) that plays a `Composition` like an
 HTML5 `<video>`: letterbox-scales to its box, and exposes a Remotion-style
 imperative + event API. Works from plain HTML, React, Vue, Svelte, anything.
 
+Always put a composition on a page with the player. Don't mount it yourself with
+`setContainer` or `container`: that draws at full size however small it is shown,
+and misses new playback features. If the player lacks something, build on its
+methods, events, `player.state` signals, or your own controls inside it. A
+control finds its player with `getPlayerApi(el)`.
+
 ## Set it up
 
 Import once to register the elements, then opt into the default styling
@@ -18,6 +24,15 @@ Give the element a size — it does not size itself to the composition:
 
 ```html
 <smoove-player controls loop style="width: 640px; aspect-ratio: 16/9"></smoove-player>
+```
+
+Give every video an `aria-label`. For decoration, use `aria-hidden="true"` and
+leave `controls` off. Text on the canvas can't be read by a screen reader, so
+anything important has to be on the page too:
+
+```html
+<smoove-player src="/intro.js" controls aria-label="Meet smoove, a short intro"></smoove-player>
+<smoove-player src="/background.js" autoplay loop aria-hidden="true"></smoove-player>
 ```
 
 ## Hand it a composition (two ways)
@@ -52,10 +67,13 @@ assigned `composition` wins over `src`.
 - **Methods:** `play`, `pause`, `toggle`, `stop`, `seekTo(frame)`,
   `stepBy(delta)`, `getCurrentFrame`, `isPlaying`, `setProps(props)`,
   volume/mute, loop, playback-rate, and fullscreen controls, `getScale`.
-- **Events** (bubbling `CustomEvent`): `play`, `pause`, `ended`, `seeked`,
+- **Events** (`CustomEvent`): `play`, `pause`, `ended`, `seeked`,
   `frameupdate`, `timeupdate` (throttled), `ratechange`, `volumechange`,
   `mutechange`, `fullscreenchange`, `scalechange`, `loadstart`, `loaded`,
   `error`. A `loading` attribute reflects while a `src` import is in flight.
+  They bubble, except `frameupdate` and `fullscreenchange`: listen for those on
+  the player itself. In a `fullscreenchange` listener call
+  `player.isFullscreen()`, because the browser's own event has no `detail`.
 
 Push new composition props live with `player.setProps({...})` — it re-renders
 the current frame automatically.
@@ -89,6 +107,9 @@ inline):
 <script type="module" src="https://cdn.jsdelivr.net/npm/@smoove/player/dist/player.global.js"></script>
 ```
 
+The page's own `window.Konva` is left alone. The player's copy is at
+`window.SmooveKonva`.
+
 Same file ships via the `@smoove/player/standalone` export and on unpkg. It is
 ESM-only (`type="module"`), because core uses top-level await.
 
@@ -102,7 +123,7 @@ dim, masked, or behind content — and a `max(100vw,100vh)` cover-square renders
 mostly offscreen pixels on phones. Cap it:
 
 ```html
-<smoove-player src="/bg.js" autoplay loop max-pixel-ratio="1"></smoove-player>
+<smoove-player src="/bg.js" autoplay loop max-pixel-ratio="1" aria-hidden="true"></smoove-player>
 ```
 
 `max-pixel-ratio` bounds the effective pixel ratio (default: the device

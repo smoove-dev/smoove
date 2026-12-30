@@ -47,8 +47,8 @@ import { SOURCE_MODULE, SOURCE_MODULE_CODE, tagSources } from "./source-tags.js"
  * and helpers) and emits real `.js`. Media, image and font imports are emitted
  * as their own hashed files in the assets folder, and the module points at them
  * (or at `compAssetBase`, when set). `@smoove/core` and `konva`
- * stay *external*, rewritten to `window.Smoove` / `window.Konva` — the globals
- * the standalone player pins — so the composition shares the player's single
+ * stay *external*, rewritten to `window.Smoove` / `window.SmooveKonva`, the globals
+ * the standalone player pins, so the composition shares the player's single
  * core/konva instance rather than instantiating a second copy. In dev the query
  * delegates to Vite's `?url` (the dev server already transpiles `.ts` on
  * request), so only the production build changes.
@@ -305,7 +305,13 @@ interface CompiledComposition {
   media: { name: string; contents: Uint8Array }[];
 }
 
-/** What each of Konva's own modules has on `window.Konva`, by the path under `konva/lib/`. */
+/**
+ * The player's Konva, in generated code. `window.Konva` can be the page's own
+ * copy, so it is only for players from before `window.SmooveKonva`.
+ */
+const PLAYER_KONVA = "(window.SmooveKonva ?? window.Konva)";
+
+/** What each of Konva's own modules has on the player's Konva, by the path under `konva/lib/`. */
 const KONVA_MODULES: Record<string, string[]> = {
   Animation: ["Animation"],
   Canvas: ["Canvas"],
@@ -343,7 +349,7 @@ for (const name of [
   KONVA_MODULES[`shapes/${name}`] = [name];
 }
 
-/** The filters, which are on `window.Konva.Filters`. */
+/** The filters, which are on `Konva.Filters`. */
 const KONVA_FILTERS = new Set([
   "Blur",
   "Brighten",
@@ -367,33 +373,33 @@ const KONVA_FILTERS = new Set([
   "Threshold",
 ]);
 
-/** The body of a module that reads `konva/lib/<name>` off `window.Konva`, or null. */
+/** The body of a module that reads `konva/lib/<name>` off the player's Konva, or null. */
 function konvaModule(name: string): string | null {
-  if (name === "index") return "export default window.Konva;";
+  if (name === "index") return `export default ${PLAYER_KONVA};`;
   if (name === "Core" || name === "Global") {
-    return "export const Konva = window.Konva;\nexport default Konva;";
+    return `export const Konva = ${PLAYER_KONVA};\nexport default Konva;`;
   }
   const filter = /^filters\/(.+)$/.exec(name)?.[1];
   if (filter !== undefined) {
     return KONVA_FILTERS.has(filter)
-      ? `export const ${filter} = window.Konva.Filters.${filter};`
+      ? `export const ${filter} = ${PLAYER_KONVA}.Filters.${filter};`
       : null;
   }
   if (!Object.hasOwn(KONVA_MODULES, name)) return null;
   const names = KONVA_MODULES[name] ?? [];
-  return names.map((key) => `export const ${key} = window.Konva.${key};`).join("\n");
+  return names.map((key) => `export const ${key} = ${PLAYER_KONVA}.${key};`).join("\n");
 }
 
 /**
  * Rewrites `@smoove/core` and `konva` to the globals the standalone player pins
- * (`window.Smoove` / `window.Konva`), keeping them out of the bundle so the
+ * (`window.Smoove` / `window.SmooveKonva`), keeping them out of the bundle so the
  * composition shares the player's single core/konva instance. A CommonJS body
- * (`module.exports = window.…`) lets esbuild's interop satisfy default, named
+ * (`module.exports = …`) lets esbuild's interop satisfy default, named
  * and namespace imports alike.
  *
  * smoove packages import single classes (`konva/lib/shapes/Image.js`). Those
- * modules get ES exports instead, so importing a name `window.Konva` doesn't
- * have fails the build. A module with nothing on `window.Konva` fails it too:
+ * modules get ES exports instead, so importing a name the player's Konva
+ * doesn't have fails the build. A module with nothing on it fails too:
  * bundling the real one would load a second Konva next to the player's.
  */
 const smooveGlobals: EsbuildPlugin = {
@@ -404,7 +410,7 @@ const smooveGlobals: EsbuildPlugin = {
       namespace: "smoove-global",
     }));
     build.onLoad({ filter: /.*/, namespace: "smoove-global" }, (a) => ({
-      contents: `module.exports = window.${a.path === "konva" ? "Konva" : "Smoove"};`,
+      contents: `module.exports = ${a.path === "konva" ? PLAYER_KONVA : "window.Smoove"};`,
       loader: "js",
     }));
 
@@ -419,7 +425,7 @@ const smooveGlobals: EsbuildPlugin = {
       return {
         errors: [
           {
-            text: `[smoove] "${a.path}" can't be used in a ?comp-url composition: the player's window.Konva doesn't have it.`,
+            text: `[smoove] "${a.path}" can't be used in a ?comp-url composition: the player's Konva doesn't have it.`,
           },
         ],
       };

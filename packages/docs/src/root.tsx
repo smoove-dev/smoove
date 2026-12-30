@@ -38,7 +38,8 @@ export function Layout({ children }: { children: ReactNode }) {
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <Meta />
         <Links />
-        {/* Registers <smoove-player> + controls and pins window.Smoove / Konva.
+        {/* Registers <smoove-player> + controls and sets window.Smoove and
+            window.SmooveKonva, which the ?comp-url demos read.
             type="module" defers it, so element upgrade happens post-parse. */}
         <script type="module" src={playerScriptUrl} />
         {/* Google Analytics (gtag.js). Production only, so local dev and

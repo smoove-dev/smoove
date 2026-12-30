@@ -15,6 +15,10 @@
  * </script>
  * ```
  */
+
+// biome-ignore assist/source/organizeImports: must stay first, to run before Konva loads
+import { pageKonva } from "./page-konva.js";
+
 import * as Smoove from "@smoove/core";
 import Konva from "konva";
 
@@ -24,13 +28,17 @@ import "./index.js";
 declare global {
   interface Window {
     Smoove: typeof Smoove;
+    /** The player's Konva, whatever `window.Konva` is. */
+    SmooveKonva: typeof Konva;
+    /** The page's own Konva if it had one, otherwise the player's. */
     Konva: typeof Konva;
   }
 }
 
 const g = globalThis as unknown as Window;
 g.Smoove = Smoove;
-g.Konva = Konva;
+g.SmooveKonva = Konva;
+g.Konva = (pageKonva as typeof Konva | undefined) ?? Konva;
 
 // Re-exported so the IIFE global (`window.SmoovePlayer`) carries the
 // player element classes too.
