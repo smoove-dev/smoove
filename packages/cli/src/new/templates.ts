@@ -90,6 +90,8 @@ const comp = new Composition({
   plan: beats,
   // Editable in the studio's props panel (see schema.ts).
   props: { title: ${q(f.title)} },
+  // What the video says and shows, for screen readers. Update it with the copy.
+  transcript: ({ props }) => props.title,
 });
 const p = () => comp.props.get();
 
