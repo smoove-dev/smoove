@@ -17,6 +17,13 @@ import type { TextAlign, TextDirection } from "./types.js";
 /** The displayed text in visual order, one entry per wrapped line. */
 export type BidiLayout = LineMetrics & { ranges: LineRange[]; lines: BidiLine[] };
 
+/** How far a reveal has come: whole lines from the top, then part of the next one. */
+export type Shown = {
+  lines: number;
+  /** What to show of the line after them, in the text's own space. */
+  part: { x: number; y: number; width: number; height: number }[];
+};
+
 /**
  * The `Konva.Text` inside a smoove `Text`: same wrapping, but a line that can
  * change order is placed run by run, from the layout that highlights, reveal
@@ -94,7 +101,25 @@ export class LineText extends KonvaText {
   }
 
   override _sceneFunc(context: Context): void {
-    this.drawLines(context, 0, this.textArr.length);
+    const shown = this.attrs.shown as Shown | undefined;
+    if (!shown) {
+      this.drawLines(context, 0, this.textArr.length);
+      return;
+    }
+    const { lines, part } = shown;
+    if (lines > 0) this.drawLines(context, 0, lines);
+    if (part.length === 0) return;
+    context.save();
+    context.beginPath();
+    for (const r of part) context.rect(r.x, r.y, r.width, r.height);
+    context.clip();
+    this.drawLines(context, lines, lines + 1);
+    context.restore();
+  }
+
+  /** Show only what a reveal has reached, or all of it. */
+  showOnly(shown: Shown | null): void {
+    this.setAttr("shown", shown);
   }
 
   /** Draw the wrapped lines `[from, to)` where they belong, in `fill` if given. */

@@ -154,8 +154,6 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
 
   readonly _kmRole = "leaf" as const;
   private readonly _text: LineText;
-  /** Clipping wrapper around `_text` — reveals a char range without re-wrapping. */
-  private readonly _textClip: Konva.Group;
   private readonly _hl: Konva.Group;
   private readonly _hlText: GlyphWindows;
   private readonly _fade: GlyphWindows;
@@ -211,7 +209,6 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     this._charWord = charWord;
 
     this._hl = new Konva.Group({ listening: false });
-    this._textClip = new Konva.Group({ listening: false });
     // A declarative `font` overrides fontFamily/fontStyle (weight + style live in
     // Konva's fontStyle string). A bare Font uses its preferred face.
     const fontRef: FontFaceRef | null = config.font
@@ -234,13 +231,12 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       wrap: config.wrap ?? "word",
       listening: false,
     });
-    this._textClip.add(this._text);
     this._hlText = new GlyphWindows({ source: this._text });
     this._fade = new GlyphWindows({ source: this._text });
-    // Highlights behind, then glyphs (clipped for reveal), then colored-run
+    // Highlights behind, then glyphs (as far as revealed), then colored-run
     // overlay + fade overlay on top.
     super.add(this._hl);
-    super.add(this._textClip);
+    super.add(this._text);
     super.add(this._hlText as unknown as Konva.Shape);
     super.add(this._fade as unknown as Konva.Shape);
 
@@ -500,7 +496,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     this._noteWrapInputs(note);
     // The reveal only changes the size when it doesn't reserve its height.
     const tw = this.attrs.typewriter as TypewriterConfig | undefined;
-    // Without one, no tick lays the glyphs out to lift the clip it left.
+    // Without one, no tick lays the glyphs out to show what it left hidden.
     note(!!tw);
     note(tw && !(tw.reserveHeight ?? true) ? this._revealCount(this._localFrame) : null);
   }
@@ -743,7 +739,7 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
 
   /**
    * The full text wrapped in its box. Line breaks don't depend on the frame: a
-   * typewriter reveals a char range by CLIPPING, so a word never re-wraps to a
+   * typewriter only hides what it hasn't reached, so a word never re-wraps to a
    * new line as its later letters are typed. So this only runs again when a
    * value it read has changed.
    */
@@ -782,21 +778,58 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     return Math.max(1, vis);
   }
 
-  /** Set the reveal clip on `_textClip` (covers char range [0, end), null = all). */
+  /** Show the glyphs of the char range [0, end), or all of them for null. */
   private _setReveal(geo: Geometry | null, end: number | null): void {
-    const rects = geo && end !== null ? this._stripRects(geo, 0, end) : null;
-    this._textClip.clipFunc(
-      (rects
-        ? (ctx: CanvasRenderingContext2D) => {
-            for (const r of rects) ctx.rect(r.x, r.y, r.width, r.height);
-          }
-        : undefined) as (ctx: CanvasRenderingContext2D) => void,
-    );
+    if (!geo || end === null) {
+      this._text.showOnly(null);
+      return;
+    }
+    const hidden = geo.ranges.findIndex((r) => r.end > end);
+    const lines = hidden < 0 ? geo.ranges.length : hidden;
+    const next = geo.ranges[lines];
+    const part = next ? this._glyphRects(geo, next.start, end) : [];
+    const { x, y } = this._text.position();
+    this._text.showOnly({ lines, part: part.map((r) => ({ ...r, x: r.x - x, y: r.y - y })) });
   }
 
-  /** The full-height strips that show the char range [lo, hi). */
-  private _stripRects(geo: Geometry, lo: number, hi: number): GlyphWindow["rects"] {
-    return this._segmentRects(geo, lo, hi).map((s) => strip(geo, s.li, s.x, s.w));
+  /**
+   * The strips that show the letters [lo, hi), which must be on one line. Letters
+   * reach out of the line height, and out of both ends of the line, so the strips
+   * do too: draw only that line through them, or the lines around it show as well.
+   * Letters also reach into the space beside them, so words meet in its middle.
+   */
+  private _glyphRects(geo: Geometry, lo: number, hi: number): GlyphWindow["rects"] {
+    let before = lo;
+    let after = hi;
+    while (isSpace(geo.chars[before - 1])) before--;
+    while (after > lo && isSpace(geo.chars[after - 1])) after--;
+    const segments = this._segmentRects(geo, lo, hi);
+    const li = segments[0]?.li ?? 0;
+    const line = geo.ranges[li];
+    if (!line || after === lo) return [];
+
+    const lineStart = geo.pad + this._lineOffset(geo, line);
+    const gapBefore = this._segmentRects(geo, Math.max(before, line.start), lo);
+    const gapAfter = this._segmentRects(geo, after, hi);
+    const reach = this._text.fontSize() * 2;
+    const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.5;
+    return segments.map((s) => {
+      const end = s.x + s.w;
+      let left = s.x;
+      let right = end;
+      for (const gap of gapBefore) {
+        if (near(gap.x + gap.w, s.x)) left -= gap.w / 2;
+        else if (near(gap.x, end)) right += gap.w / 2;
+      }
+      for (const gap of gapAfter) {
+        if (near(gap.x + gap.w, end)) right -= gap.w / 2;
+        else if (near(gap.x, s.x)) left += gap.w / 2;
+      }
+      if (near(left, lineStart)) left -= reach;
+      if (near(right, lineStart + line.width)) right += reach;
+      const y = geo.pad + li * geo.lineH - reach;
+      return { x: left, y, width: right - left, height: geo.lineH + reach * 2 };
+    });
   }
 
   // ----- typewriter -------------------------------------------------------
@@ -850,7 +883,8 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     const unitCount = word ? this._wordEnds.length : this._fullChars.length;
     const start = tw.startFrame ?? 0;
     if (tw.durationInFrames && tw.durationInFrames > 0) {
-      return start + (unitIndex / Math.max(1, unitCount)) * tw.durationInFrames;
+      // The frame where `_revealCount` rounds up to it.
+      return start + ((unitIndex + 0.5) / Math.max(1, unitCount)) * tw.durationInFrames;
     }
     const perStep = tw.step ?? 1;
     return start + (unitIndex + 1) / perStep - 1;
@@ -1199,9 +1233,9 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
   // ----- typewriter reveal + fade ----------------------------------------
 
   /**
-   * Reveal `[0, reveal)` by clipping `_text` (no re-wrapping). With fade on, the
-   * solid clip stops at `commit` and the `[commit, reveal)` window is drawn from
-   * the same lines, each unit at its own opacity.
+   * Reveal `[0, reveal)` without wrapping again. With fade on, the solid text
+   * stops at `commit` and the `[commit, reveal)` window is drawn from the same
+   * lines, each unit at its own opacity.
    */
   private _layoutReveal(reveal: number): void {
     const geo = this._geo;
@@ -1209,20 +1243,20 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     const typing = geo !== null && !!tw;
     const fade = tw?.fade;
     const fadeDur = (typeof fade === "object" ? fade.durationInFrames : undefined) ?? 4;
-    // commit = chars whose fade has fully completed → drawn solid (clipped).
+    // commit = chars whose fade has fully completed → drawn solid.
     const commit = typing && fade ? this._revealCount(this._localFrame - fadeDur) : reveal;
     const moved = this._revealInputs.update(({ note }) => {
       note(this._glyphVersion);
       note(typing);
       note(commit);
     });
-    // Not a typewriter: show the whole text, no clip.
+    // Not a typewriter: show the whole text.
     if (moved) this._setReveal(geo, typing ? commit : null);
     const easing = typeof fade === "object" ? fade.easing : undefined;
     this._fade.showWindows(typing ? this._fadeWindows(geo, commit, reveal, fadeDur, easing) : []);
   }
 
-  /** The chars `[lo, hi)` still fading in, one window for each run of equal opacity. */
+  /** The chars `[lo, hi)` still fading in, a window per line for each run of equal opacity. */
   private _fadeWindows(
     geo: Geometry,
     lo: number,
@@ -1239,8 +1273,14 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
       while (end < last && this._unitRevealFrame(end) === appears) end++;
       let opacity = clamp((this._localFrame - appears) / fadeDur, 0, 1);
       if (easing) opacity = Math.min(1, easing(opacity));
-      const rects = opacity > 0 ? this._stripRects(geo, k, end) : [];
-      if (rects.length > 0) windows.push({ rects, ...this._linesUnder(geo, rects), opacity });
+      if (opacity > 0) {
+        geo.ranges.forEach((r, li) => {
+          const from = Math.max(k, r.start);
+          const to = Math.min(end, r.end);
+          const rects = from < to ? this._glyphRects(geo, from, to) : [];
+          if (rects.length > 0) windows.push({ rects, from: li, to: li + 1, opacity });
+        });
+      }
       k = end;
     }
     return windows;
@@ -1320,6 +1360,10 @@ export class Text extends Sized(Konva.Group) implements KMLayoutNode {
     }
     return { x: base + this._charWidth(geo.chars.slice(r.start, localEnd).join("")), y };
   }
+}
+
+function isSpace(char: string | undefined): boolean {
+  return char === " " || char === "\t";
 }
 
 /** Line `li` from `x`, `width` wide and as high as the line. */

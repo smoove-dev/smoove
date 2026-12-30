@@ -319,7 +319,112 @@ describe("a typing Text wraps again when it has to", () => {
   });
 });
 
+describe("typed letters are drawn whole", () => {
+  const TAILS = "gjpqy (jolly) gypsy,\nHÅÉ quay jpg";
+  const cases: Record<string, Partial<TextConfig>> = {
+    "one line": { text: "typing gjpqy", width: 600 },
+    "several lines": { text: TAILS },
+    "tight lines": { text: TAILS, lineHeight: 0.6 },
+    "loose lines": { text: TAILS, lineHeight: 1.6 },
+    "right-to-left": { text: "קוץ ףךן שלום\nלך עץ gjpqy", direction: "rtl" },
+    "letter spacing": { text: TAILS, letterSpacing: 5 },
+    italic: { text: "jiffy off\nfluff", fontStyle: "italic" },
+    justified: { text: LONG, align: "justify", fontSize: 40 },
+  };
+  const base = { fontFamily: "Arial", fontSize: 60, lineHeight: 1, y: 60 };
+  const timings: Record<string, TextConfig["typewriter"]> = {
+    words: { mode: "word", durationInFrames: 20 },
+    letters: { durationInFrames: 20 },
+    "stepped words": { mode: "word", step: 1 },
+    "fading words": { mode: "word", durationInFrames: 20, fade: true },
+    "fading letters": { step: 5, fade: { durationInFrames: 6 } },
+  };
+
+  for (const [name, config] of Object.entries(cases)) {
+    it.each(
+      Object.entries(timings),
+    )(`once typing ends, like text that never typed: ${name}, %s`, (_, typewriter) => {
+      const plain = pixels(mount({ ...base, ...config }), 150);
+      expect(pixels(mount({ ...base, ...config, typewriter }), 150).equals(plain)).toBe(true);
+    });
+  }
+
+  it.each([0.6, 1])("while the line below is still hidden, at line height %s", (lineHeight) => {
+    const typewriter = { mode: "word", step: 1 } as const;
+    // The first frame has typed one word, which is all of the first line.
+    const typing = mount({ ...base, lineHeight, text: "gjpqy\nHÅÉ gjpqy", typewriter });
+    const alone = mount({ ...base, lineHeight, text: "gjpqy" });
+    expect(pixels(typing, 0).equals(pixels(alone, 0))).toBe(true);
+  });
+
+  it.each([
+    ["left-to-right", { text: "gjpqy HHHH" }],
+    ["right-to-left", { text: "ץךףקן שששש", direction: "rtl" as const }],
+  ])("in the middle of a line: %s", (_, config) => {
+    // Both words are as wide as they were, so the first one stands where it will stay.
+    const first = config.text.split(" ")[0] as string;
+    for (const fade of [undefined, { durationInFrames: 10, easing: () => 1 }]) {
+      const typewriter = { mode: "word", step: 0.1, fade } as const;
+      const typing = mount({ ...base, ...config, typewriter });
+      const alone = mount({ ...base, ...config, text: first });
+      // Typed at frame 9, and still fading at 12, though already at full opacity.
+      expect(pixels(typing, 12).equals(pixels(alone, 12))).toBe(true);
+    }
+  });
+
+  it.each([
+    ["left-to-right", "HHH", { text: "HHH jjj" }],
+    ["in other text", "HHH", { text: "HHH jjj שלום" }],
+  ])("without the tail of a letter still to come: %s", (_, first, config) => {
+    // A "j" reaches back into the space before it.
+    for (const fade of [undefined, { durationInFrames: 10, easing: () => 1 }]) {
+      const typewriter = { mode: "word", step: 0.1, fade } as const;
+      const style = { ...base, fontSize: 120, fontStyle: "italic" };
+      const typing = mount({ ...style, ...config, typewriter });
+      const alone = mount({ ...style, text: first });
+      expect(pixels(typing, 12).equals(pixels(alone, 12))).toBe(true);
+      // And once the "j" comes, all of it does, also while it fades.
+      const both = mount({ ...style, text: "HHH jjj" });
+      expect(pixels(typing, 22).equals(pixels(both, 22))).toBe(true);
+    }
+  });
+});
+
 describe("fading words", () => {
+  const opacities = (typewriter: TextConfig["typewriter"], frames: number[]) => {
+    const { comp, seq, text } = mount({ text: "HHHH IIII", typewriter });
+    return frames.map((f) => {
+      comp.setFrame(f);
+      seq.draw();
+      const last = windows(text).at(-1);
+      return last && Number(last.opacity.toFixed(4));
+    });
+  };
+
+  it.each(["word", "letter"] as const)("start from nothing when they appear: %s mode", (mode) => {
+    const units = mode === "word" ? 2 : 9;
+    const durationInFrames = units * 20;
+    const at = (units - 1) * 20 + 10;
+    const typewriter = { mode, durationInFrames, fade: { durationInFrames: 10 } } as const;
+    const got = opacities(typewriter, [at - 1, at, at + 1, at + 5, at + 9, at + 10]);
+    expect(got).toEqual([undefined, undefined, 0.1, 0.5, 0.9, undefined]);
+    // The same with a late start.
+    const late = opacities({ ...typewriter, startFrame: 7 }, [at + 7, at + 8, at + 12]);
+    expect(late).toEqual([undefined, 0.1, 0.5]);
+  });
+
+  it("fade the same with a step", () => {
+    const typewriter = { mode: "word", step: 0.05, fade: { durationInFrames: 10 } } as const;
+    expect(opacities(typewriter, [38, 39, 40, 44, 48, 49])).toEqual([
+      undefined,
+      undefined,
+      0.1,
+      0.5,
+      0.9,
+      undefined,
+    ]);
+  });
+
   it("fade as one, however many pieces a line splits them into", () => {
     // One word to the reveal, three runs to the line: Hebrew, Latin, Hebrew.
     const { comp, text } = mount({
@@ -334,7 +439,7 @@ describe("fading words", () => {
     expect(fading[0]?.rects.reduce((sum, r) => sum + r.width, 0)).toBeGreaterThan(80);
   });
 
-  it("end where the next word starts, also when the letters are kerned", () => {
+  it("end before the next word starts, also when the letters are kerned", () => {
     // Stands in for a kerned font: a pair of a space and a capital sits closer.
     const measure = Konva.Text.prototype.measureSize;
     vi.spyOn(Konva.Text.prototype, "measureSize").mockImplementation(function (
@@ -345,10 +450,10 @@ describe("fading words", () => {
       return { ...m, width: m.width - 7 * (s.match(/ [A-Z]/g)?.length ?? 0) };
     });
     const words = "Meet Anna Today and Anna Again";
-    for (const width of [900, 230]) {
+    for (const boxW of [900, 230]) {
       const { comp, text } = mount({
         text: words,
-        width,
+        width: boxW,
         typewriter: { mode: "word", step: 0.1, fade: { durationInFrames: 9 } },
         highlights: [{ start: 5, end: 10, background: "#ff0" }],
       });
@@ -356,9 +461,11 @@ describe("fading words", () => {
       const line = (text.measure().lines ?? []).find((l) => l.range.start <= 5 && l.range.end > 5);
       const from = line?.range.start ?? 0;
       const inner = text.findOne("Text") as Konva.Text;
-      const to = inner.measureSize(words.slice(from, Math.min(10, line?.range.end ?? 0))).width;
+      const width = (end: number) => inner.measureSize(words.slice(from, end)).width;
+      const to = width(Math.min(10, line?.range.end ?? 0));
       const [rect] = windows(text)[0]?.rects ?? [];
-      expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeCloseTo(to, 5);
+      // In the middle of the space between the words.
+      expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeCloseTo((width(9) + to) / 2, 5);
       const [mark] = marks(text);
       expect((mark?.x() ?? 0) + (mark?.width() ?? 0)).toBeCloseTo(to, 5);
     }
