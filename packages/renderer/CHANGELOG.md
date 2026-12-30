@@ -1,5 +1,15 @@
 # @smoove/renderer
 
+## 0.9.1
+
+### Patch Changes
+
+- [#121](https://github.com/smoove-dev/smoove/pull/121) [`6ae2175`](https://github.com/smoove-dev/smoove/commit/6ae217535a8d0999e58da426a56c6bfcd960f5b6) Thanks [@shemi](https://github.com/shemi)! - Aborting a render now also stops the video decoding it started. Before, every aborted seek kept decoding dozens of frames that nobody needed, so a server that aborted many renders in a row got slower and used more and more memory. The same goes for a video that is destroyed in the middle of a seek.
+
+- Updated dependencies [[`49c661d`](https://github.com/smoove-dev/smoove/commit/49c661d00310c383dc1e35ab896ef2e80169f379)]:
+  - @smoove/core@0.9.1
+  - @smoove/transitions@0.9.1
+
 ## 0.9.0
 
 ### Patch Changes
