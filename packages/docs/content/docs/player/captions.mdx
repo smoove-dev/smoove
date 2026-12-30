@@ -1,0 +1,167 @@
+---
+title: Captions and transcripts
+description: "Write what a composition says and shows, so a screen reader can read it and a viewer without sound can follow it."
+---
+
+A screen reader can't read text on a canvas, and a deaf viewer can't hear a
+voiceover. Write both in your composition, and the player takes care of the
+rest.
+
+```ts
+import { Composition } from "@smoove/core";
+
+const comp = new Composition({
+  id: "intro",
+  fps: 30,
+  durationInFrames: 180,
+  transcript: "Meet smoove. Make videos with code. Install it with npm.",
+  captions: {
+    0: "Meet smoove",
+    60: "Make videos with code",
+    120: "",
+  },
+});
+```
+
+`transcript` is what the whole video says and shows, as text. The player puts it
+on the page where only a screen reader finds it, and it can be read at any time.
+
+`captions` are the spoken words, in time with the video. Each key is a frame, and
+the text shows from that frame until the next key. Empty text clears the screen,
+so in this example nothing shows from frame 120 on.
+
+## Which one to write
+
+A video with text and no speech needs a `transcript`. A video with a voiceover
+needs `captions`. The player uses them as the transcript too, so write a separate
+one only when the picture shows something that nobody says.
+
+Leave `captions` out when your composition already draws the spoken words itself.
+Viewers would see them twice. Write a `transcript` for that video.
+
+For a video that says nothing, such as a moving background, set
+`transcript: ""`. That also tells
+[`smoove agent check`](/docs/coding-agents) that you didn't forget it.
+
+## Writing a transcript
+
+Write the message, not every word on the screen. Leave out decorative text, and
+describe a picture or a chart that matters. Each line becomes a paragraph:
+
+```ts
+transcript: `Sales grew every month this year.
+A bar chart rises from 20 orders in January to 90 in June.
+Thank you for a great half year.`,
+```
+
+## Captions from seconds
+
+Keys are whole frame numbers. If your times are in seconds, multiply by the frame
+rate and round:
+
+```ts
+const fps = 30;
+const captions = {
+  0: "Meet smoove",
+  [Math.round(1.8 * fps)]: "Make videos with code",
+};
+```
+
+## Words that depend on props
+
+Both fields can be a function. It gets the props, the frame rate and the length,
+and it can be async:
+
+```ts
+const comp = new Composition<{ name: string }>({
+  id: "welcome",
+  fps: 30,
+  durationInFrames: 90,
+  props: { name: "Ada" },
+  transcript: ({ props }) => `Welcome, ${props.name}.`,
+  captions: async ({ props, fps }) => {
+    const words = await fetchCaptions(props.name);
+    return Object.fromEntries(words.map((w) => [Math.round(w.start * fps), w.text]));
+  },
+});
+```
+
+The player runs the functions when the composition comes on screen. After
+[new props](/docs/dynamic-props) it runs them again, 300 milliseconds after the
+last change. The old words stay until the new ones are there, and playback goes
+on.
+
+To have the words ready before that, call `warmUp()` yourself. The player then
+uses that result instead of running the functions again:
+
+```ts
+await comp.warmUp();
+player.composition = comp;
+```
+
+Exporting a video never runs these functions.
+
+### When captions are late
+
+Playback waits for the first captions, but at most 5 seconds. After that it
+starts without them, the player sends `error`, and the captions show once they
+arrive. A lower [`maxWaitInSeconds`](/docs/player#loading) on the composition
+shortens this wait too.
+
+If a function fails, the player also sends `error`, and the video plays without
+those words. A slow transcript never holds playback.
+
+## Showing captions
+
+Captions start hidden. The default control bar has a button for them, and the
+`c` key does the same. A composition without captions has no button, and the key
+does nothing.
+
+To show them from the start, add the `captions` attribute:
+
+```html
+<smoove-player src="/intro.js" controls captions></smoove-player>
+```
+
+From code, use `setCaptionsVisible(true)` or `toggleCaptions()`. In your own
+control bar, add `<smoove-player-captions-button>`.
+
+The caption's class is `smoove-player__captions`, and the text is in a `span`
+inside it. This changes its look:
+
+```css
+.smoove-player__captions span {
+  background: #1e1b4b !important;
+  border-radius: 999px !important;
+}
+```
+
+The `!important` is needed because the player sets its own look on the element,
+so that captions are readable without a stylesheet.
+
+## Reading captions aloud
+
+A screen reader doesn't read captions during playback, because it would talk over
+the voiceover. For a video without speech you can turn that on:
+
+```html
+<smoove-player src="/intro.js" controls announce-captions></smoove-player>
+```
+
+This works whether or not the captions show.
+
+## Your own display
+
+To show the words somewhere else, listen to `captionchange` on the player. It
+also fires while captions are hidden, and its text is empty when there is none:
+
+```ts
+player.addEventListener("captionchange", (e) => {
+  subtitle.textContent = e.detail.text;
+});
+```
+
+The current text is also in `player.state.caption`. For the whole list, with the
+first frame of each caption and the first frame without it, read
+`comp.captions.get()`. Leave the `captions` attribute off, so the words don't
+show twice.

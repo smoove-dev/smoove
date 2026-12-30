@@ -55,7 +55,7 @@ smoove agent snap --comp promo --at hook   # one frame as a PNG
 smoove agent sheet --comp promo            # one tile per beat, on one PNG
 smoove agent timeline --comp promo         # beats and sequences, in frames
 smoove agent context                       # what the user marked on the frame
-smoove agent check --comp promo            # purity, layout, motion and style problems
+smoove agent check --comp promo            # purity, layout, motion, style and accessibility problems
 smoove agent seek 90                       # move the user's playhead
 smoove agent stop
 ```

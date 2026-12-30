@@ -12,7 +12,7 @@
 // "konva" anywhere in smoove adds every shape and filter to every app.
 //
 // Needs built packages (`pnpm build`) and Chrome (SMOOVE_BROWSER to name one).
-import { execFile, spawn, spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -27,11 +27,11 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { findChrome, runInChrome } from "./chrome.mjs";
 
 const run = promisify(execFile);
 
 const VITE_MAJORS = [6, 7, 8];
-const TIMEOUT_MS = 30_000;
 const EXPECTED = "ok: flex-end at 270";
 
 const packages = fileURLToPath(new URL("../packages", import.meta.url));
@@ -71,21 +71,6 @@ addEventListener("error", (e) => { document.getElementById("result").textContent
 <script type="module" src="/main.js"></script>
 `;
 
-function findChrome() {
-  const candidates = [
-    process.env.SMOOVE_BROWSER,
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "google-chrome",
-    "google-chrome-stable",
-    "chromium",
-    "chromium-browser",
-  ];
-  for (const bin of candidates) {
-    if (bin && spawnSync(bin, ["--version"], { stdio: "ignore" }).status === 0) return bin;
-  }
-  throw new Error("No Chrome found. Install it, or set SMOOVE_BROWSER.");
-}
-
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
 function serve(dir) {
@@ -105,33 +90,13 @@ function serve(dir) {
 }
 
 /** Load the built app and return what it wrote to `#result`. */
-async function runInChrome(chrome, dist, profile) {
+async function runApp(chrome, dist, profile) {
   const { server, port } = await serve(dist);
   try {
-    const html = await new Promise((resolve, reject) => {
-      const child = spawn(
-        chrome,
-        [
-          "--headless",
-          "--no-sandbox",
-          "--disable-gpu",
-          `--user-data-dir=${profile}`,
-          "--virtual-time-budget=5000",
-          "--dump-dom",
-          `http://127.0.0.1:${port}/`,
-        ],
-        { stdio: ["ignore", "pipe", "ignore"], timeout: TIMEOUT_MS },
-      );
-      let out = "";
-      child.stdout.on("data", (chunk) => {
-        out += chunk;
-      });
-      child.on("error", reject);
-      child.on("close", () => resolve(out));
-    });
-    return /<div id="result">([^<]*)<\/div>/.exec(html)?.[1] ?? "Chrome returned no page";
+    return await runInChrome(chrome, `http://127.0.0.1:${port}/`, profile);
   } finally {
     server.close();
+    server.closeAllConnections();
   }
 }
 
@@ -186,7 +151,7 @@ async function smoke({ name, major, tarballs, main, expected, shapes }, chrome) 
     throw new Error(`the bundle reaches for a Node module:\n${log}`);
   }
   checkKonva(join(app, "dist"), shapes);
-  const result = await runInChrome(chrome, join(app, "dist"), join(app, "chrome"));
+  const result = await runApp(chrome, join(app, "dist"), join(app, "chrome"));
   if (result !== expected) throw new Error(`in Chrome, expected "${expected}", got "${result}"`);
 }
 
@@ -229,6 +194,6 @@ try {
     }
   });
 } finally {
-  rmSync(tmp, { recursive: true, force: true });
+  rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }
 if (failed) process.exit(1);

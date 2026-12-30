@@ -144,6 +144,7 @@ smoove-player-space[grow] {
   opacity: 0.4;
   cursor: default;
 }
+smoove-player-captions-button[on] .smoove-player__btn,
 smoove-player-loop-button[on] .smoove-player__btn {
   color: #15cda8;
 }

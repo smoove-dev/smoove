@@ -178,6 +178,15 @@ silences, reframing 16:9 to 9:16, covering the speaker with a graphic) has
 its own section, and long recordings have their own workflow (see "Long
 footage and research" below). Details: [rules/media.md](rules/media.md).
 
+## Transcript and captions
+
+A screen reader can't read the canvas, so every video that shows text or
+speaks gets its words as a field on the `Composition`: `transcript` for what
+the video says and shows, or `captions` for spoken words by frame
+(`{ 0: "Meet smoove", 60: "" }`). Leave `captions` out when the video draws the
+spoken words itself, and use `transcript: ""` when there is nothing to read.
+Details: [rules/transcript.md](rules/transcript.md).
+
 ## Performance
 
 An animated scene is a full-canvas repaint every frame. **Never `shadowBlur`
@@ -328,6 +337,7 @@ seq.register((frame) => {
 [shapes](rules/shapes.md) · [media](rules/media.md) ·
 [performance](rules/performance.md) · [testing](rules/testing.md) ·
 [footage](rules/footage.md) · [captions](rules/captions.md) ·
+[transcript](rules/transcript.md) ·
 [research](rules/research.md) ·
 [transitions](rules/transitions.md) (optional) · [fonts](rules/fonts.md)
 (optional)

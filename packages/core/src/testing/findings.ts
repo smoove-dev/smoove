@@ -6,7 +6,15 @@ import { measure } from "../layout/measure.js";
 export type Severity = "error" | "warning";
 
 /** The part of a check code before the slash. */
-export type CheckGroup = "purity" | "lint" | "layout" | "intent" | "motion" | "style" | "allow";
+export type CheckGroup =
+  | "purity"
+  | "lint"
+  | "layout"
+  | "intent"
+  | "motion"
+  | "style"
+  | "a11y"
+  | "allow";
 
 /** Every finding's stable code. */
 export type CheckCode =
@@ -34,6 +42,7 @@ export type CheckCode =
   | "style/fallback-font"
   | "style/near-duplicate"
   | "style/font-families"
+  | "a11y/no-transcript"
   | "allow/no-match";
 
 export interface Box {
@@ -150,7 +159,8 @@ export function typeOf(node: Konva.Node): string {
   return name.length > 2 ? name : node.getClassName();
 }
 
-function textOf(node: Konva.Node): string | undefined {
+/** All the text a node holds, or undefined when it isn't a text node. */
+export function fullTextOf(node: Konva.Node): string | undefined {
   const n = node as Konva.Node & { getText?: () => unknown; text?: () => unknown };
   const raw =
     typeof n.getText === "function"
@@ -158,8 +168,11 @@ function textOf(node: Konva.Node): string | undefined {
       : typeof n.text === "function"
         ? n.text()
         : undefined;
-  if (typeof raw !== "string") return undefined;
-  return raw.length > FINDING_TEXT_MAX ? raw.slice(0, FINDING_TEXT_MAX) : raw;
+  return typeof raw === "string" ? raw : undefined;
+}
+
+function textOf(node: Konva.Node): string | undefined {
+  return fullTextOf(node)?.slice(0, FINDING_TEXT_MAX);
 }
 
 /** Named ancestors up to the layer, outermost first. */

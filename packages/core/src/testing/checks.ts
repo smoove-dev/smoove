@@ -2,6 +2,7 @@ import type Konva from "konva";
 import type { Composition } from "../engine/composition.js";
 import type { Marker, MarkerPoint } from "../engine/marker.js";
 import { measure } from "../layout/measure.js";
+import { shownText } from "./a11y.js";
 import { contrastSweep } from "./contrast.js";
 import {
   type Box,
@@ -152,7 +153,9 @@ export interface CheckReport {
   colorsInUse: string[];
 }
 
-const ALL_GROUPS: CheckGroup[] = ["purity", "layout", "intent", "motion", "style", "allow"];
+const ALL_GROUPS: CheckGroup[] = ["purity", "layout", "intent", "motion", "style", "a11y", "allow"];
+/** The message names this many texts. The details have all of them. */
+const MAX_LISTED_TEXTS = 30;
 const UNALLOWABLE = new Set<CheckCode>(["purity/seek-mismatch", "purity/layout-child-position"]);
 
 function frameOf(comp: Composition, at: CheckAt): number {
@@ -239,6 +242,12 @@ function messageFor(code: CheckCode, d: Record<string, unknown> = {}, fps = 30):
       return `${String(d.color)} is almost ${String(d.near)}. Pick one, or declare a palette.`;
     case "style/font-families":
       return `More than two font families are in use: ${(d.families as string[] | undefined)?.join(", ") ?? ""}.`;
+    case "a11y/no-transcript": {
+      const text = d.text as string[];
+      const listed = text.slice(0, MAX_LISTED_TEXTS).map((t) => `"${t}"`);
+      const more = text.length - listed.length;
+      return `This video shows text but has no transcript, so a screen reader can't tell what it says. Write one in the composition's transcript field: keep the message, leave out decorative words, and describe pictures and charts that matter. For spoken words, use captions. If there is nothing to read, set transcript: "". Text it shows: ${listed.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
+    }
     case "allow/no-match":
       return `The allow entry for ${String(d.select)} matches no node. Remove it, or fix its selector.`;
     default:
@@ -534,6 +543,25 @@ export async function runChecks(
           node: null,
           frames: [r],
           beats: beatsIn([r], beats),
+          source: null,
+          details,
+        });
+      }
+    }
+    if (groups.has("a11y") && !comp._kmHasWords) {
+      const text = shownText(ctx);
+      if (text.length > 0) {
+        const code: CheckCode = "a11y/no-transcript";
+        const details = { text };
+        findings.push({
+          code,
+          severity: severityOf(code, false),
+          held: false,
+          message: messageFor(code, details),
+          composition: comp.id(),
+          node: null,
+          frames: [],
+          beats: [],
           source: null,
           details,
         });

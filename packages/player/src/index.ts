@@ -9,10 +9,12 @@ import "./play-toggle-button.js";
 import "./item-buttons.js";
 import "./sound-control.js";
 import "./time.js";
+import "./captions-button.js";
 import "./loop-button.js";
 import "./fullscreen-button.js";
 import "./progress.js";
 
+export { SmoovePlayerCaptionsButton } from "./captions-button.js";
 // Layout containers
 export {
   SmoovePlayerControls,
@@ -25,6 +27,7 @@ export { getPlayerApi, playerContext } from "./context.js";
 export { createDefaultControls } from "./default-controls.js";
 // Event detail payloads
 export type {
+  CaptionChangeDetail,
   FrameUpdateDetail,
   FullscreenChangeDetail,
   ItemChangeDetail,

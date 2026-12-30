@@ -27,6 +27,10 @@ const PATHS: Record<string, TemplateResult> = {
       <path d="M4 8v4h2.5L11 15.5v-11L6.5 8z" fill="currentColor" stroke="none" />
       <path d="M13.5 8l3 4M16.5 8l-3 4" />
     </g>`,
+  captions: svg`<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2.5" y="4.5" width="14" height="11" rx="2" />
+      <path d="M8.4 8.8a1.7 1.7 0 100 2.4M13.6 8.8a1.7 1.7 0 100 2.4" />
+    </g>`,
   loop: svg`<g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 8V7.5A2.5 2.5 0 016.5 5H12" />
       <path d="M10.5 3l2 2-2 2" />

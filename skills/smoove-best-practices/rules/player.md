@@ -27,13 +27,37 @@ Give the element a size — it does not size itself to the composition:
 ```
 
 Give every video an `aria-label`. For decoration, use `aria-hidden="true"` and
-leave `controls` off. Text on the canvas can't be read by a screen reader, so
-anything important has to be on the page too:
+leave `controls` off:
 
 ```html
 <smoove-player src="/intro.js" controls aria-label="Meet smoove, a short intro"></smoove-player>
 <smoove-player src="/background.js" autoplay loop aria-hidden="true"></smoove-player>
 ```
+
+Text on the canvas can't be read by a screen reader. Write the words in the
+composition, and the player offers them: `transcript` for what the video says and
+shows, `captions` for speech, with frames as keys.
+
+```ts
+new Composition({
+  id: "intro", fps: 30, durationInFrames: 180,
+  transcript: "Meet smoove. Make videos with code.",
+  captions: { 0: "Meet smoove", 60: "Make videos with code", 120: "" },
+});
+```
+
+- Without a `transcript`, the captions are the transcript. `transcript: ""` says
+  there is nothing to read.
+- Captions start hidden. The default bar has a button, `c` toggles them, and the
+  `captions` attribute shows them from the start.
+- Don't use `captions` when the video draws the spoken words itself.
+- `announce-captions` has a screen reader read captions during playback. Use it
+  only for a video without speech.
+- Either field can be a function of `{ props, fps, durationInFrames }`, async or
+  not. The player runs it when the composition comes on screen and after new
+  props. `await comp.warmUp()` runs it earlier. Exports never run it.
+- For your own display, listen to `captionchange` on the player and leave the
+  `captions` attribute off.
 
 ## Hand it a composition (two ways)
 
@@ -88,19 +112,20 @@ player.addEventListener("itemchange", (e) => highlight(e.detail.index));
 - **Attributes:** `src`, `controls`, `loop`, `autoplay`, `muted`, `volume`,
   `playbackrate`, `initialframe`, `max-pixel-ratio`, `no-click-to-play`,
   `no-space-key`, `no-keyboard`, `double-click-fullscreen`, `no-auto-advance`,
-  `prepare-ahead`.
+  `prepare-ahead`, `captions`, `announce-captions`.
 - **Methods:** `play`, `pause`, `toggle`, `stop`, `seekTo(frame)`,
   `stepBy(delta)`, `getCurrentFrame`, `isPlaying`, `setProps(props)`,
-  `next`, `previous`, `goTo(index)`, volume/mute, loop, playback-rate, and fullscreen controls, `getScale`.
+  `next`, `previous`, `goTo(index)`, `setCaptionsVisible(bool)`, `toggleCaptions`, volume/mute, loop, playback-rate, and fullscreen controls, `getScale`.
 - **Events** (`CustomEvent`): `waiting`, `canplay`, `play`, `pause`, `ended`, `seeked`,
-  `itemchange`, `itemended`, `frameupdate`, `timeupdate` (throttled), `ratechange`, `volumechange`,
+  `itemchange`, `itemended`, `frameupdate`, `timeupdate` (throttled), `captionchange`, `ratechange`, `volumechange`,
   `mutechange`, `fullscreenchange`, `scalechange`, `loadstart`, `loaded`,
   `error`. A `loading` attribute reflects while a `src` import is in flight.
-  They bubble, except `frameupdate`, `fullscreenchange`, `waiting` and
-  `canplay`: listen for those on the player itself. In a `fullscreenchange` listener call
+  They bubble, except `frameupdate`, `captionchange`, `fullscreenchange`,
+  `waiting` and `canplay`: listen for those on the player itself. In a `fullscreenchange` listener call
   `player.isFullscreen()`, because the browser's own event has no `detail`.
 
-- **Loading:** `play()` and `autoplay` wait for fonts, images and videos. Show a
+- **Loading:** `play()` and `autoplay` wait for fonts, images and videos,
+  and up to 5 seconds for captions that a function loads. Show a
   spinner on `waiting` and hide it on `canplay`, which fires at least once per
   composition. Add the listeners before setting `composition`. For custom
   controls, `state.buffering` says files are loading and `state.playPending` says

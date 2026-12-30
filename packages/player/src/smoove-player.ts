@@ -1,10 +1,13 @@
 import type { Composition } from "@smoove/core";
+import { CaptionLoader } from "./caption-loader.js";
+import { captionAt, transcriptLines, wordsOf } from "./captions.js";
 import { createDefaultControls } from "./default-controls.js";
 import type { PlayerApi, PlayerState } from "./player-api.js";
 import { Playlist, type PlaylistHost, type PlaylistSource } from "./playlist.js";
 import { absoluteUrl, importComposition } from "./resolve.js";
 import { createSignal } from "./signal.js";
 import { StageBox } from "./stage-box.js";
+import { VISUALLY_HIDDEN, WordsView } from "./words-view.js";
 
 const TIMEUPDATE_INTERVAL_MS = 250;
 /** Idle delay before the control bar auto-hides during playback (YouTube-style). */
@@ -44,6 +47,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
       "always-show-controls",
       "aria-hidden",
       "prepare-ahead",
+      "captions",
+      "announce-captions",
     ];
   }
 
@@ -61,6 +66,9 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   private readonly _playPending = createSignal(false);
   private readonly _index = createSignal(-1);
   private readonly _count = createSignal(0);
+  private readonly _caption = createSignal("");
+  private readonly _captionsVisible = createSignal(false);
+  private readonly _captionsAvailable = createSignal(false);
 
   readonly state: PlayerState = {
     frame: this._frame,
@@ -76,6 +84,9 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     playPending: this._playPending,
     index: this._index,
     count: this._count,
+    caption: this._caption,
+    captionsVisible: this._captionsVisible,
+    captionsAvailable: this._captionsAvailable,
   };
 
   private _comp: Composition | null = null;
@@ -89,6 +100,15 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   // The last of the two events sent for this composition, so neither repeats.
   private _loadEvent: "waiting" | "canplay" | null = null;
   private _lastTimeupdate = 0;
+
+  // --- captions and transcript -------------------------------------------------
+  private _words: WordsView | null = null;
+  /** The text of the last `captionchange`. */
+  private _sentCaption = "";
+  private readonly _captionLoader = new CaptionLoader((error) => {
+    const index = this._index.get();
+    this._emit("error", this._fromList && index >= 0 ? { error, index } : { error });
+  });
 
   // --- playlist --------------------------------------------------------------
   private readonly _playlist = new Playlist<StageBox>(this._createPlaylistHost());
@@ -141,11 +161,15 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     // Halt the outgoing composition so it stops ticking + playing audio in the
     // background — it's a long-lived instance the consumer may reuse, so we
     // reset it to a clean stopped state (frame 0) rather than leave it running.
-    this._comp?.stop();
+    this.stop();
     this._unbind();
     this._comp = c ?? null;
     owned?.destroy();
     if (this.isConnected && this._comp) this._mount();
+    else {
+      this._syncWords(null);
+      this._sendCaption();
+    }
   }
 
   get playlist(): readonly PlaylistSource[] {
@@ -313,6 +337,11 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     this._playing.set(false);
     this._prevPlaying = false;
 
+    this._words?.remove();
+    this._words = null;
+    this._syncWords(null);
+    this._sentCaption = "";
+
     // Drop the injected chrome so a reconnect rebuilds a fresh stage.
     this._stage?.remove();
     this._stage = null;
@@ -360,6 +389,10 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     // Visibility-only attribute — recompute without needing a mounted composition.
     if (name === "always-show-controls") {
       this._syncControlsVisibility();
+      return;
+    }
+    if (name === "captions" || name === "announce-captions") {
+      this._presentCaption();
       return;
     }
     if (name === "aria-hidden") {
@@ -416,6 +449,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     stage.style.cssText = "position:absolute;inset:0;overflow:hidden";
     this.insertBefore(stage, this.firstChild);
     this._stage = stage;
+    this._words = new WordsView(stage);
+    this._presentCaption();
     // The playlist knows the box of the current composition, so a player that
     // comes back keeps it.
     if (this._box) this._box.attach(stage);
@@ -445,12 +480,16 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     this._prevPlaying = comp.isPlaying.get();
     this._loadEvent = null;
 
+    // Before listening to it: `_syncBuffering` reports the wait, at the right moment.
+    this._captionLoader.start(comp);
+    this._syncWords(comp);
     this._bind(comp);
 
     // Load at the start (or an explicit `initialframe`) — a reused composition
     // instance may carry a playhead from a previous mount.
     comp.setFrame(this._fromList ? 0 : this.initialFrame);
     comp.refresh();
+    this._sendCaption();
     this._layout();
     this._syncControlsVisibility();
     // Loading may have started, or ended, before the player got the composition.
@@ -509,6 +548,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
       }),
       comp.frame.subscribe((frame) => {
         this._frame.set(frame);
+        this._syncCaption(comp);
+        this._sendCaption();
         this._emit("frameupdate", { frame }, false);
         const t = now();
         const last = comp.durationInFrames.get() - 1;
@@ -548,6 +589,11 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
         }
         this._prevPlaying = playing;
       }),
+      wordsOf(comp).captions.subscribe(() => {
+        this._syncWords(comp);
+        this._sendCaption();
+      }),
+      wordsOf(comp).transcript.subscribe(() => this._syncWords(comp)),
       comp.durationInFrames.subscribe((d) => this._duration.set(d)),
       comp.loop.subscribe((l) => {
         if (!this._listLoops()) this._loop.set(l);
@@ -570,8 +616,41 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   private _unbind(): void {
     for (const u of this._unsubs) u();
     this._unsubs = [];
+    this._captionLoader.stop();
     this._buffering.set(false);
     this._playPending.set(false);
+  }
+
+  // --- captions and transcript -------------------------------------------------
+  /** Bring the words on the page in line with the composition. */
+  private _syncWords(comp: Composition | null): void {
+    const words = comp && wordsOf(comp);
+    const captions = words?.captions.get() ?? [];
+    this._captionsAvailable.set(captions.length > 0);
+    this._words?.setTranscript(transcriptLines(words?.transcript.get() ?? null, captions));
+    this._syncCaption(comp);
+  }
+
+  private _syncCaption(comp: Composition | null): void {
+    this._caption.set(comp ? captionAt(wordsOf(comp).captions.get(), comp.frame.get()) : "");
+    this._presentCaption();
+  }
+
+  /** Show the caption, and have it read aloud, as the attributes say. */
+  private _presentCaption(): void {
+    const visible = this.hasAttribute("captions");
+    this._captionsVisible.set(visible);
+    const text = this._caption.get();
+    this._words?.setCaption(visible ? text : null);
+    this._words?.announce(this.hasAttribute("announce-captions") ? text : null);
+  }
+
+  /** Tell the page when the text is another one than it knows. */
+  private _sendCaption(): void {
+    const text = this._caption.get();
+    if (text === this._sentCaption) return;
+    this._sentCaption = text;
+    this._emit("captionchange", { text, frame: this.getCurrentFrame() }, false);
   }
 
   // --- playlist --------------------------------------------------------------
@@ -654,6 +733,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
       comp.setFrame(frame);
       comp.refresh();
       box.layout(comp, ...this._space());
+      void wordsOf(comp).warmUp();
     } catch (error) {
       if (!current) {
         this._boxes.delete(box);
@@ -705,6 +785,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
 
     this._syncList();
     this._seedState(comp);
+    this._captionLoader.start(comp);
+    this._syncWords(comp);
     this._bind(comp);
     this._layout();
     if (this._status) {
@@ -715,6 +797,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     const isCurrent = (): boolean => this._comp === comp && this._index.get() === index;
     this._emit("itemchange", { index, previousIndex, composition: comp });
     // A listener may have moved on, or paused.
+    if (isCurrent()) this._sendCaption();
     if (isCurrent()) this._syncBuffering(comp);
     if (isCurrent() && this._between && !this._holding) {
       this._between = false;
@@ -899,8 +982,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     const status = document.createElement("div");
     status.setAttribute("role", "status");
     status.className = "smoove-player__status";
-    status.style.cssText =
-      "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
+    status.style.cssText = `${VISUALLY_HIDDEN};white-space:nowrap`;
     this.appendChild(status);
     this._status = status;
   }
@@ -949,11 +1031,22 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
       this._scale.set(scale);
       this._emit("scalechange", { scale });
     }
+    this._words?.layout(this.clientHeight, this._barHeight());
   }
 
   /** A prepared composition can be shown at any time, so it never waits for its draw. */
   private _layoutHidden(box: StageBox, comp: Composition): void {
     if (box.layout(comp, ...this._space())?.repainted) drawNow(comp);
+  }
+
+  /**
+   * How much of the bottom the control bar takes, also while it is faded out, so
+   * that captions don't jump. A bar somewhere else is not in their way.
+   */
+  private _barHeight(): number {
+    const bar = this.querySelector<HTMLElement>(":scope > smoove-player-controls");
+    if (!bar || bar.offsetTop < this.clientHeight / 2) return 0;
+    return this.clientHeight - bar.offsetTop;
   }
 
   private _space(): [width: number, height: number, maxPixelRatio: number] {
@@ -1032,6 +1125,13 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
           this._afterItemButton();
         }
         break;
+      case "c":
+      case "C":
+        // Not when someone copies text.
+        if (this._captionsAvailable.get() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          this.toggleCaptions();
+        }
+        break;
       case "l":
       case "L":
         this.toggleLoop();
@@ -1052,6 +1152,10 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     } else if (existingDefault) {
       existingDefault.remove();
     }
+    // Its buttons render a moment later, and captions stay above it.
+    const bar = this.querySelector(":scope > smoove-player-controls");
+    if (bar) this._resizeObserver?.observe(bar);
+    this._words?.layout(this.clientHeight, this._barHeight());
     this._syncControlsVisibility();
   }
 
@@ -1188,7 +1292,10 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
       this._stopped("pause");
       return;
     }
+    // A switched composition can wait for its captions while the viewer plays on.
+    const plays = this._prevPlaying && this._playPending.get();
     this._comp?.pause();
+    if (plays) this._stopped("pause");
   }
 
   toggle(): void {
@@ -1197,7 +1304,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
 
   stop(): void {
-    if (this._holding || this._between) this.pause();
+    if (this._holding || this._between || this._playPending.get()) this.pause();
     this._atEnd = false;
     this._comp?.stop();
   }
@@ -1283,6 +1390,14 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   isLooping(): boolean {
     if (this._listLoops()) return this.loop;
     return this._comp?.loop.get() ?? this._loop.get();
+  }
+
+  setCaptionsVisible(visible: boolean): void {
+    this.toggleAttribute("captions", visible);
+  }
+
+  toggleCaptions(): void {
+    this.setCaptionsVisible(!this._captionsVisible.get());
   }
 
   setPlaybackRate(rate: number): void {

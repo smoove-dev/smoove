@@ -2,8 +2,8 @@ import type { Composition } from "@smoove/core";
 
 /**
  * Detail payloads for the DOM `CustomEvent`s dispatched by `<smoove-player>`.
- * Events bubble and are composed, except `frameupdate` and `fullscreenchange`,
- * which are only sent to the player itself. Subscribe with
+ * Events bubble and are composed, except `frameupdate`, `captionchange` and
+ * `fullscreenchange`, which are only sent to the player itself. Subscribe with
  * `player.addEventListener("frameupdate", (e) => e.detail.frame)`.
  */
 
@@ -27,6 +27,13 @@ export interface SeekedDetail {
 
 /** `play` / `pause` / `ended`. */
 export interface PlayPauseDetail {
+  frame: number;
+}
+
+/** `captionchange` — another caption, or none. Also sent while captions are hidden. */
+export interface CaptionChangeDetail {
+  /** "" when there is no caption at this frame. */
+  text: string;
   frame: number;
 }
 
@@ -59,7 +66,10 @@ export interface ScaleChangeDetail {
   scale: number;
 }
 
-/** `error` — an exception thrown while mounting, starting playback, or loading `src` or a playlist. */
+/**
+ * `error` — an exception thrown while mounting, starting playback, or loading `src` or a
+ * playlist, or captions or a transcript that failed or came too late.
+ */
 export interface PlayerErrorDetail {
   error: unknown;
   /** The place of the composition in the playlist, when it comes from one. */
@@ -98,6 +108,7 @@ export interface SmoovePlayerEventMap {
   seeked: CustomEvent<SeekedDetail>;
   frameupdate: CustomEvent<FrameUpdateDetail>;
   timeupdate: CustomEvent<TimeUpdateDetail>;
+  captionchange: CustomEvent<CaptionChangeDetail>;
   ratechange: CustomEvent<RateChangeDetail>;
   volumechange: CustomEvent<VolumeChangeDetail>;
   mutechange: CustomEvent<MuteChangeDetail>;

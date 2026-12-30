@@ -36,6 +36,7 @@ export {
   findComposition,
   findSequence,
 } from "./engine/ancestry.js";
+export type { Caption, CaptionMap, WarmUpInfo } from "./engine/captions.js";
 export { Clip, type ClipOptions, isClip } from "./engine/clip.js";
 export {
   type AssetOptions,
