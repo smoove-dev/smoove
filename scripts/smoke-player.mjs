@@ -162,6 +162,8 @@ const PAGES = [
   },
   {
     // 375 CSS pixels at a pixel ratio of 3, not the composition's 1280 times 3.
+    // Read right away: the player sizes the canvas when it gets a composition, and
+    // waiting for an animation frame can hang on Linux.
     name: "draws at its displayed size",
     body: `
       <div style="width: 375px">
@@ -170,7 +172,6 @@ const PAGES = [
     `,
     test: `
       document.querySelector("smoove-player").composition = makeComp();
-      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
       const { width } = document.querySelector("smoove-player canvas");
       equal(Math.abs(width - 1125) <= 2, true, "canvas is " + width + " pixels wide, close to 1125");
     `,
