@@ -6,6 +6,7 @@ import "./smoove-player.js";
 import "./containers.js";
 import "./play-button.js";
 import "./play-toggle-button.js";
+import "./item-buttons.js";
 import "./sound-control.js";
 import "./time.js";
 import "./loop-button.js";
@@ -26,6 +27,8 @@ export { createDefaultControls } from "./default-controls.js";
 export type {
   FrameUpdateDetail,
   FullscreenChangeDetail,
+  ItemChangeDetail,
+  ItemEndedDetail,
   LoadedDetail,
   LoadStartDetail,
   MuteChangeDetail,
@@ -39,11 +42,13 @@ export type {
   VolumeChangeDetail,
 } from "./events.js";
 export { SmoovePlayerFullscreenButton } from "./fullscreen-button.js";
+export { SmoovePlayerNextButton, SmoovePlayerPreviousButton } from "./item-buttons.js";
 export { SmoovePlayerLoopButton } from "./loop-button.js";
 // Controls
 export { SmoovePlayerPlayButton } from "./play-button.js";
 export { SmoovePlayerPlayToggleButton } from "./play-toggle-button.js";
 export type { PlayerApi, PlayerState } from "./player-api.js";
+export type { PlaylistSource } from "./playlist.js";
 export { SmoovePlayerProgress } from "./progress.js";
 // Host
 export { SmoovePlayer } from "./smoove-player.js";

@@ -1,49 +1,23 @@
 import type { Composition } from "@smoove/core";
 import { createDefaultControls } from "./default-controls.js";
 import type { PlayerApi, PlayerState } from "./player-api.js";
+import { Playlist, type PlaylistHost, type PlaylistSource } from "./playlist.js";
+import { absoluteUrl, importComposition } from "./resolve.js";
 import { createSignal } from "./signal.js";
+import { StageBox } from "./stage-box.js";
 
 const TIMEUPDATE_INTERVAL_MS = 250;
 /** Idle delay before the control bar auto-hides during playback (YouTube-style). */
 const CONTROLS_HIDE_DELAY_MS = 3000;
+/** Where the browser has no idle callback, prepare the next composition after this long. */
+const IDLE_FALLBACK_MS = 50;
+/** The longest preparing waits for the browser to be idle. */
+const IDLE_TIMEOUT_MS = 1000;
 const now = (): number => (typeof performance?.now === "function" ? performance.now() : Date.now());
 
-/**
- * Duck-typed `Composition` check — avoids a runtime dependency on `core`
- * (it stays a type-only import). A Composition is a `Konva.Stage`
- * (`setContainer`) that also exposes the engine's `refresh()`.
- */
-function isComposition(v: unknown): v is Composition {
-  return (
-    typeof v === "object" &&
-    v !== null &&
-    typeof (v as { setContainer?: unknown }).setContainer === "function" &&
-    typeof (v as { refresh?: unknown }).refresh === "function"
-  );
-}
-
-/**
- * Resolve a remote module's default export to a live {@link Composition},
- * unwrapping factories (sync/async) and `{ default }` nesting along the way.
- */
-async function resolveComposition(input: unknown): Promise<Composition> {
-  let value: unknown = input;
-  for (let i = 0; i < 5; i++) {
-    value = await value;
-    if (isComposition(value)) return value;
-    if (typeof value === "function") {
-      value = (value as () => unknown)();
-      continue;
-    }
-    if (typeof value === "object" && value !== null && "default" in value) {
-      value = (value as { default: unknown }).default;
-      continue;
-    }
-    break;
-  }
-  throw new Error(
-    "[smoove] remote src did not resolve to a Composition — expected a default export of a Composition or a factory returning one",
-  );
+/** Draw the current frame right away. `batchDraw` leaves a canvas empty for one frame. */
+function drawNow(comp: Composition): void {
+  for (const layer of comp.getLayers()) if (layer.visible()) layer.draw();
 }
 
 /**
@@ -69,6 +43,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
       "src",
       "always-show-controls",
       "aria-hidden",
+      "prepare-ahead",
     ];
   }
 
@@ -84,6 +59,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   private readonly _scale = createSignal(1);
   private readonly _buffering = createSignal(false);
   private readonly _playPending = createSignal(false);
+  private readonly _index = createSignal(-1);
+  private readonly _count = createSignal(0);
 
   readonly state: PlayerState = {
     frame: this._frame,
@@ -97,6 +74,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     scale: this._scale,
     buffering: this._buffering,
     playPending: this._playPending,
+    index: this._index,
+    count: this._count,
   };
 
   private _comp: Composition | null = null;
@@ -111,6 +90,27 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   private _loadEvent: "waiting" | "canplay" | null = null;
   private _lastTimeupdate = 0;
 
+  // --- playlist --------------------------------------------------------------
+  private readonly _playlist = new Playlist<StageBox>(this._createPlaylistHost());
+  /** The compositions in a box, on screen or prepared. */
+  private readonly _boxes = new Map<StageBox, Composition>();
+  /** The current composition came from the playlist, which also releases it. */
+  private _fromList = false;
+  /** The current composition was built for a playlist that has ended, so we destroy it. */
+  private _owned: Composition | null = null;
+  /** The current picture stays until the next composition is ready. */
+  private _holding = false;
+  /** Between two compositions: playing for the viewer, but no clock runs. */
+  private _between = false;
+  private _lastFrameRaf = 0;
+  /** The current composition played to its end. */
+  private _atEnd = false;
+  /** What the page or the viewer set while no composition was there. */
+  private _chosen: { volume?: number; muted?: boolean; rate?: number } = {};
+  /** The viewer asked for the switch, so a screen reader hears where it went. */
+  private _viewerMoved = false;
+  private _status: HTMLElement | null = null;
+
   // --- controls auto-hide state ----------------------------------------------
   // `_active` is set by recent pointer/keyboard activity and cleared by the idle
   // timer; the bar only auto-hides while playing and none of the "keep shown"
@@ -122,12 +122,10 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   private _idleTimer = 0;
 
   private _stage: HTMLDivElement | null = null;
-  private _scaleEl: HTMLDivElement | null = null;
-  private _canvasEl: HTMLDivElement | null = null;
+  /** Where the current composition is drawn. */
+  private _box: StageBox | null = null;
   private _resizeObserver: ResizeObserver | null = null;
   private _mutationObserver: MutationObserver | null = null;
-  // Last pixelRatio pushed onto the composition's layer canvases (0 = none yet).
-  private _appliedPixelRatio = 0;
 
   // --- public reactive accessors (PlayerApi) ---------------------------------
   get composition(): Composition | null {
@@ -136,15 +134,54 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   set composition(c: Composition | null) {
     // An explicit assignment wins over any in-flight `src` load — invalidate it.
     this._loadSeq++;
+    this._endPlaylist();
+    const owned = this._owned;
+    this._owned = null;
     if (c === this._comp) return;
     // Halt the outgoing composition so it stops ticking + playing audio in the
     // background — it's a long-lived instance the consumer may reuse, so we
     // reset it to a clean stopped state (frame 0) rather than leave it running.
     this._comp?.stop();
     this._unbind();
-    this._appliedPixelRatio = 0;
     this._comp = c ?? null;
+    owned?.destroy();
     if (this.isConnected && this._comp) this._mount();
+  }
+
+  get playlist(): readonly PlaylistSource[] {
+    return this._playlist.sources;
+  }
+  /**
+   * The compositions to play in a row, as functions that build one, module URLs
+   * or compositions. A new list doesn't disturb the current composition when it
+   * is still in there. An empty list or `null` empties the player.
+   */
+  set playlist(sources: readonly PlaylistSource[] | null) {
+    this._loadSeq++;
+    this.toggleAttribute("loading", false);
+    if (!sources || sources.length === 0) {
+      this.composition = null;
+      this._box?.clear();
+      return;
+    }
+    this._count.set(sources.length);
+    this._playlist.set(sources);
+    this._syncList();
+    if (!this.isConnected) return;
+    this._ensureStatus();
+    this._playlist.start();
+  }
+
+  next(): void {
+    this._playlist.step(1);
+  }
+
+  previous(): void {
+    this._playlist.step(-1);
+  }
+
+  goTo(index: number): void {
+    this._playlist.goTo(index);
   }
 
   get fps(): number {
@@ -226,7 +263,14 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     this.addEventListener("focusin", this._onFocusChange);
     this.addEventListener("focusout", this._onFocusChange);
 
-    if (this._comp) this._mount();
+    this.addEventListener("click", this._onItemButton, { capture: true });
+    this.addEventListener("click", this._afterItemButton);
+
+    if (this._playlist.count > 0) {
+      if (this._comp) this._mount();
+      this._ensureStatus();
+      this._playlist.start();
+    } else if (this._comp) this._mount();
     // A composition assigned imperatively before connect wins; otherwise honor
     // a declarative `src`.
     else if (this.src) this._loadFromSrc(this.src);
@@ -235,7 +279,11 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
 
   disconnectedCallback(): void {
+    this._cancelSwitch();
     this._unbind();
+    this._playlist.stop();
+    this.removeEventListener("click", this._onItemButton, { capture: true });
+    this.removeEventListener("click", this._afterItemButton);
     this._resizeObserver?.disconnect();
     this._mutationObserver?.disconnect();
     document.removeEventListener("fullscreenchange", this._onFullscreenChange);
@@ -251,7 +299,6 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     clearTimeout(this._idleTimer);
     this._stage?.removeEventListener("click", this._onStageClick);
     this._stage?.removeEventListener("dblclick", this._onStageDblClick);
-    this._appliedPixelRatio = 0;
 
     // A removed player must not keep working in the background. We never destroy
     // the composition: `src` usually resolves to a cached ES-module singleton, so
@@ -262,11 +309,28 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     this._comp?.stop();
     this._comp?.suspend();
 
-    // Drop the injected chrome so a reconnect rebuilds a fresh stage/canvas.
+    // Drop the injected chrome so a reconnect rebuilds a fresh stage.
     this._stage?.remove();
     this._stage = null;
-    this._scaleEl = null;
-    this._canvasEl = null;
+    this._box?.remove();
+    this._boxes.clear();
+
+    // What a playlist built can be built again. Moving the element also removes
+    // it, so look again once that would be done.
+    if (this._playlist.count > 0) setTimeout(() => this._releasePlaylist());
+  }
+
+  /** Free what the playlist holds, unless the player is back on the page. */
+  private _releasePlaylist(): void {
+    if (this.isConnected || this._playlist.count === 0) return;
+    this._chosen = {
+      volume: this._volume.get(),
+      muted: this._muted.get(),
+      rate: this._rate.get(),
+    };
+    this._playlist.releaseAll();
+    if (this._fromList) this._comp = null;
+    this._fromList = false;
   }
 
   attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
@@ -274,7 +338,19 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     // rather than configuring an existing one, so it must run even when none is
     // mounted yet.
     if (name === "src") {
-      if (this.isConnected && value) this._loadFromSrc(value);
+      if (this.isConnected && value) {
+        this._endPlaylist();
+        this._loadFromSrc(value);
+      }
+      return;
+    }
+    if (name === "prepare-ahead") {
+      this._playlist.update();
+      return;
+    }
+    if (name === "loop" && this._playlist.count > 0) {
+      this._syncList();
+      this._playlist.update();
       return;
     }
     // Visibility-only attribute — recompute without needing a mounted composition.
@@ -334,18 +410,12 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     // A canvas has nothing to read. The label is on the player.
     stage.setAttribute("aria-hidden", "true");
     stage.style.cssText = "position:absolute;inset:0;overflow:hidden";
-    const scale = document.createElement("div");
-    scale.className = "smoove-player__scale";
-    scale.style.cssText = "position:absolute;top:0;left:0;transform-origin:top left";
-    const canvas = document.createElement("div");
-    canvas.className = "smoove-player__canvas";
-    canvas.style.cssText = "width:100%;height:100%";
-    scale.appendChild(canvas);
-    stage.appendChild(scale);
     this.insertBefore(stage, this.firstChild);
     this._stage = stage;
-    this._scaleEl = scale;
-    this._canvasEl = canvas;
+    // The playlist knows the box of the current composition, so a player that
+    // comes back keeps it.
+    if (this._box) this._box.attach(stage);
+    else this._box = new StageBox(stage);
     stage.addEventListener("click", this._onStageClick);
     stage.addEventListener("dblclick", this._onStageDblClick);
   }
@@ -354,30 +424,20 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     const comp = this._comp;
     if (!comp) return;
     this._ensureChrome();
-    if (!this._canvasEl) return;
+    if (!this._box) return;
 
-    this._canvasEl.replaceChildren();
-    comp.setContainer(this._canvasEl);
+    this._box.mount(comp);
+    this._boxes.set(this._box, comp);
 
     // Re-acquire media sources released while the player was disconnected
     // (no-op on a first mount). Mirrors the `stop()` + `suspend()` on disconnect.
     comp.resume();
 
-    // apply element config onto the composition
-    if (this.hasAttribute("loop")) comp.setLoop(true);
-    if (this.hasAttribute("muted")) comp.mixer.setMuted(true);
-    if (this.hasAttribute("volume")) comp.mixer.setVolume(Number(this.getAttribute("volume")));
-    if (this.hasAttribute("playbackrate"))
-      comp.setPlaybackRate(Number(this.getAttribute("playbackrate")));
+    // A composition of a playlist has the player's settings already.
+    if (!this._fromList) this._applyAttributes(comp);
 
-    // seed stable signals from the live composition
-    this._frame.set(comp.frame.get());
+    this._seedState(comp);
     this._playing.set(comp.isPlaying.get());
-    this._duration.set(comp.durationInFrames.get());
-    this._loop.set(comp.loop.get());
-    this._rate.set(comp.playbackRate.get());
-    this._volume.set(comp.mixer.volume.get());
-    this._muted.set(comp.mixer.muted.get());
     this._prevPlaying = comp.isPlaying.get();
     this._loadEvent = null;
 
@@ -385,7 +445,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
 
     // Load at the start (or an explicit `initialframe`) — a reused composition
     // instance may carry a playhead from a previous mount.
-    comp.setFrame(this.initialFrame);
+    comp.setFrame(this._fromList ? 0 : this.initialFrame);
     comp.refresh();
     this._layout();
     this._syncControlsVisibility();
@@ -401,8 +461,29 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     }
   }
 
+  /** Apply the element's config onto the composition. */
+  private _applyAttributes(comp: Composition): void {
+    if (this.hasAttribute("loop")) comp.setLoop(true);
+    if (this.hasAttribute("muted")) comp.mixer.setMuted(true);
+    if (this.hasAttribute("volume")) comp.mixer.setVolume(Number(this.getAttribute("volume")));
+    if (this.hasAttribute("playbackrate"))
+      comp.setPlaybackRate(Number(this.getAttribute("playbackrate")));
+  }
+
+  /** Seed the stable signals from the live composition. */
+  private _seedState(comp: Composition): void {
+    this._frame.set(comp.frame.get());
+    this._duration.set(comp.durationInFrames.get());
+    this._loop.set(this._listLoops() ? this.loop : comp.loop.get());
+    this._rate.set(comp.playbackRate.get());
+    this._volume.set(comp.mixer.volume.get());
+    this._muted.set(comp.mixer.muted.get());
+  }
+
   /** Report whether the composition still loads: `waiting` when it does, else `canplay`. */
   private _syncBuffering(comp: Composition): void {
+    // The player waits for another composition.
+    if (this._holding) return;
     const buffering = comp.isBuffering.get();
     this._buffering.set(buffering);
     const event = buffering ? "waiting" : "canplay";
@@ -419,7 +500,9 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
         if (state === "idle") this._buffering.set(false);
         else this._syncBuffering(comp);
       }),
-      comp.isPlayPending.subscribe((pending) => this._playPending.set(pending)),
+      comp.isPlayPending.subscribe((pending) => {
+        if (!this._holding) this._playPending.set(pending);
+      }),
       comp.frame.subscribe((frame) => {
         this._frame.set(frame);
         this._emit("frameupdate", { frame }, false);
@@ -438,9 +521,18 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
         }
       }),
       comp.isPlaying.subscribe((playing) => {
+        const frame = comp.frame.get();
+        // Stopped only until the next composition is ready.
+        if (!playing && this._holding) return;
+        if (!playing && this._playlist.count > 0 && this._fromList && this._prevPlaying) {
+          const forward = comp.playbackRate.get() > 0;
+          if (forward ? frame >= comp.durationInFrames.get() - 1 : frame <= 0) {
+            this._onItemEnd(comp, forward);
+            return;
+          }
+        }
         this._playing.set(playing);
         this._onPlayingChange(playing);
-        const frame = comp.frame.get();
         if (playing && !this._prevPlaying) {
           this._emit("play", { frame });
         } else if (!playing && this._prevPlaying) {
@@ -453,7 +545,9 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
         this._prevPlaying = playing;
       }),
       comp.durationInFrames.subscribe((d) => this._duration.set(d)),
-      comp.loop.subscribe((l) => this._loop.set(l)),
+      comp.loop.subscribe((l) => {
+        if (!this._listLoops()) this._loop.set(l);
+      }),
       comp.playbackRate.subscribe((rate) => {
         this._rate.set(rate);
         this._emit("ratechange", { playbackRate: rate });
@@ -476,6 +570,337 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     this._playPending.set(false);
   }
 
+  // --- playlist --------------------------------------------------------------
+  private _createPlaylistHost(): PlaylistHost<StageBox> {
+    const player = this;
+    return {
+      get loop() {
+        return player.loop;
+      },
+      get prepareAhead() {
+        const ahead = Number(player.getAttribute("prepare-ahead") ?? 1);
+        return Number.isFinite(ahead) ? ahead : 1;
+      },
+      get initialFrame() {
+        return player.initialFrame;
+      },
+      whenIdle: (run) => {
+        if (typeof requestIdleCallback !== "function") {
+          const timer = setTimeout(run, IDLE_FALLBACK_MS);
+          return () => clearTimeout(timer);
+        }
+        const id = requestIdleCallback(run, { timeout: IDLE_TIMEOUT_MS });
+        return () => cancelIdleCallback(id);
+      },
+      mount: (comp, frame) => this._mountHidden(comp, frame),
+      draw: (comp, box) => {
+        box.layout(comp, ...this._space());
+        drawNow(comp);
+      },
+      rewind: (comp) => {
+        comp.stop();
+        drawNow(comp);
+      },
+      unmount: (comp, box) => {
+        if (box.holds(comp)) {
+          comp.stop();
+          comp.suspend();
+        }
+        this._boxes.delete(box);
+        box.remove();
+      },
+      show: (comp, box, index, previousIndex) => this._show(comp, box, index, previousIndex),
+      restart: () => this._restart(),
+      hold: () => this._hold(),
+      release: (playOn) => this._release(playOn),
+      failed: (error, index) => this._emit("error", { error, index }),
+      finished: () => this._onListEnd(),
+    };
+  }
+
+  /** The list repeats, not the composition. A list of one repeats its composition. */
+  private _listLoops(): boolean {
+    return this._playlist.count > 1;
+  }
+
+  /** Bring the live state and the composition's own loop in line with the list. */
+  private _syncList(): void {
+    this._count.set(this._playlist.count);
+    this._index.set(this._playlist.index);
+    if (this._listLoops()) {
+      if (this._fromList) this._comp?.setLoop(false);
+      this._loop.set(this.loop);
+    } else if (this._comp) {
+      if (this._fromList) this._comp.setLoop(this.loop);
+      this._loop.set(this._comp.loop.get());
+    }
+  }
+
+  private _mountHidden(comp: Composition, frame: number): StageBox {
+    // The page may put the composition that is on screen in the list.
+    const current = comp === this._comp ? this._box : null;
+    const box = current ?? new StageBox(this._stage as HTMLDivElement);
+    try {
+      if (!current) {
+        box.hidden = true;
+        box.mount(comp);
+        this._boxes.set(box, comp);
+      }
+      comp.resume();
+      comp.setFrame(frame);
+      comp.refresh();
+      box.layout(comp, ...this._space());
+    } catch (error) {
+      if (!current) {
+        this._boxes.delete(box);
+        box.remove();
+      }
+      throw error;
+    }
+    return box;
+  }
+
+  /** Swap what is on screen. Everything happens in one step, so no frame is blank. */
+  private _show(comp: Composition, box: StageBox, index: number, previousIndex: number): void {
+    const old = this._comp;
+    const oldBox = this._box;
+    const plays = this._wantsToPlay();
+    this._cancelSwitch();
+    // First, so that the page doesn't hear the old one stop.
+    this._unbind();
+
+    if (old) {
+      comp.mixer.setVolume(this._volume.get());
+      comp.mixer.setMuted(this._muted.get());
+      comp.setPlaybackRate(this._rate.get());
+    } else {
+      this._applyAttributes(comp);
+      const { volume, muted, rate } = this._chosen;
+      if (volume !== undefined) comp.mixer.setVolume(volume);
+      if (muted !== undefined) comp.mixer.setMuted(muted);
+      if (rate !== undefined) comp.setPlaybackRate(rate);
+    }
+    this._chosen = {};
+
+    if (box !== oldBox) {
+      box.hidden = false;
+      if (oldBox) oldBox.hidden = true;
+      // The playlist looks after its own.
+      if (!this._fromList && oldBox) this._leaveSingle(old, oldBox);
+    } else if (this._fromList) {
+      // The same composition twice in a row.
+      comp.stop();
+      drawNow(comp);
+    }
+    this._comp = comp;
+    this._box = box;
+    this._fromList = true;
+    this._atEnd = false;
+    this._loadEvent = null;
+    this._between = plays;
+
+    this._syncList();
+    this._seedState(comp);
+    this._bind(comp);
+    this._layout();
+    if (this._status) {
+      this._status.textContent = this._viewerMoved ? `${index + 1} of ${this._playlist.count}` : "";
+    }
+    this._viewerMoved = false;
+
+    const isCurrent = (): boolean => this._comp === comp && this._index.get() === index;
+    this._emit("itemchange", { index, previousIndex, composition: comp });
+    // A listener may have moved on, or paused.
+    if (isCurrent()) this._syncBuffering(comp);
+    if (isCurrent() && this._between && !this._holding) {
+      this._between = false;
+      this._startComp();
+    }
+    this._syncControlsVisibility();
+  }
+
+  /** Let go of a composition that the page set before it set a playlist. */
+  private _leaveSingle(comp: Composition | null, box: StageBox): void {
+    if (comp && box.holds(comp)) {
+      comp.stop();
+      comp.suspend();
+    }
+    if (comp && comp === this._owned) comp.destroy();
+    this._owned = null;
+    this._boxes.delete(box);
+    box.remove();
+  }
+
+  private _wantsToPlay(): boolean {
+    if (this._holding) return this._playPending.get();
+    return this._between || this._playing.get() || this._playPending.get();
+  }
+
+  /** Run the clock of the current composition, for a viewer who is already playing. */
+  private _startComp(): void {
+    this.play();
+    // It may wait for files of its own.
+    if (!this._holding) this._playing.set(this.isPlaying());
+  }
+
+  private _hold(): void {
+    if (this._holding) return;
+    // `autoplay` starts the first composition of a list.
+    const plays = this._wantsToPlay() || (this._playlist.index < 0 && this.autoPlay);
+    this._cancelSwitch();
+    this._holding = true;
+    this._comp?.pause();
+    this._playing.set(false);
+    this._onPlayingChange(false);
+    this._playPending.set(plays);
+    this._buffering.set(true);
+    if (this._loadEvent === "waiting") return;
+    this._loadEvent = "waiting";
+    this._emit("waiting", { frame: this.getCurrentFrame() }, false);
+  }
+
+  private _release(playOn: boolean): void {
+    const plays = this._playPending.get();
+    this._viewerMoved = false;
+    this._cancelSwitch();
+    const comp = this._comp;
+    if (!comp) return;
+    this._syncBuffering(comp);
+    if (!playOn) this._stopped("pause");
+    else if (plays) this._startComp();
+  }
+
+  private _restart(): void {
+    const comp = this._comp;
+    if (!comp) return;
+    const plays = this._wantsToPlay();
+    this._viewerMoved = false;
+    this._cancelSwitch();
+    this._atEnd = false;
+    comp.setFrame(0);
+    this._syncBuffering(comp);
+    if (plays) this._startComp();
+  }
+
+  /** Forget a switch that waits, or that waits for the last frame to be seen. */
+  private _cancelSwitch(): void {
+    cancelAnimationFrame(this._lastFrameRaf);
+    this._lastFrameRaf = 0;
+    this._between = false;
+    if (!this._holding) return;
+    this._holding = false;
+    this._playPending.set(false);
+    this._buffering.set(false);
+  }
+
+  /** Playback is over for the viewer. Says so once. */
+  private _stopped(event: "pause" | "ended" | null): void {
+    const wasPlaying = this._prevPlaying;
+    this._prevPlaying = false;
+    this._playing.set(false);
+    this._onPlayingChange(false);
+    if (event && (wasPlaying || event === "ended")) {
+      this._emit(event, { frame: this.getCurrentFrame() });
+    }
+  }
+
+  private _onItemEnd(comp: Composition, forward: boolean): void {
+    this._atEnd = true;
+    this._viewerMoved = false;
+    const index = this._playlist.index;
+    const movesOn =
+      forward && !this.hasAttribute("no-auto-advance") && (this._playlist.canAdvance || this.loop);
+    if (!movesOn) {
+      this._stopped(null);
+      this._emit("itemended", { index });
+      const last = this._playlist.index === this._playlist.count - 1 || !this._playlist.canAdvance;
+      if (forward && last && !this.loop && this._comp === comp && this._atEnd) {
+        this._emit("ended", { frame: this.getCurrentFrame() });
+      }
+      return;
+    }
+    this._between = true;
+    this._emit("itemended", { index });
+    if (!this._between || this._comp !== comp || !this._atEnd) return;
+
+    // The last frame is drawn in the next animation frame, so that one has to be
+    // painted before we switch. It also stays as long as every other frame.
+    const since = now();
+    const length = 1000 / (comp.fps * comp.playbackRate.get());
+    let frames = 0;
+    const wait = (): void => {
+      frames++;
+      if (frames < 2 || now() - since < length) {
+        this._lastFrameRaf = requestAnimationFrame(wait);
+        return;
+      }
+      this._lastFrameRaf = 0;
+      this._playlist.advance();
+    };
+    this._lastFrameRaf = requestAnimationFrame(wait);
+  }
+
+  /** Nothing is left to move on to. */
+  private _onListEnd(): void {
+    this._cancelSwitch();
+    const comp = this._comp;
+    if (!comp || !this._fromList) {
+      this._stopped("pause");
+      return;
+    }
+    this._atEnd = true;
+    this._syncBuffering(comp);
+    this._stopped("ended");
+  }
+
+  /** `play()` when the current composition is over. */
+  private _playAfterEnd(): void {
+    this._between = true;
+    const last = this._playlist.index === this._playlist.count - 1;
+    if (this.hasAttribute("no-auto-advance") && !last) this._restart();
+    else if (this._playlist.canAdvance && !last) this._playlist.advance();
+    else this._playlist.goTo(0);
+  }
+
+  /** The current composition stays, as if it had been set on its own. */
+  private _endPlaylist(): void {
+    if (this._playlist.count === 0) return;
+    if (this._holding) this._release(true);
+    else if (this._between) this.pause();
+    const shown = this._playlist.close();
+    if (shown?.owned) this._owned = shown.comp;
+    this._fromList = false;
+    this._atEnd = false;
+    this._chosen = {};
+    if (this._status) this._status.textContent = "";
+    this._syncList();
+  }
+
+  /** Before a click reaches a button. */
+  private _onItemButton = (e: Event): void => {
+    const target = e.target as Element | null;
+    if (target?.closest("smoove-player-previous-button, smoove-player-next-button")) {
+      this._viewerMoved = true;
+    }
+  };
+
+  /** After it: only a switch that still waits has something to say later. */
+  private _afterItemButton = (): void => {
+    if (!this._holding) this._viewerMoved = false;
+  };
+
+  /** Where a screen reader hears the place in the list. It has to exist before its text. */
+  private _ensureStatus(): void {
+    if (this._status?.parentElement === this) return;
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    status.className = "smoove-player__status";
+    status.style.cssText =
+      "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
+    this.appendChild(status);
+    this._status = status;
+  }
+
   // --- remote loading --------------------------------------------------------
   /**
    * Dynamically import a remote ESM module and mount its default export. The
@@ -489,9 +914,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     const seq = ++this._loadSeq;
     let url: string;
     try {
-      // Resolve against the document base so consumer-relative URLs behave like
-      // `<video src>` (a bare dynamic import resolves relative to this module).
-      url = new URL(rawSrc, document.baseURI).href;
+      url = absoluteUrl(rawSrc);
     } catch (error) {
       this._emit("error", { error });
       return;
@@ -499,8 +922,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     this.toggleAttribute("loading", true);
     this._emit("loadstart", { src: url });
     try {
-      const mod = (await import(/* @vite-ignore */ url)) as { default?: unknown };
-      const comp = await resolveComposition("default" in mod ? mod.default : mod);
+      const comp = await importComposition(url);
       if (seq !== this._loadSeq) return; // superseded by a newer load/assignment
       this.toggleAttribute("loading", false);
       this.composition = comp;
@@ -514,24 +936,24 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
 
   // --- layout / fullscreen ---------------------------------------------------
   private _layout(): void {
+    for (const [box, comp] of this._boxes) {
+      if (box !== this._box) this._layoutHidden(box, comp);
+    }
     const comp = this._comp;
-    if (!comp || !this._scaleEl) return;
-    const boxW = this.clientWidth;
-    const boxH = this.clientHeight;
-    const compW = comp.width() || 1;
-    const compH = comp.height() || 1;
-    if (boxW <= 0 || boxH <= 0) return;
-    const scale = Math.min(boxW / compW, boxH / compH);
-    const offX = (boxW - compW * scale) / 2;
-    const offY = (boxH - compH * scale) / 2;
-    this._scaleEl.style.width = `${compW}px`;
-    this._scaleEl.style.height = `${compH}px`;
-    this._scaleEl.style.transform = `translate(${offX}px, ${offY}px) scale(${scale})`;
-    if (scale !== this._scale.get()) {
+    const scale = comp && this._box?.layout(comp, ...this._space())?.scale;
+    if (scale && scale !== this._scale.get()) {
       this._scale.set(scale);
       this._emit("scalechange", { scale });
     }
-    this._applyRenderScale(scale);
+  }
+
+  /** A prepared composition can be shown at any time, so it never waits for its draw. */
+  private _layoutHidden(box: StageBox, comp: Composition): void {
+    if (box.layout(comp, ...this._space())?.repainted) drawNow(comp);
+  }
+
+  private _space(): [width: number, height: number, maxPixelRatio: number] {
+    return [this.clientWidth, this.clientHeight, this._maxPixelRatio];
   }
 
   /** Author-facing cap on the render pixel ratio. Defaults to the device ratio. */
@@ -540,35 +962,6 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     const attr = this.getAttribute("max-pixel-ratio");
     const parsed = attr == null ? Number.NaN : Number(attr);
     return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, dpr) : dpr;
-  }
-
-  /**
-   * Match the composition's backing canvas resolution to how large it's actually
-   * displayed, instead of always rendering at authored resolution × devicePixelRatio.
-   *
-   * A 1600×900 composition letterboxed into a 375px-wide phone was drawing a
-   * 3200×1800 (5.76 MP) canvas every frame and letting CSS scale it down — ~18×
-   * overdraw. Here the effective pixel ratio is `displayScale × dpr` (capped at
-   * the device ratio, floored so it never goes pathologically blurry), so the
-   * backing store tracks on-screen pixels. This is the single biggest win for
-   * mobile frame rate; it also keeps oversized compositions from over-rendering.
-   */
-  private _applyRenderScale(scale: number): void {
-    const comp = this._comp;
-    if (!comp || !Number.isFinite(scale) || scale <= 0) return;
-    const dpr = typeof globalThis !== "undefined" ? globalThis.devicePixelRatio || 1 : 1;
-    const target = Math.max(0.5, Math.min(scale * dpr, this._maxPixelRatio));
-    // Skip churn on sub-pixel resize deltas.
-    if (Math.abs(target - this._appliedPixelRatio) < 0.01) return;
-    this._appliedPixelRatio = target;
-    for (const layer of comp.getLayers()) {
-      layer.getCanvas().setPixelRatio(target);
-      // That resizes the canvas, which resets its context, so put the layer's
-      // smoothing setting back.
-      layer.getContext()._context.imageSmoothingEnabled = layer.imageSmoothingEnabled();
-    }
-    // Repaint the current frame at the new resolution (setPixelRatio cleared it).
-    comp.refresh();
   }
 
   private _onFullscreenChange = (): void => {
@@ -623,6 +1016,17 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
       case "f":
       case "F":
         this.toggleFullscreen();
+        break;
+      case "n":
+      case "N":
+      case "p":
+      case "P":
+        if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          this._viewerMoved = true;
+          if (e.key.toLowerCase() === "n") this.next();
+          else this.previous();
+          this._afterItemButton();
+        }
         break;
       case "l":
       case "L":
@@ -751,8 +1155,16 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
 
   // --- imperative API (PlayerApi) --------------------------------------------
   play(): void {
+    if (this._holding) {
+      this._playPending.set(true);
+      return;
+    }
     const comp = this._comp;
-    if (!comp) return;
+    if (!comp || this._between) return;
+    if (this._atEnd && this._playlist.count > 0 && comp.playbackRate.get() > 0) {
+      this._playAfterEnd();
+      return;
+    }
     // Reverse playback from the start would immediately stop — jump to the end.
     if (comp.playbackRate.get() < 0 && comp.frame.get() <= 0) {
       comp.setFrame(comp.durationInFrames.get() - 1);
@@ -765,6 +1177,13 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
 
   pause(): void {
+    if (this._holding || this._between) {
+      this._between = false;
+      cancelAnimationFrame(this._lastFrameRaf);
+      this._playPending.set(false);
+      this._stopped("pause");
+      return;
+    }
     this._comp?.pause();
   }
 
@@ -774,6 +1193,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
 
   stop(): void {
+    if (this._holding || this._between) this.pause();
+    this._atEnd = false;
     this._comp?.stop();
   }
 
@@ -781,6 +1202,14 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     const comp = this._comp;
     if (!comp) return;
     comp.setFrame(frame);
+    if (comp.frame.get() < comp.durationInFrames.get() - 1) this._atEnd = false;
+    // The viewer went back before the next composition was there: play on from here.
+    if (this._between && !this._atEnd) {
+      this._between = false;
+      cancelAnimationFrame(this._lastFrameRaf);
+      this._lastFrameRaf = 0;
+      this._startComp();
+    }
     this._emit("seeked", { frame: comp.frame.get() });
   }
 
@@ -799,11 +1228,15 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
 
   isPlaying(): boolean {
-    return this._comp?.isPlaying.get() ?? false;
+    return this._between || (this._comp?.isPlaying.get() ?? false);
   }
 
   setVolume(volume: number): void {
-    this._comp?.mixer.setVolume(volume);
+    if (this._comp) this._comp.mixer.setVolume(volume);
+    else if (this._playlist.count > 0) {
+      this._chosen.volume = Math.max(0, Math.min(1, volume));
+      this._volume.set(this._chosen.volume);
+    }
   }
 
   getVolume(): number {
@@ -811,19 +1244,23 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
 
   mute(): void {
-    this._comp?.mixer.setMuted(true);
+    this.setMuted(true);
   }
 
   unmute(): void {
-    this._comp?.mixer.setMuted(false);
+    this.setMuted(false);
   }
 
   setMuted(muted: boolean): void {
-    this._comp?.mixer.setMuted(muted);
+    if (this._comp) this._comp.mixer.setMuted(muted);
+    else if (this._playlist.count > 0) {
+      this._chosen.muted = muted;
+      this._muted.set(muted);
+    }
   }
 
   toggleMute(): void {
-    this._comp?.mixer.setMuted(!this.isMuted());
+    this.setMuted(!this.isMuted());
   }
 
   isMuted(): boolean {
@@ -832,7 +1269,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
 
   setLoop(loop: boolean): void {
     this.loop = loop;
-    this._comp?.setLoop(loop);
+    if (!this._listLoops()) this._comp?.setLoop(loop);
   }
 
   toggleLoop(): void {
@@ -840,11 +1277,16 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
 
   isLooping(): boolean {
+    if (this._listLoops()) return this.loop;
     return this._comp?.loop.get() ?? this._loop.get();
   }
 
   setPlaybackRate(rate: number): void {
-    this._comp?.setPlaybackRate(rate);
+    if (this._comp) this._comp.setPlaybackRate(rate);
+    else if (this._playlist.count > 0) {
+      this._chosen.rate = rate;
+      this._rate.set(rate);
+    }
   }
 
   getPlaybackRate(): number {

@@ -1,41 +1,14 @@
 import "konva/skia-backend";
 import { Composition, Sequence } from "@smoove/core";
 import Konva from "konva";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { StageBox } from "./stage-box.js";
 
-/** The parts of the player that a layout reads, without a DOM. */
-interface TestPlayer {
-  clientWidth: number;
-  clientHeight: number;
-  _comp: Composition;
-  _scaleEl: { style: Record<string, string> };
-  _layout(): void;
-}
+/** An element, as far as a layout needs one. */
+const fakeElement = () => ({ style: {}, appendChild: () => {} }) as unknown as HTMLDivElement;
 
-let createPlayer: (comp: Composition) => TestPlayer;
-
-beforeAll(async () => {
-  vi.stubGlobal(
-    "HTMLElement",
-    class {
-      clientWidth = 0;
-      clientHeight = 0;
-      getAttribute(): null {
-        return null;
-      }
-      dispatchEvent(): boolean {
-        return true;
-      }
-    },
-  );
-  vi.stubGlobal("customElements", { get: () => undefined, define: () => {} });
-  const { SmoovePlayer } = await import("./smoove-player.js");
-  createPlayer = (comp) => {
-    const player = new SmoovePlayer() as unknown as TestPlayer;
-    player._comp = comp;
-    player._scaleEl = { style: {} };
-    return player;
-  };
+beforeEach(() => {
+  vi.stubGlobal("devicePixelRatio", 2);
   return () => vi.unstubAllGlobals();
 });
 
@@ -59,13 +32,11 @@ function scene(imageSmoothingEnabled: boolean) {
   const seq = new Sequence({ imageSmoothingEnabled });
   seq.add(new Konva.Image({ image: source, width: 400, height: 200 }));
   comp.add(seq);
-  return { player: createPlayer(comp), seq };
-}
-
-function layoutAt(player: TestPlayer, width: number): void {
-  player.clientWidth = width;
-  player.clientHeight = width / 2;
-  player._layout();
+  vi.stubGlobal("document", { createElement: fakeElement });
+  const box = new StageBox(fakeElement());
+  vi.stubGlobal("document", undefined);
+  const layoutAt = (width: number) => box.layout(comp, width, width / 2, 2);
+  return { layoutAt, seq };
 }
 
 /** Red channel just left of the edge, and the ratio it was drawn at. */
@@ -82,18 +53,16 @@ function leftOfEdge(seq: Sequence) {
 
 describe("image smoothing after the player changes the pixel ratio", () => {
   it("stays off on mount and on resize", () => {
-    vi.stubGlobal("devicePixelRatio", 2);
-    const { player, seq } = scene(false);
-    layoutAt(player, 300);
+    const { layoutAt, seq } = scene(false);
+    layoutAt(300);
     expect(leftOfEdge(seq)).toEqual({ ratio: 1.5, red: 0 });
-    layoutAt(player, 400);
+    layoutAt(400);
     expect(leftOfEdge(seq)).toEqual({ ratio: 2, red: 0 });
   });
 
   it("stays on for other layers", () => {
-    vi.stubGlobal("devicePixelRatio", 2);
-    const { player, seq } = scene(true);
-    layoutAt(player, 300);
+    const { layoutAt, seq } = scene(true);
+    layoutAt(300);
     const { ratio, red } = leftOfEdge(seq);
     expect(ratio).toBe(1.5);
     expect(red).toBeGreaterThan(50);

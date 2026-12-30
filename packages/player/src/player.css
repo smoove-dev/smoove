@@ -139,6 +139,11 @@ smoove-player-space[grow] {
 .smoove-player__btn:hover {
   background: rgba(255, 255, 255, 0.16);
 }
+.smoove-player__btn[aria-disabled="true"] {
+  background: none;
+  opacity: 0.4;
+  cursor: default;
+}
 smoove-player-loop-button[on] .smoove-player__btn {
   color: #15cda8;
 }

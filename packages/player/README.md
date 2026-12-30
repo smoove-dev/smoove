@@ -25,7 +25,7 @@ import "@smoove/player/styles.css"; // opt-in default styling
 
 ## Usage
 
-Hand the player a composition in one of two ways.
+Hand the player a composition in one of two ways, or give it a list.
 
 **Assign it imperatively.** Set the `composition` property to a live
 `Composition`. The player owns the canvas and mounts the stage itself:
@@ -44,6 +44,13 @@ factory returning one):
 
 ```html
 <smoove-player src="https://cdn.example/orbit.js" controls loop></smoove-player>
+```
+
+**Set a `playlist`** to play several in a row. The player prepares the next one
+while the current one plays:
+
+```ts
+document.querySelector("smoove-player").playlist = [() => createIntro(), () => createStory()];
 ```
 
 Give each video an `aria-label`, so a screen reader can say what it is. For a

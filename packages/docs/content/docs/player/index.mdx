@@ -18,7 +18,8 @@ registered.
 
 ## Giving it a composition
 
-There are two ways to hand the player a composition.
+There are two ways to hand the player a composition. For several in a row, see
+[Playing a list](#playing-a-list).
 
 **Assign it imperatively.** Set the `composition` property to a live
 `Composition`. You do not call `setContainer` yourself; the player owns the
@@ -72,18 +73,110 @@ URL. Load only modules you trust, and make sure your CSP `script-src` allows the
 origin.
 </Callout>
 
+## Playing a list
+
+To play compositions one after another, set `playlist` to a list of functions
+that each build one:
+
+```ts
+const player = document.querySelector("smoove-player");
+player.playlist = [
+  () => createIntro(),
+  () => createStory({ name: "Grace" }),
+  () => createOutro(),
+];
+```
+
+While one plays, the player builds the next one, waits for its files and draws
+its first frame. The switch then happens without an empty frame in between.
+Volume, mute, speed and fullscreen stay as they are. The compositions can have
+different sizes and frame rates.
+
+Your function must build a new composition on every call. The player destroys the
+one it left, and calls the function again when the viewer goes back. The function
+can be async, so it can also fetch data first.
+
+An entry can also be the URL of a module, with the same rules as `src`, or a
+composition that you made yourself. The player keeps those in memory instead of
+destroying them, so prefer functions for a long list.
+
+### Moving through the list
+
+`next()` and `previous()` move by one, and `goTo(index)` goes to any place,
+counted from zero. Each composition starts at its first frame, and keeps playing
+if the player was playing.
+
+```ts
+player.next();
+player.goTo(0);
+```
+
+At either end, `next()` and `previous()` do nothing. With `loop` they go around,
+because `loop` repeats the whole list.
+
+The default bar shows previous and next buttons when the list has two or more
+entries. The keys are Shift+N and Shift+P.
+
+To follow along, listen to `itemchange`. The current place is also in
+`player.state.index`, and the length of the list in `player.state.count`:
+
+```ts
+player.addEventListener("itemchange", (e) => {
+  title.textContent = titles[e.detail.index];
+});
+```
+
+`itemended` fires at the end of each composition, and `ended` only after the last
+one. `play` and `pause` don't fire for a switch.
+
+To stop after each composition, add `no-auto-advance`. The player then waits for
+`next()`, and `play()` plays the same one again. It sends `itemended` when it
+stops there, but no `pause`.
+
+After the last composition of a list, `play()` starts again from the first one.
+
+### When the next one isn't ready
+
+If the next composition is still loading, the current picture stays on screen and
+the player sends `waiting`. It moves on when the next one is ready. A viewer can
+press pause during the wait, and then the next one doesn't start by itself.
+
+The player prepares one composition ahead. Set `prepare-ahead` to another number
+to prepare more, or to `0` to prepare none and save memory.
+
+A composition that can't be built is skipped. The player sends `error`, with its
+place in `e.detail.index`. If someone asks for that one with `goTo`, `next` or
+`previous`, the player tries it again. When it fails again, the current
+composition stays and playback pauses.
+
+### Changing the list
+
+Set `playlist` again to change it. If the current entry is also in the new list,
+it plays on undisturbed. Entries are compared by reference, so reuse the same
+functions:
+
+```ts
+player.playlist = [...player.playlist, () => createBonus()];
+```
+
+Otherwise the player switches to the first entry of the new list. Setting
+`composition` or `src` ends the list, and `player.playlist = []` empties the
+player.
+
 ## Attributes
 
 | Attribute | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `src` | string | none | URL of an ESM module whose default export resolves to a `Composition`. |
 | `controls` | boolean | off | Render the default control bar. |
-| `loop` | boolean | off | Restart at frame 0 when playback reaches the end. |
+| `loop` | boolean | off | Restart at frame 0 when playback reaches the end. Repeats the whole list when there is one. |
 | `autoplay` | boolean | off | Start playing once a composition is mounted and [its files have loaded](#loading). |
 | `muted` | boolean | off | Mute the master mixer on mount. |
 | `volume` | number `0`-`1` | `1` | Master volume on mount. |
 | `playbackrate` | number | `1` | Playback speed; `2` is double speed, negative plays in reverse. |
 | `initialframe` | number | `0` | Frame to seek to on mount, before any autoplay. |
+| `no-auto-advance` | boolean | off | Stop at the end of each composition in a [list](#playing-a-list). |
+| `prepare-ahead` | number | `1` | How many compositions of a list to prepare in advance. |
 | `no-click-to-play` | boolean | off | Disable click-on-stage to toggle play. |
 | `no-space-key` | boolean | off | Disable the spacebar play/pause shortcut. |
 | `no-keyboard` | boolean | off | Disable all keyboard shortcuts. |
@@ -166,6 +259,8 @@ When the player has focus it handles a few shortcuts:
 - **Left / Right arrow** steps one frame back or forward.
 - **`f`** toggles fullscreen.
 - **`l`** toggles loop.
+- **Shift+N** and **Shift+P** go to the next and previous composition of a
+  [list](#playing-a-list).
 
 Clicking the stage toggles play. Double-click toggles fullscreen, but only when
 `double-click-fullscreen` is set. Turn any of these off with `no-click-to-play`,
@@ -187,6 +282,7 @@ player.setPlaybackRate(2);
 | Group | Methods |
 | --- | --- |
 | Playback | `play()`, `pause()`, `toggle()`, `stop()`, `seekTo(frame)`, `stepBy(delta)`, `setPlaybackRate(rate)` |
+| List | `next()`, `previous()`, `goTo(index)` |
 | Queries | `getCurrentFrame()`, `isPlaying()`, `getPlaybackRate()` |
 | Volume | `setVolume(0..1)`, `getVolume()`, `mute()`, `unmute()`, `setMuted(bool)`, `toggleMute()`, `isMuted()` |
 | Loop | `setLoop(bool)`, `toggleLoop()`, `isLooping()` |
@@ -203,9 +299,10 @@ player.setProps({ name: "Grace", accent: "#f97316" });
 ```
 
 The composition reads those values in its updaters via `comp.props.get()`. See
-[Dynamic props](/docs/dynamic-props) for the full pattern. Read-only properties
-round out the API: `composition` (the live `Composition` or `null`), `fps`, and
-`state` (the signal bag the controls subscribe to, see
+[Dynamic props](/docs/dynamic-props) for the full pattern.
+
+You can also read `composition` (the live `Composition` or `null`), `playlist`,
+`fps`, and `state` (the signal bag the controls subscribe to, see
 [Build on the player](#build-on-the-player)).
 
 ## Events
@@ -226,11 +323,13 @@ player.addEventListener("ended", (e) => console.log("done at", e.detail.frame));
 | --- | --- | --- |
 | `frameupdate` | `{ frame }` | Every rendered frame. |
 | `timeupdate` | `{ frame, time, durationInFrames, durationInSeconds }` | Throttled to ~4/second (plus the first and last frame). |
-| `waiting` | `{ frame }` | The composition starts to load files, whether or not it should play. See [Loading](#loading). |
+| `waiting` | `{ frame }` | The composition starts to load files, whether or not it should play, or a list waits for its next composition. See [Loading](#loading). |
 | `canplay` | `{ frame }` | Loading is done, or the longest wait is over. Fires at least once per composition, and before `play` with `autoplay`. |
 | `play` | `{ frame }` | Playback starts, after any wait for files. |
 | `pause` | `{ frame }` | Playback pauses before the end. |
-| `ended` | `{ frame }` | Playback reaches the end with loop off. |
+| `ended` | `{ frame }` | Playback reaches the end with loop off. In a list, the end of the last one. |
+| `itemchange` | `{ index, previousIndex, composition }` | Another composition of the list is on screen. `previousIndex` is `-1` for the first one. |
+| `itemended` | `{ index }` | A composition of the list reaches its end. |
 | `seeked` | `{ frame }` | `seekTo` / `stepBy` moves the playhead. |
 | `ratechange` | `{ playbackRate }` | Playback rate changes. |
 | `volumechange` | `{ volume }` | Master volume changes. |
@@ -239,7 +338,7 @@ player.addEventListener("ended", (e) => console.log("done at", e.detail.frame));
 | `scalechange` | `{ scale }` | The letterbox scale factor changes (resize, fullscreen). |
 | `loadstart` | `{ src }` | A `src` import begins. |
 | `loaded` | `{ src, composition }` | A `src` module mounts. |
-| `error` | `{ error }` | A `src` load fails, or `play()` throws. |
+| `error` | `{ error, index }` | A `src` load fails, a composition of a list fails, or `play()` throws. `index` is only there for a list. |
 
 `time` is in seconds (`frame / fps`). `frameupdate` fires on every frame for
 animation work; `timeupdate` is the throttled one to drive a UI without
@@ -277,7 +376,7 @@ something important, put it on the page as well.
 ## Custom controls
 
 Set `controls` and the player injects a default bar: a progress track, a
-play/pause toggle, a sound control, a time readout, and loop and fullscreen
+play/pause toggle, previous and next buttons for a [list](#playing-a-list), a sound control, a time readout, and loop and fullscreen
 buttons. To build your own, drop control elements **inside** `<smoove-player>` and
 leave `controls` off. Any user-supplied `<smoove-player-controls>` replaces the
 default bar; the controls wire themselves to the player through context, so they
@@ -293,6 +392,8 @@ The building blocks are plain custom elements:
 | `<smoove-player-space grow>` | Spacer; add `grow` to push the controls after it to the right. |
 | `<smoove-player-play-button size="large">` | Large centered play affordance; fades out during playback. |
 | `<smoove-player-play-toggle-button>` | Compact play/pause button for the bar. |
+| `<smoove-player-previous-button>` | Goes to the previous composition of a list. Hidden without one. |
+| `<smoove-player-next-button>` | Goes to the next composition of a list. Hidden without one. |
 | `<smoove-player-progress>` | Draggable seek bar; pauses while you scrub, resumes on release. |
 | `<smoove-player-sound-control collapsed>` | Mute button plus a volume slider; `collapsed` hides the slider until hover. |
 | `<smoove-player-time>` | A `m:ss / m:ss` readout. |
@@ -361,7 +462,8 @@ const player = getPlayerApi(myControlElement);
 player?.state.frame.subscribe((frame) => render(frame));
 player?.state.playing.subscribe((playing) => toggleIcon(playing));
 // state also has: duration, loop, rate, volume, muted, fullscreen, scale,
-// buffering (files are loading) and playPending (play() waits for them)
+// buffering (files are loading), playPending (play() waits for them),
+// index and count (the place in a list, and its length)
 ```
 
 ## Next steps

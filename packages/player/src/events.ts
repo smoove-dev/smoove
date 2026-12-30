@@ -59,9 +59,24 @@ export interface ScaleChangeDetail {
   scale: number;
 }
 
-/** `error` — an exception thrown while mounting, starting playback, or loading `src`. */
+/** `error` — an exception thrown while mounting, starting playback, or loading `src` or a playlist. */
 export interface PlayerErrorDetail {
   error: unknown;
+  /** The place of the composition in the playlist, when it comes from one. */
+  index?: number;
+}
+
+/** `itemchange` — another composition of the playlist is on screen. */
+export interface ItemChangeDetail {
+  index: number;
+  /** -1 for the first one of a list. */
+  previousIndex: number;
+  composition: Composition;
+}
+
+/** `itemended` — a composition of the playlist reached its end. */
+export interface ItemEndedDetail {
+  index: number;
 }
 
 /** `loadstart` — a remote `src` load began. */
@@ -88,6 +103,8 @@ export interface SmoovePlayerEventMap {
   mutechange: CustomEvent<MuteChangeDetail>;
   fullscreenchange: CustomEvent<FullscreenChangeDetail>;
   scalechange: CustomEvent<ScaleChangeDetail>;
+  itemchange: CustomEvent<ItemChangeDetail>;
+  itemended: CustomEvent<ItemEndedDetail>;
   error: CustomEvent<PlayerErrorDetail>;
   loadstart: CustomEvent<LoadStartDetail>;
   loaded: CustomEvent<LoadedDetail>;

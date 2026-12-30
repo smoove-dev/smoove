@@ -13,6 +13,7 @@ import type { Composition } from "@smoove/core";
 export class SharedAudioContext {
   private _ctx: AudioContext | null = null;
   private _master: GainNode | null = null;
+  private readonly _users = new Set<object>();
 
   /** The live context, created on first access. Null only if Web Audio is absent. */
   get context(): AudioContext | null {
@@ -52,6 +53,16 @@ export class SharedAudioContext {
     const gain = ctx.createGain();
     gain.connect(this._master);
     return gain;
+  }
+
+  /** Keep the context open for this sound, until it calls {@link release}. */
+  retain(user: object): void {
+    this._users.add(user);
+  }
+
+  /** Close the context when no other sound needs it. A later sound opens a new one. */
+  release(user: object): void {
+    if (this._users.delete(user) && this._users.size === 0) this.destroy();
   }
 
   destroy(): void {

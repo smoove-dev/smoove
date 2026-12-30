@@ -14,6 +14,8 @@ export class SmoovePlayerTime extends SmooveControl {
   protected override bind(api: PlayerApi): void {
     this.watch(api.state.frame);
     this.watch(api.state.duration);
+    // Another composition may have another frame rate, which isn't in the state.
+    this.watch(api.state.index);
   }
 
   protected override render(): TemplateResult {
