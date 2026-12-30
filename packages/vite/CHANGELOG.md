@@ -1,5 +1,26 @@
 # @smoove/vite
 
+## 0.10.0
+
+### Minor Changes
+
+- [#130](https://github.com/smoove-dev/smoove/pull/130) [`d742e75`](https://github.com/smoove-dev/smoove/commit/d742e7581500ee3dd6085bb4f8583b406fe67c70) Thanks [@shemi](https://github.com/shemi)! - Breaking: `frameupdate` and `fullscreenchange` no longer bubble or cross shadow roots. Listen for them on the player itself:
+
+  ```ts
+  player.addEventListener("frameupdate", (e) => draw(e.detail.frame));
+  ```
+
+  The player now sends one `fullscreenchange` when it enters or leaves fullscreen. It used to send dozens, and also sent them when something else on the page went fullscreen. Inside a shadow root, `isFullscreen()` is now right and the fullscreen button can leave fullscreen.
+
+  The script-tag player leaves the page's own `window.Konva` alone. Its copy is at `window.SmooveKonva`, and it sets `window.Konva` only when the page has none. Compositions built with `?comp-url` now read `window.SmooveKonva` first, and still work with older players. A composition built with an older version has to be rebuilt only if it runs on a page with its own Konva.
+
+  The player now has `role="group"`, unless you set a role, so screen readers announce its `aria-label`. A player with `aria-hidden="true"` is no longer a tab stop.
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @smoove/agent@0.10.0
+
 ## 0.9.1
 
 ### Patch Changes
