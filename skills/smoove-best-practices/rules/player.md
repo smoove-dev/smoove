@@ -56,6 +56,30 @@ sync/async factory returning one, or `{ default: Composition }`):
 URLs you trust and allow the origin in your CSP `script-src`. An imperatively
 assigned `composition` wins over `src`.
 
+## Play several in a row
+
+Set `playlist`, a JS property, to functions that each build a composition. The
+player prepares the next one while the current one plays, so the switch shows no
+empty frame. Don't swap `composition` in an `ended` listener for this: that can
+show an empty frame and loses the viewer's mute.
+
+```ts
+player.playlist = [() => createIntro(), () => createStory(data), () => createOutro()];
+player.addEventListener("itemchange", (e) => highlight(e.detail.index));
+```
+
+- Return a **new** composition on every call, never a shared one: the player
+  destroys it after leaving it. Module URLs and live compositions also work as
+  entries, and stay in memory.
+- Move with `next()`, `previous()` and `goTo(index)`. `loop` repeats the list,
+  `no-auto-advance` stops after each one, `prepare-ahead` (default 1) sets how
+  many to prepare.
+- `itemended` fires after each one, `ended` only after the last. A failed one is
+  skipped and sends `error` with `index`.
+- To add or remove entries, set `playlist` again with the same function
+  references. The current one then plays on.
+- Setting `composition` or `src` ends the list.
+
 ## Controls, API, events
 
 - **Default controls:** add the `controls` attribute. To customize, nest
@@ -63,12 +87,13 @@ assigned `composition` wins over `src`.
   so restyle with plain selectors like `.smoove-player__btn`).
 - **Attributes:** `src`, `controls`, `loop`, `autoplay`, `muted`, `volume`,
   `playbackrate`, `initialframe`, `max-pixel-ratio`, `no-click-to-play`,
-  `no-space-key`, `no-keyboard`, `double-click-fullscreen`.
+  `no-space-key`, `no-keyboard`, `double-click-fullscreen`, `no-auto-advance`,
+  `prepare-ahead`.
 - **Methods:** `play`, `pause`, `toggle`, `stop`, `seekTo(frame)`,
   `stepBy(delta)`, `getCurrentFrame`, `isPlaying`, `setProps(props)`,
-  volume/mute, loop, playback-rate, and fullscreen controls, `getScale`.
+  `next`, `previous`, `goTo(index)`, volume/mute, loop, playback-rate, and fullscreen controls, `getScale`.
 - **Events** (`CustomEvent`): `waiting`, `canplay`, `play`, `pause`, `ended`, `seeked`,
-  `frameupdate`, `timeupdate` (throttled), `ratechange`, `volumechange`,
+  `itemchange`, `itemended`, `frameupdate`, `timeupdate` (throttled), `ratechange`, `volumechange`,
   `mutechange`, `fullscreenchange`, `scalechange`, `loadstart`, `loaded`,
   `error`. A `loading` attribute reflects while a `src` import is in flight.
   They bubble, except `frameupdate`, `fullscreenchange`, `waiting` and

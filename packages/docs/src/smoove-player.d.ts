@@ -21,6 +21,8 @@ declare module "react" {
           playbackrate?: number | string;
           initialframe?: number | string;
           "max-pixel-ratio"?: number | string;
+          "no-auto-advance"?: BoolAttr;
+          "prepare-ahead"?: number | string;
         };
       "smoove-player-overlay": HTMLAttributes<HTMLElement>;
       "smoove-player-controls": HTMLAttributes<HTMLElement>;
@@ -30,6 +32,8 @@ declare module "react" {
         size?: "small" | "medium" | "large";
       };
       "smoove-player-play-toggle-button": HTMLAttributes<HTMLElement>;
+      "smoove-player-previous-button": HTMLAttributes<HTMLElement>;
+      "smoove-player-next-button": HTMLAttributes<HTMLElement>;
       "smoove-player-progress": HTMLAttributes<HTMLElement>;
       "smoove-player-sound-control": HTMLAttributes<HTMLElement> & { collapsed?: BoolAttr };
       "smoove-player-time": HTMLAttributes<HTMLElement>;

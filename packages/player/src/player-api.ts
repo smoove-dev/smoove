@@ -1,4 +1,5 @@
 import type { Composition } from "@smoove/core";
+import type { PlaylistSource } from "./playlist.js";
 import type { ReadonlySignal } from "./signal.js";
 
 /**
@@ -22,6 +23,10 @@ export interface PlayerState {
   readonly buffering: ReadonlySignal<boolean>;
   /** `true` while `play()` waits for those files. `pause()` cancels it. */
   readonly playPending: ReadonlySignal<boolean>;
+  /** The place of the current composition in the playlist, or -1. */
+  readonly index: ReadonlySignal<number>;
+  /** How many compositions the playlist has. 0 without one. */
+  readonly count: ReadonlySignal<number>;
 }
 
 /**
@@ -37,6 +42,15 @@ export interface PlayerApi {
   readonly fps: number;
   /** Stable reactive state for descendant controls to subscribe to. */
   readonly state: PlayerState;
+  /** The compositions that play in a row. Empty without a playlist. */
+  readonly playlist: readonly PlaylistSource[];
+
+  /** Go to the next composition of the playlist. */
+  next(): void;
+  /** Go to the previous composition of the playlist. */
+  previous(): void;
+  /** Go to a place in the playlist. The current one starts again. */
+  goTo(index: number): void;
 
   play(): void;
   pause(): void;

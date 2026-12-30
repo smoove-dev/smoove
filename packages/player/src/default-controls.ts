@@ -3,6 +3,7 @@
 import "./containers.js";
 import "./progress.js";
 import "./play-toggle-button.js";
+import "./item-buttons.js";
 import "./sound-control.js";
 import "./time.js";
 import "./loop-button.js";
@@ -23,7 +24,10 @@ export function createDefaultControls(): HTMLElement {
   progressRow.appendChild(document.createElement("smoove-player-progress"));
 
   const row = document.createElement("smoove-player-controls-row");
+  // The previous and next buttons show up only with a playlist.
+  row.appendChild(document.createElement("smoove-player-previous-button"));
   row.appendChild(document.createElement("smoove-player-play-toggle-button"));
+  row.appendChild(document.createElement("smoove-player-next-button"));
 
   const sound = document.createElement("smoove-player-sound-control");
   sound.setAttribute("collapsed", "");

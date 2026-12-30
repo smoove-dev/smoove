@@ -31,6 +31,7 @@ import {
   envelopeRmsAt,
   envelopeWaveform,
 } from "./envelope.js";
+import { getSharedAudioContext, type SharedAudioContext } from "./shared-audio-context.js";
 import type { AudioConfig } from "./types.js";
 
 /**
@@ -54,6 +55,8 @@ export class Audio extends KonvaGroup implements AudioChannel {
   private readonly _env: Environment;
   private readonly _factory: AudioSourceFactory;
   private _suspended = false;
+  /** Kept while suspended: a new audio context may need a new user gesture. */
+  private _sharedContext: SharedAudioContext | null = null;
   private readonly _trimBefore: number;
   private readonly _trimAfter?: number;
   private readonly _loop: boolean;
@@ -209,9 +212,13 @@ export class Audio extends KonvaGroup implements AudioChannel {
         return masterMuted || this._muted.get();
       },
     };
-    this._driver = getEnvironment(stage).isRendering
-      ? new RenderingAudioDriver(ctx)
-      : new PreviewAudioDriver(ctx);
+    if (getEnvironment(stage).isRendering) {
+      this._driver = new RenderingAudioDriver(ctx);
+    } else {
+      this._sharedContext = getSharedAudioContext(comp);
+      this._sharedContext.retain(this);
+      this._driver = new PreviewAudioDriver(ctx);
+    }
     return this._driver;
   }
 
@@ -341,6 +348,8 @@ export class Audio extends KonvaGroup implements AudioChannel {
     this._mixer = null;
     this._driver?.dispose();
     this._driver = null;
+    this._sharedContext?.release(this);
+    this._sharedContext = null;
     this._destroyed.abort();
     this._source.destroy();
     return super.destroy();
