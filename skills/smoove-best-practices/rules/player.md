@@ -67,13 +67,20 @@ assigned `composition` wins over `src`.
 - **Methods:** `play`, `pause`, `toggle`, `stop`, `seekTo(frame)`,
   `stepBy(delta)`, `getCurrentFrame`, `isPlaying`, `setProps(props)`,
   volume/mute, loop, playback-rate, and fullscreen controls, `getScale`.
-- **Events** (`CustomEvent`): `play`, `pause`, `ended`, `seeked`,
+- **Events** (`CustomEvent`): `waiting`, `canplay`, `play`, `pause`, `ended`, `seeked`,
   `frameupdate`, `timeupdate` (throttled), `ratechange`, `volumechange`,
   `mutechange`, `fullscreenchange`, `scalechange`, `loadstart`, `loaded`,
   `error`. A `loading` attribute reflects while a `src` import is in flight.
-  They bubble, except `frameupdate` and `fullscreenchange`: listen for those on
-  the player itself. In a `fullscreenchange` listener call
+  They bubble, except `frameupdate`, `fullscreenchange`, `waiting` and
+  `canplay`: listen for those on the player itself. In a `fullscreenchange` listener call
   `player.isFullscreen()`, because the browser's own event has no `detail`.
+
+- **Loading:** `play()` and `autoplay` wait for fonts, images and videos. Show a
+  spinner on `waiting` and hide it on `canplay`, which fires at least once per
+  composition. Add the listeners before setting `composition`. For custom
+  controls, `state.buffering` says files are loading and `state.playPending` says
+  `play()` waits for them; `toggle()` cancels that start. Change the longest wait
+  with `maxWaitInSeconds` on the `Composition`.
 
 Push new composition props live with `player.setProps({...})` — it re-renders
 the current frame automatically.

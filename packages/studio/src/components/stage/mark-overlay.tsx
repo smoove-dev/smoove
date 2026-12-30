@@ -70,8 +70,9 @@ export function MarkOverlay({ scale, w, h }: { scale: number; w: number; h: numb
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     press.current = local(e);
-    // Drawing on a playing frame pauses it, and it stays paused.
-    if (store.composition.get()?.isPlaying.get()) player?.pause();
+    // Drawing on a playing frame pauses it, and it stays paused. This also
+    // cancels a start that still waits for files.
+    player?.pause();
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {

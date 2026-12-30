@@ -24,7 +24,8 @@ seq.add(
 ```
 
 A string `src` loads asynchronously: the node draws nothing until the bitmap
-arrives, then repaints itself. An `HTMLImageElement` is used immediately.
+arrives, then repaints itself. An `HTMLImageElement` is used immediately, or as
+soon as it has loaded.
 
 ## objectFit
 
@@ -65,6 +66,24 @@ new Image({
   cornerRadius: [16, 16, 0, 0],
 });
 ```
+
+## Waiting for images
+
+`play()` waits until every image in the composition has loaded, including images
+in later scenes. The rest of the first frame stays visible meanwhile. An image
+that fails to load doesn't hold anything up: the console logs the error and
+playback starts without it.
+
+If an image isn't important enough to wait for, set `waitForLoad` to `false`.
+Playback then starts without it, and it appears when it has loaded:
+
+```ts
+new Image({ width: 1280, height: 720, src: textureUrl, waitForLoad: false });
+```
+
+No image holds playback for more than 10 seconds. To change that limit, see
+[Loading](/docs/player#loading) on the player page. A headless render always
+waits for the images on each frame, whatever you set here.
 
 ## Images from another host
 

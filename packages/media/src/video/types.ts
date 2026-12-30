@@ -38,6 +38,12 @@ export type VideoConfig = Omit<Konva.GroupConfig, "width" | "height"> &
     /** 0..1 */
     volume?: number;
     playbackRate?: number;
+    /**
+     * Whether `play()` waits for the first picture. Defaults to `true`. With
+     * `false`, playback starts without it and it appears when it has loaded.
+     * Rendering offline always waits for the picture of each frame.
+     */
+    waitForLoad?: boolean;
     /** Inject an alternative VideoSource. Defaults to BrowserVideoSource. */
     sourceFactory?: VideoSourceFactory;
   };

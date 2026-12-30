@@ -71,7 +71,7 @@ export class SmoovePlayerProgress extends SmooveControl {
     if (!this.api) return;
     e.preventDefault();
     this._dragging = true;
-    this._wasPlaying = this.api.isPlaying();
+    this._wasPlaying = this.api.isPlaying() || this.api.state.playPending.get();
     this.api.pause();
     this._seek(this._posFromEvent(e));
     // Capture the pointer so moves keep flowing even if the finger drifts off

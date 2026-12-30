@@ -174,7 +174,9 @@ export function createStore(opts: StudioStoreOptions) {
     // across a failed build: fix the file and the playhead comes back.
     const api = player.get();
     if (composition.get() && api) {
-      pendingRestore = { frame: api.getCurrentFrame(), playing: api.isPlaying() };
+      // A start that still waits for files counts as playing.
+      const playing = api.isPlaying() || api.state.playPending.get();
+      pendingRestore = { frame: api.getCurrentFrame(), playing };
     }
     wiredProps.delete(id);
     composition.set(null); // force the Stage to remount even if React keeps the ref

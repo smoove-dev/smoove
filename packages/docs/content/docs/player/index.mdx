@@ -79,7 +79,7 @@ origin.
 | `src` | string | none | URL of an ESM module whose default export resolves to a `Composition`. |
 | `controls` | boolean | off | Render the default control bar. |
 | `loop` | boolean | off | Restart at frame 0 when playback reaches the end. |
-| `autoplay` | boolean | off | Start playing once a composition is mounted. |
+| `autoplay` | boolean | off | Start playing once a composition is mounted and [its files have loaded](#loading). |
 | `muted` | boolean | off | Mute the master mixer on mount. |
 | `volume` | number `0`-`1` | `1` | Master volume on mount. |
 | `playbackrate` | number | `1` | Playback speed; `2` is double speed, negative plays in reverse. |
@@ -110,6 +110,53 @@ you change them after mount, so they are good targets for data binding. `autopla
 and `initialframe` are read **once**, when the composition mounts. To drive
 playback after mount, use the imperative API below instead of toggling attributes.
 </Callout>
+
+## Loading
+
+`play()` and `autoplay` wait until the fonts, images and videos in the
+composition have loaded, so playback doesn't start with its pictures missing.
+They also wait for [Lottie](/docs/lottie) animations and for
+[audio](/docs/audio) that you read levels from.
+
+The first frame stays visible while images and videos load. Everything else on
+that list hides it until it is ready. Text in the wrong font, for example, would
+jump when the right one arrives.
+
+The player tells you when it waits. This shows a spinner of your own:
+
+```ts
+player.addEventListener("waiting", () => (spinner.hidden = false));
+player.addEventListener("canplay", () => (spinner.hidden = true));
+```
+
+Add the listeners before you set the composition. `canplay` fires at least once
+for every composition, also when nothing had to load.
+
+Pressing play again while it waits cancels the start. The default play buttons
+show "Pause" during that time.
+
+One slow file can't hold everything up. After 10 seconds playback starts without
+it, and the file appears when it arrives. A file that fails doesn't hold playback
+at all. Set another limit on the composition:
+
+```ts
+const comp = new Composition({ id: "intro", fps: 30, durationInFrames: 180, maxWaitInSeconds: 3 });
+```
+
+`0` never waits, and `Infinity` waits as long as it takes. To skip the wait for
+one [image](/docs/images#waiting-for-images) or
+[video](/docs/video#waiting-for-the-first-picture), set `waitForLoad: false` on
+it. An image or video added during playback doesn't stop it.
+
+If you load something of your own that the scene needs, register it. Playback
+waits for the promise, with the same limit:
+
+```ts
+comp.registerAsset(fetchScores(), { label: "scores", hidesScene: false });
+```
+
+`hidesScene` is `true` by default, which keeps the player empty until the promise
+settles. To wait for everything yourself, use `await comp.whenReady()`.
 
 ## Keyboard and clicks
 
@@ -164,9 +211,9 @@ round out the API: `composition` (the live `Composition` or `null`), `fps`, and
 ## Events
 
 The player dispatches `CustomEvent`s. They bubble and cross shadow roots, so you
-can listen on the player or any element around it. Two events don't:
-`frameupdate` and `fullscreenchange` are only sent to the player, so listen for
-them there.
+can listen on the player or any element around it. Four events don't:
+`frameupdate`, `fullscreenchange`, `waiting` and `canplay` are only sent to the
+player, so listen for them there.
 
 ```ts
 player.addEventListener("timeupdate", (e) => {
@@ -179,7 +226,9 @@ player.addEventListener("ended", (e) => console.log("done at", e.detail.frame));
 | --- | --- | --- |
 | `frameupdate` | `{ frame }` | Every rendered frame. |
 | `timeupdate` | `{ frame, time, durationInFrames, durationInSeconds }` | Throttled to ~4/second (plus the first and last frame). |
-| `play` | `{ frame }` | Playback starts. |
+| `waiting` | `{ frame }` | The composition starts to load files, whether or not it should play. See [Loading](#loading). |
+| `canplay` | `{ frame }` | Loading is done, or the longest wait is over. Fires at least once per composition, and before `play` with `autoplay`. |
+| `play` | `{ frame }` | Playback starts, after any wait for files. |
 | `pause` | `{ frame }` | Playback pauses before the end. |
 | `ended` | `{ frame }` | Playback reaches the end with loop off. |
 | `seeked` | `{ frame }` | `seekTo` / `stepBy` moves the playhead. |
@@ -311,7 +360,8 @@ import { getPlayerApi } from "@smoove/player";
 const player = getPlayerApi(myControlElement);
 player?.state.frame.subscribe((frame) => render(frame));
 player?.state.playing.subscribe((playing) => toggleIcon(playing));
-// state also has: duration, loop, rate, volume, muted, fullscreen, scale
+// state also has: duration, loop, rate, volume, muted, fullscreen, scale,
+// buffering (files are loading) and playPending (play() waits for them)
 ```
 
 ## Next steps

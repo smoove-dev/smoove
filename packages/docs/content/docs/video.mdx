@@ -55,6 +55,7 @@ a shape does. What it adds on top is footage that tracks the frame.
 | `muted` | `boolean`: silence this clip |
 | `volume` | number `0..1`: this clip's level before the master mix |
 | `playbackRate` | number: `1` is real time, `2` is double speed |
+| `waitForLoad` | `boolean`: whether `play()` waits for the first picture (default `true`) |
 
 `objectFit` and `objectPosition` are the same controls as on [Image](/docs/images),
 so the fit modes behave identically. Use `"contain"` to letterbox a clip into a
@@ -77,6 +78,14 @@ off one playhead and they stay locked together. This demo plays the top clip,
 then the bottom clip, then both at once, all driven by the same frame.
 
 <Demo name="video-sync" label="three clips driven by the playhead: top, then bottom, then both" />
+
+## Waiting for the first picture
+
+`play()` waits until every video in the composition can show the picture it
+starts with. The rest of the file keeps loading during playback. A video that
+fails to load doesn't hold anything up, and no video holds playback for more than
+10 seconds. To start without waiting for a clip, set `waitForLoad: false` on it.
+See [Loading](/docs/player#loading) for the limit and for showing a spinner.
 
 ## Volume and playback
 

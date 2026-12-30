@@ -74,6 +74,10 @@ glyphs. There is no flash of a fallback system font and no reflow as text
 re-measures. `play()` issued during buffering is deferred and starts
 automatically once the fonts are ready.
 
+A font that takes longer than 10 seconds no longer hides the video. The text then
+shows in a fallback font until yours arrives. Set `maxWaitInSeconds` on the
+composition to [change the limit](/docs/player#loading).
+
 <Demo name="fonts" label="a script display face plus regular/bold picked from one family" />
 
 You can wait on a font yourself if you need to: `font.whenReady()` resolves once

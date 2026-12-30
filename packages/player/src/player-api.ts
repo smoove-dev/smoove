@@ -18,6 +18,10 @@ export interface PlayerState {
   readonly muted: ReadonlySignal<boolean>;
   readonly fullscreen: ReadonlySignal<boolean>;
   readonly scale: ReadonlySignal<number>;
+  /** `true` from the `waiting` event until `canplay`: files are still loading. */
+  readonly buffering: ReadonlySignal<boolean>;
+  /** `true` while `play()` waits for those files. `pause()` cancels it. */
+  readonly playPending: ReadonlySignal<boolean>;
 }
 
 /**
@@ -36,6 +40,7 @@ export interface PlayerApi {
 
   play(): void;
   pause(): void;
+  /** Pause while playing or while a `play()` waits, otherwise play. */
   toggle(): void;
   stop(): void;
   seekTo(frame: number): void;

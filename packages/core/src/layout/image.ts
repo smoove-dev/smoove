@@ -6,7 +6,7 @@ import {
 } from "flexily/classic";
 import { Image as KonvaImage } from "konva/lib/shapes/Image.js";
 import { findClip, findComposition, findSequence } from "../engine/ancestry.js";
-import { getComposition } from "../engine/composition.js";
+import { type Composition, getComposition } from "../engine/composition.js";
 import { detectEnvironment } from "../engine/environment.js";
 import {
   getDefaultImageLoader,
@@ -63,6 +63,12 @@ export type ImageConfig = Omit<Konva.GroupConfig, "width" | "height"> &
      * this, and so does an `src` that is already an element.
      */
     crossOrigin?: ImageCrossOrigin;
+    /**
+     * Whether `play()` waits for this image. Defaults to `true`. With `false`,
+     * playback starts without it and it appears when it has loaded. Rendering
+     * offline always waits for it.
+     */
+    waitForLoad?: boolean;
   };
 
 const IMG_KEYS = [
@@ -76,6 +82,7 @@ const IMG_KEYS = [
   "margin",
   "loader",
   "crossOrigin",
+  "waitForLoad",
 ] as const;
 
 function pickKonvaConfig(config: ImageConfig): Konva.GroupConfig {
@@ -97,6 +104,26 @@ type ImageLoad = {
   /** Without a reason, `done` resolves. */
   cancel: (reason?: Error) => void;
 };
+
+/**
+ * Draw an image out of sight, so its first draw on screen doesn't drop a frame.
+ * The browser decodes for the canvas when it draws; `img.decode()` doesn't help.
+ * One pixel is enough if the image isn't scaled down, and nothing here reads
+ * pixels, which would throw for an image without CORS.
+ */
+async function drawOnce(image: LoadedImage): Promise<void> {
+  if (typeof createImageBitmap !== "function") return;
+  try {
+    const canvas = Konva.Util.createCanvasElement();
+    canvas.width = 1;
+    canvas.height = 1;
+    canvas.getContext("2d")?.drawImage(image, 0, 0);
+    // Resolves once the canvas is really drawn.
+    (await createImageBitmap(canvas)).close();
+  } catch {
+    // It only makes the first draw faster.
+  }
+}
 
 export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   /** The owning composition, or `null` while detached — like `getStage()`. */
@@ -123,6 +150,13 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
   private _load: ImageLoad | null = null;
   /** Stops waiting for an element that had no size yet. */
   private _stopWaiting: (() => void) | null = null;
+  /** Resolves when an element that was still loading is done. */
+  private _elementLoad: Promise<void> | null = null;
+  private readonly _waitForLoad: boolean;
+  /** Names the image in a warning. */
+  private readonly _label: string;
+  /** Whether playback waits, or has waited, for this image. */
+  private _held = false;
 
   constructor(config: ImageConfig) {
     super(pickKonvaConfig(config));
@@ -156,6 +190,9 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
     }
 
     this.on("widthChange heightChange", () => this._layoutImage());
+    this._waitForLoad = config.waitForLoad ?? true;
+    const url = typeof config.src === "string" ? config.src : config.src?.src;
+    this._label = `the image ${(url ?? "").slice(0, 200)}`; // a data URL can be huge
 
     if (typeof config.src === "string") {
       // Kick the load off eagerly (preserves preview timing). The promise is
@@ -206,14 +243,40 @@ export class Image extends Sized(Konva.Group) implements KMLayoutNode {
       this._source = src;
       this._img.image(src);
       // An element may still be loading, with no size until it is done.
-      if (src?.naturalWidth === 0) {
-        const onLoad = () => this._kmOriginBoxChanged();
+      if (src?.naturalWidth === 0 || src?.complete === false) {
+        let done = () => {};
+        const load = new Promise<void>((resolve) => (done = resolve));
+        if (src.complete === false) this._elementLoad = load;
+        const onLoad = () => {
+          this._elementLoad = null;
+          this._kmOriginBoxChanged();
+          done();
+        };
+        src.addEventListener?.("error", done, { once: true });
         src.addEventListener?.("load", onLoad, { once: true });
-        this._stopWaiting = () => src.removeEventListener?.("load", onLoad);
+        this._stopWaiting = () => {
+          src.removeEventListener?.("load", onLoad);
+          src.removeEventListener?.("error", done);
+          done();
+        };
       }
     }
 
     this._layoutImage();
+  }
+
+  /**
+   * @internal — called by `Composition`, more than once: makes `play()` wait for
+   * the image. A composition that already plays goes on.
+   */
+  _kmRegister(comp: Composition): void {
+    if (this._held || !this._waitForLoad) return;
+    if (comp.environment.isRendering || comp.isPlaying.get()) return;
+    const load = this._load?.settled === false ? this._load.done : this._elementLoad;
+    if (!load) return;
+    this._held = true;
+    const ready = load.then(() => (this._source ? drawOnce(this._source) : undefined));
+    void comp.registerAsset(ready, { label: this._label, hidesScene: false });
   }
 
   /**

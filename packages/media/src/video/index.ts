@@ -1,6 +1,7 @@
 import type {
   AudioChannel,
   AudioMixer,
+  Composition,
   KMLayoutNode,
   LayoutBox,
   ObjectFit,
@@ -35,7 +36,12 @@ import type { AudioDriver, AudioDriverContext } from "../audio/audio-driver.js";
 import { PreviewAudioDriver } from "../audio/audio-for-preview.js";
 import { RenderingAudioDriver } from "../audio/audio-for-rendering.js";
 import { isSchedulable } from "../audio/audio-source-mediabunny.js";
-import type { VideoDriver, VideoDriverContext, VideoTiming } from "./driver.js";
+import {
+  getMediaTime,
+  type VideoDriver,
+  type VideoDriverContext,
+  type VideoTiming,
+} from "./driver.js";
 import type { VideoConfig } from "./types.js";
 import { PreviewVideoDriver } from "./video-for-preview.js";
 import { RenderingVideoDriver } from "./video-for-rendering.js";
@@ -58,6 +64,7 @@ const VIDEO_KEYS = [
   "alignSelf",
   "margin",
   "sourceFactory",
+  "waitForLoad",
 ] as const;
 
 function pickKonvaConfig(config: VideoConfig): Konva.GroupConfig {
@@ -91,6 +98,11 @@ export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNo
   private _suspended = false;
   private _destroyed = false;
   private _loadFailed = false;
+  private readonly _waitForLoad: boolean;
+  /** Lets playback go on; set once it waits, or has waited, for this source. */
+  private _release: (() => void) | null = null;
+  /** The frame of the last tick, or 0 while off stage. */
+  private _localFrame = 0;
   private readonly _trimBefore: number;
   private readonly _trimAfter?: number;
   private readonly _loop: boolean;
@@ -112,6 +124,7 @@ export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNo
     this._trimAfter = config.trimAfter ?? config.endAt;
     this._loop = config.loop ?? false;
     this._playbackRate = config.playbackRate ?? 1;
+    this._waitForLoad = config.waitForLoad ?? true;
 
     this.label = config.name ?? config.src;
     this._volume = createSignal(config.volume ?? 1);
@@ -157,6 +170,7 @@ export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNo
     const source = this._factory(this._env);
     this._source = source;
     this._loadFailed = false;
+    this._release = null;
     this._applyAudio(); // honor config/mixer volume+muted before playback
     this._source.setPlaybackRate(this._playbackRate);
     this._source.onReady(() => {
@@ -192,6 +206,7 @@ export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNo
   _kmSuspend(): void {
     if (this._suspended) return;
     this._suspended = true;
+    this._release?.();
     this._driver?.dispose();
     this._driver = null;
     this._audioDriver?.dispose();
@@ -209,6 +224,29 @@ export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNo
   }
 
   /**
+   * @internal — called by `Composition`, more than once: makes `play()` wait for
+   * the picture this video starts with. A composition that already plays goes on.
+   */
+  _kmRegister(comp: Composition): void {
+    const source = this._source;
+    if (this._release || !this._waitForLoad || this._suspended) return;
+    if (comp.environment.isRendering || comp.isPlaying.get()) return;
+    if (source.isReady || this._loadFailed) return;
+    const ready = new Promise<void>((resolve) => {
+      this._release = resolve;
+      this._loading
+        .then(() => {
+          if (this._source !== source || this._suspended || this._destroyed) return;
+          // A load ends at the start of the file, which a trim or a seek skips.
+          return source.seek(getMediaTime(this._localFrame, this._timing(comp.fps)));
+        })
+        .then(resolve, () => resolve());
+    });
+    const label = `the video ${this._src.slice(0, 200)}`;
+    void comp.registerAsset(ready, { label, hidesScene: false });
+  }
+
+  /**
    * @internal — called by Sequence on each tick while this video is on-stage.
    *
    * Visibility gates the picture only. A hidden video (or one under a hidden
@@ -218,6 +256,7 @@ export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNo
    * right frame with no resync.
    */
   _kmTick(localFrame: number): void {
+    this._localFrame = localFrame;
     // The file may be there by now, and a studio keeps this node between exports.
     // Preview doesn't try: it ticks all the time, and would ask on every frame.
     if (this._loadFailed && !this._suspended && this._isRendering() && this.isVisible()) {
@@ -231,6 +270,7 @@ export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNo
 
   /** @internal — called by Sequence when it goes out of range. */
   _kmDeactivate(): void {
+    this._localFrame = 0;
     this._driver?.deactivate();
     this._audioDriver?.deactivate();
   }
@@ -266,6 +306,16 @@ export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNo
     return stage !== null && getEnvironment(stage).isRendering;
   }
 
+  private _timing(fps: number): VideoTiming {
+    return {
+      fps,
+      trimBefore: this._trimBefore,
+      trimAfter: this._trimAfter,
+      loop: this._loop,
+      playbackRate: this._playbackRate,
+    };
+  }
+
   private _ensureDriver(): VideoDriver | null {
     if (this._driver) return this._driver;
     // The source is gone. A driver made now would wait for it, also after the resume.
@@ -278,13 +328,7 @@ export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNo
     // Lazy fallback for videos added after their sequence was registered.
     comp.mixer.register(this);
 
-    const timing: VideoTiming = {
-      fps: comp.fps,
-      trimBefore: this._trimBefore,
-      trimAfter: this._trimAfter,
-      loop: this._loop,
-      playbackRate: this._playbackRate,
-    };
+    const timing = this._timing(comp.fps);
     const ctx: VideoDriverContext = {
       source: this._source,
       loading: this._loading,
@@ -373,6 +417,7 @@ export class Video extends Sized(KonvaGroup) implements AudioChannel, KMLayoutNo
 
   override destroy(): this {
     this._destroyed = true;
+    this._release?.();
     this._mixer?.unregister(this);
     this._mixer = null;
     this._driver?.dispose();
