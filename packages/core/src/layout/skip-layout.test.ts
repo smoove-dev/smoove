@@ -381,12 +381,11 @@ describe("a change that moves the layout", () => {
       const root = new Flex({ width: 300 });
       root.add(text);
       const { comp } = mount(root);
-      const clipped = () =>
-        text.getChildren().some((c) => c instanceof Konva.Group && c.clipFunc() !== undefined);
-      expect(clipped()).toBe(true);
+      const hidden = () => text.findOne("Text")?.getAttr("shown") !== undefined;
+      expect(hidden()).toBe(true);
       text.setAttr("typewriter", gone);
       comp.setFrame(10);
-      expect(clipped()).toBe(false);
+      expect(hidden()).toBe(false);
     }
   });
 

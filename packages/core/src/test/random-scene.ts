@@ -319,7 +319,8 @@ export function dump(root: AnyNode): string {
     for (const key of Object.keys(node.attrs).sort()) {
       const value = node.attrs[key];
       // Out of range, a typewriter's reveal waits for the tick that brings it back.
-      if (key === "clipFunc" && value && playing) attrs[key] = clipped(value);
+      if (key === "shown" && !playing) attrs[key] = "late";
+      else if (key === "clipFunc" && value) attrs[key] = clipped(value);
       else if (typeof value === "function") attrs[key] = "fn";
       else if (key !== "image") attrs[key] = value;
     }
