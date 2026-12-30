@@ -79,8 +79,7 @@ describe("?comp-url Konva", () => {
     return readFileSync(join(assets, demo), "utf8");
   }
 
-  it("takes Konva's classes and filters from the player's Konva", async () => {
-    const code = await buildDemo(`import Konva from "konva";
+  const source = `import Konva from "konva";
 import Core from "konva/lib/Core.js";
 import Index from "konva/lib/index.js";
 import { Shape } from "konva/lib/Shape.js";
@@ -88,16 +87,20 @@ import { Tag } from "konva/lib/shapes/Label.js";
 import { Image } from "konva/lib/shapes/Image";
 import { Blur } from "konva/lib/filters/Blur.js";
 export default [Konva.Group, Core.Group, Index.Group, Shape, Tag, Image, Blur];
-`);
-    const Konva = {
-      Group: class {},
-      Shape: class {},
-      Tag: class {},
-      Image: class {},
-      Filters: { Blur: () => {} },
-    };
+`;
+  const makeKonva = () => ({
+    Group: class {},
+    Shape: class {},
+    Tag: class {},
+    Image: class {},
+    Filters: { Blur: () => {} },
+  });
+
+  /** Run the built `source` on a page with these globals. It must use `Konva`. */
+  async function expectUses(Konva: ReturnType<typeof makeKonva>, window: object) {
+    const code = await buildDemo(source);
     const globals = globalThis as { window?: unknown };
-    globals.window = { Konva };
+    globals.window = window;
     try {
       const composition = await import(`data:text/javascript,${encodeURIComponent(code)}`);
       const { Group, Shape, Tag, Image, Filters } = Konva;
@@ -107,12 +110,23 @@ export default [Konva.Group, Core.Group, Index.Group, Shape, Tag, Image, Blur];
     } finally {
       delete globals.window;
     }
+  }
+
+  // An older player only sets `window.Konva`.
+  it("takes Konva's classes and filters from the player's Konva", async () => {
+    const Konva = makeKonva();
+    await expectUses(Konva, { Konva });
+  });
+
+  it("uses SmooveKonva when the page has its own Konva", async () => {
+    const SmooveKonva = makeKonva();
+    await expectUses(SmooveKonva, { SmooveKonva, Konva: { mine: true } });
   });
 
   it.each([
     ["a path that doesn't exist", "Nope", "konva/lib/shapes/Nope.js"],
-    ["a module that isn't on window.Konva", "Factory", "konva/lib/Factory.js"],
-    ["a name that isn't on window.Konva", "stringToArray", "konva/lib/shapes/Text.js"],
+    ["a module that isn't on the player's Konva", "Factory", "konva/lib/Factory.js"],
+    ["a name that isn't on the player's Konva", "stringToArray", "konva/lib/shapes/Text.js"],
   ])("fails the build for %s", async (_case, name, path) => {
     const source = `import { ${name} } from "${path}";\nexport default ${name};\n`;
     await expect(buildDemo(source)).rejects.toThrow(path);

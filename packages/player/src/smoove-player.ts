@@ -60,7 +60,16 @@ async function resolveComposition(input: unknown): Promise<Composition> {
  */
 export class SmoovePlayer extends HTMLElement implements PlayerApi {
   static get observedAttributes(): string[] {
-    return ["loop", "controls", "muted", "volume", "playbackrate", "src", "always-show-controls"];
+    return [
+      "loop",
+      "controls",
+      "muted",
+      "volume",
+      "playbackrate",
+      "src",
+      "always-show-controls",
+      "aria-hidden",
+    ];
   }
 
   // --- stable, player-owned reactive state -----------------------------------
@@ -91,6 +100,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   // Monotonic token guarding async `src` loads: a stale import resolving late
   // must not clobber a composition assigned by a newer `src` (or imperatively).
   private _loadSeq = 0;
+  // Whether the `tabindex` on the element is ours, not the author's.
+  private _addedTabStop = false;
   private _prevPlaying = false;
   private _lastTimeupdate = 0;
 
@@ -185,7 +196,9 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
   // --- lifecycle -------------------------------------------------------------
   connectedCallback(): void {
-    if (!this.hasAttribute("tabindex")) this.setAttribute("tabindex", "0");
+    // Without a role, screen readers may ignore the author's `aria-label`.
+    if (!this.hasAttribute("role")) this.setAttribute("role", "group");
+    this._syncTabStop();
     this._ensureChrome();
 
     this._resizeObserver ??= new ResizeObserver(() => this._layout());
@@ -195,6 +208,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     this._mutationObserver.observe(this, { childList: true });
 
     document.addEventListener("fullscreenchange", this._onFullscreenChange);
+    // Moving the element ends fullscreen while it isn't listening.
+    this._onFullscreenChange();
     this.addEventListener("keydown", this._onKeyDown);
 
     // Controls auto-hide: any activity inside the player keeps the bar up.
@@ -261,6 +276,10 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
       this._syncControlsVisibility();
       return;
     }
+    if (name === "aria-hidden") {
+      if (this.isConnected) this._syncTabStop();
+      return;
+    }
     const comp = this._comp;
     if (!comp) return;
     switch (name) {
@@ -284,6 +303,18 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     }
   }
 
+  /** Be a tab stop unless hidden from screen readers. Leaves the author's `tabindex` alone. */
+  private _syncTabStop(): void {
+    if (this.getAttribute("aria-hidden") !== "true") {
+      if (this.hasAttribute("tabindex")) return;
+      this.setAttribute("tabindex", "0");
+      this._addedTabStop = true;
+    } else if (this._addedTabStop) {
+      if (this.getAttribute("tabindex") === "0") this.removeAttribute("tabindex");
+      this._addedTabStop = false;
+    }
+  }
+
   // --- chrome / mounting -----------------------------------------------------
   private _ensureChrome(): void {
     if (this._stage) return;
@@ -294,6 +325,8 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     if (getComputedStyle(this).position === "static") this.style.position = "relative";
     const stage = document.createElement("div");
     stage.className = "smoove-player__stage";
+    // A canvas has nothing to read. The label is on the player.
+    stage.setAttribute("aria-hidden", "true");
     stage.style.cssText = "position:absolute;inset:0;overflow:hidden";
     const scale = document.createElement("div");
     scale.className = "smoove-player__scale";
@@ -363,7 +396,7 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     this._unsubs.push(
       comp.frame.subscribe((frame) => {
         this._frame.set(frame);
-        this._emit("frameupdate", { frame });
+        this._emit("frameupdate", { frame }, false);
         const t = now();
         const last = comp.durationInFrames.get() - 1;
         if (t - this._lastTimeupdate >= TIMEUPDATE_INTERVAL_MS || frame >= last || frame <= 0) {
@@ -511,10 +544,12 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
 
   private _onFullscreenChange = (): void => {
-    const fs = document.fullscreenElement === this;
+    const fs = this.isFullscreen();
+    // The browser reports changes of every element in the document.
+    if (fs === this._fullscreen.get()) return;
     this._fullscreen.set(fs);
     this.toggleAttribute("fullscreen", fs);
-    this._emit("fullscreenchange", { isFullscreen: fs });
+    this._emit("fullscreenchange", { isFullscreen: fs }, false);
     this._layout();
   };
 
@@ -678,8 +713,12 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
     }
   }
 
-  private _emit(type: string, detail: unknown): void {
-    this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+  /**
+   * `bubbles: false` keeps the event on the player. It turns `composed` off too:
+   * a composed event reaches the hosts of shadow roots even when it doesn't bubble.
+   */
+  private _emit(type: string, detail: unknown, bubbles = true): void {
+    this.dispatchEvent(new CustomEvent(type, { detail, bubbles, composed: bubbles }));
   }
 
   // --- imperative API (PlayerApi) --------------------------------------------
@@ -798,7 +837,9 @@ export class SmoovePlayer extends HTMLElement implements PlayerApi {
   }
 
   isFullscreen(): boolean {
-    return document.fullscreenElement === this;
+    // In a shadow root, `document.fullscreenElement` is the root's host.
+    const root = this.getRootNode() as Document | ShadowRoot;
+    return root.fullscreenElement === this;
   }
 
   getScale(): number {

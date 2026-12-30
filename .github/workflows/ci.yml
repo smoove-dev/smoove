@@ -27,6 +27,8 @@ jobs:
       - run: pnpm build
       # A plain Vite app must bundle and run @smoove/core with no setup.
       - run: node scripts/smoke-browser.mjs
+      # The player, in a page with its own shadow roots, Konva and listeners.
+      - run: node scripts/smoke-player.mjs
       # Here and not in a job of its own, because the tests import built packages
       - name: Run the unit tests
         run: xvfb-run -a pnpm test

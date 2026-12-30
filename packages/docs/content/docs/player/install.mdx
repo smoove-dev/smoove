@@ -36,13 +36,27 @@ peer dependencies (`lit` and `@lit/context` are bundled). Pin a single copy of
 `konva`. See [Installation](/docs/installation) for the core setup.
 </Callout>
 
+### If your page has its own Konva
+
+Konva sets `window.Konva` when it is imported, so a page that loads its own copy
+from a script tag loses it. To keep it, put it back after the import:
+
+```ts
+const pageKonva = window.Konva;
+await import("@smoove/player");
+window.Konva = pageKonva;
+```
+
+The import has to be dynamic, because static imports run before any other line.
+It also has to be the first import of smoove or Konva in your app.
+
 </Tab>
 
 <Tab value="CDN (no bundler)">
 
 For a plain HTML page, load the self-contained build from a CDN. It bundles Konva
-and the core authoring API, registers every element, and pins `window.Smoove`
-and `window.Konva`, so you can build a composition inline:
+and the core authoring API, registers every element, and sets `window.Smoove`, so
+you can build a composition inline:
 
 ```html
 <link
@@ -72,6 +86,15 @@ and `window.Konva`, so you can build a composition inline:
 The same file is published on unpkg (`https://unpkg.com/@smoove/player/dist/player.global.js`)
 and through the `@smoove/player/standalone` export for tools that resolve
 package subpaths.
+
+### If your page has its own Konva
+
+The player leaves it alone. Its own copy is always at `window.SmooveKonva`, and
+it sets `window.Konva` only when the page has none.
+
+If you load compositions built with the `?comp-url` import from `@smoove/vite`,
+build them again with the current version. Older builds read `window.Konva`, and
+would pick up the page's copy.
 
 </Tab>
 

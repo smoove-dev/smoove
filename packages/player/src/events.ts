@@ -2,7 +2,8 @@ import type { Composition } from "@smoove/core";
 
 /**
  * Detail payloads for the DOM `CustomEvent`s dispatched by `<smoove-player>`.
- * All events bubble and are composed. Subscribe with
+ * Events bubble and are composed, except `frameupdate` and `fullscreenchange`,
+ * which are only sent to the player itself. Subscribe with
  * `player.addEventListener("frameupdate", (e) => e.detail.frame)`.
  */
 
@@ -44,7 +45,11 @@ export interface MuteChangeDetail {
   muted: boolean;
 }
 
-/** `fullscreenchange` — entered/exited fullscreen. */
+/**
+ * `fullscreenchange`: this player entered or left fullscreen. The browser sends
+ * the player an event with the same name and no detail, so call
+ * `player.isFullscreen()` in the listener.
+ */
 export interface FullscreenChangeDetail {
   isFullscreen: boolean;
 }

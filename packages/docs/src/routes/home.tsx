@@ -120,12 +120,14 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         <ClientOnly>
           {/* max-pixel-ratio=1: this is a dim, masked backdrop — rendering it at
               retina density is invisible but quadruples the per-frame pixel work. */}
+          {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a hidden player leaves the tab order */}
           <smoove-player
             ref={heroPlayerRef as React.Ref<HTMLElement>}
             src={homeBgUrl}
             autoplay
             loop
             max-pixel-ratio="1"
+            aria-hidden="true"
           />
         </ClientOnly>
       </div>

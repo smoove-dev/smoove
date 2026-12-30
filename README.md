@@ -24,28 +24,38 @@
 A **Composition** is a `Konva.Stage` that owns a frame clock. A **Sequence**
 is a `Konva.Layer` scoped to a frame range: its updaters run and its layer
 paints only while playback is inside that range. Composition issues one
-`batchDraw()` per active sequence per frame.
+`batchDraw()` per active sequence per frame. The **player** puts it on your
+page.
+
+```sh
+npm install konva @smoove/core @smoove/player
+```
+
+```html
+<smoove-player controls autoplay aria-label="A circle crossing the screen" style="aspect-ratio: 4/3"></smoove-player>
+```
 
 ```ts
-import { Composition, Sequence } from "@smoove/core";
-import Konva from "konva";
+import "@smoove/player";
+import "@smoove/player/styles.css";
+import { Circle, Composition, Sequence } from "@smoove/core";
 
 const comp = new Composition({
   id: "main",
   fps: 30,
   durationInFrames: 300,
-  container: "root",
   width: 800,
   height: 600,
 });
 
 const main = new Sequence({ from: 0, durationInFrames: 300 });
-const circle = new Konva.Circle({ x: 100, y: 300, radius: 40, fill: "tomato" });
+const circle = new Circle({ x: 100, y: 300, radius: 40, fill: "tomato" });
 main.add(circle);
 comp.add(main);
 main.register((f) => circle.x(100 + f * 2));
 
-comp.play();
+// Hand it to the player on your page.
+document.querySelector("smoove-player").composition = comp;
 ```
 
 ## Packages

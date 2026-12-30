@@ -139,6 +139,7 @@ export function Demo({
           <smoove-player
             ref={setPlayerRef as React.Ref<HTMLElement>}
             src={playerSrc}
+            aria-label={label ?? "Live demo"}
             key={name}
             controls={custom ? undefined : true}
             initialframe={initialframe}

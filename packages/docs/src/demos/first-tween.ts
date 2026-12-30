@@ -34,7 +34,6 @@ scene.register((frame) => {
 
 comp.add(scene);
 
-// In an app you'd mount and play it:
-//   comp.setContainer(document.getElementById("scene"));
-//   comp.play();
+// In an app you'd hand it to the player on your page:
+//   document.querySelector("smoove-player").composition = comp;
 export default comp;

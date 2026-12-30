@@ -68,9 +68,9 @@ reloads.
 ## Install
 
 ```bash
-npm install konva @smoove/core
+npm install konva @smoove/core @smoove/player
 # or
-pnpm add konva @smoove/core
+pnpm add konva @smoove/core @smoove/player
 ```
 
 <Callout type="info" title="Konva is a peer dependency">
@@ -83,9 +83,18 @@ single copy; two copies break `instanceof` checks and layout.
 ## Your first composition
 
 Three pieces: a `Composition` (the frame clock), a `Sequence` (a range-gated
-layer), and an **updater** that sets attributes as a function of the frame.
+layer), and an **updater** that sets attributes as a function of the frame. The
+player puts the result on your page. Add its element where the video should go:
+
+```html
+<smoove-player controls autoplay aria-label="A ball crossing the screen" style="aspect-ratio: 16/9"></smoove-player>
+```
+
+Then build the composition and hand it over:
 
 ```ts
+import "@smoove/player";
+import "@smoove/player/styles.css";
 import { Circle, Composition, Easing, Rect, Sequence, interpolate } from "@smoove/core";
 
 const fps = 60;
@@ -112,9 +121,8 @@ scene.register((frame) => {
 
 comp.add(scene);
 
-// Mount into a DOM element and play.
-comp.setContainer(document.getElementById("scene") as HTMLDivElement);
-comp.play();
+// Hand it to the player on your page.
+document.querySelector("smoove-player").composition = comp;
 ```
 
 That composition is the demo below. Open **View source** to see the exact file:
@@ -164,11 +172,12 @@ attributes from the frame, usually via [`interpolate`](/docs/interpolation) and
 </Step>
 
 <Step>
-### Mount and play
+### Put it on the page
 
-Point the stage at a container with `comp.setContainer(el)` (or pass `container`
-in the constructor), then `comp.play()`. For offline or server rendering use
-`comp.setFrame(n)` instead. It works without a browser.
+Set the `composition` property of a `<smoove-player>` element. The player gives
+you controls and keyboard shortcuts, and draws the canvas at the size it is
+shown on the screen. The [player page](/docs/player) covers the rest. For offline
+or server rendering use `comp.setFrame(n)` instead. It works without a browser.
 </Step>
 
 </Steps>
