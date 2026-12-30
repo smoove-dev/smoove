@@ -1,5 +1,12 @@
 # @smoove/google-fonts
 
+## 0.10.1
+
+### Patch Changes
+
+- Updated dependencies [[`91b6baf`](https://github.com/smoove-dev/smoove/commit/91b6baf34dba3608db426069709d68d01a5f477e)]:
+  - @smoove/core@0.10.1
+
 ## 0.10.0
 
 ### Patch Changes
