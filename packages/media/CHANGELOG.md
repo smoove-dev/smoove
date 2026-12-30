@@ -1,5 +1,50 @@
 # @smoove/media
 
+## 0.10.0
+
+### Minor Changes
+
+- [#133](https://github.com/smoove-dev/smoove/pull/133) [`8ed105b`](https://github.com/smoove-dev/smoove/commit/8ed105b32fb76055a7b0d61e8c4771bed02008ea) Thanks [@shemi](https://github.com/shemi)! - Breaking: `play()` and `autoplay` now wait for every `Image` and `Video` in the composition, not only for fonts. Playback used to start, and could end, before the pictures arrived. The first frame stays visible during the wait, and a file that fails doesn't hold it up.
+
+  One file can hold playback for at most 10 seconds. This also applies to fonts, which used to hide the video for as long as they took. Change the limit with `maxWaitInSeconds`, or don't wait for one image or video:
+
+  ```ts
+  new Composition({
+    id: "intro",
+    fps: 30,
+    durationInFrames: 180,
+    maxWaitInSeconds: 3,
+  });
+  new Image({ src: "/texture.jpg", waitForLoad: false });
+  ```
+
+  The player now sends `waiting` when it starts to load files and `canplay` when it is ready, and has `state.buffering` for custom controls. Pressing play again during the wait cancels the start. `state.playPending` and `comp.isPlayPending` say when that is possible.
+
+  `comp.registerAsset()` takes options: `label`, `hidesScene` and `maxWaitInSeconds`. It returns a promise that gives `false` when the wait ran out. `comp.whenReady()` now also resolves when the composition is destroyed.
+
+  A large image no longer drops a frame when it first appears during playback.
+
+### Patch Changes
+
+- [#135](https://github.com/smoove-dev/smoove/pull/135) [`ea13e86`](https://github.com/smoove-dev/smoove/commit/ea13e86143a89034e9936dd73f5b0585bf3dfecd) Thanks [@shemi](https://github.com/shemi)! - `<smoove-player>` can play a list of compositions. Give it functions that each build one:
+
+  ```ts
+  player.playlist = [
+    () => createIntro(),
+    () => createStory(),
+    () => createOutro(),
+  ];
+  ```
+
+  The next composition is built, loaded and drawn while the current one plays, so the switch shows no empty frame. Volume, mute, speed and fullscreen carry over. Move with `next()`, `previous()` and `goTo(index)`, with the new buttons in the default bar, or with Shift+N and Shift+P. `loop` repeats the list, `no-auto-advance` stops after each composition, and `prepare-ahead` sets how many to prepare.
+
+  New events are `itemchange` and `itemended`. `player.state` has `index` and `count`, and `error` has the `index` of the composition that failed.
+
+  Destroying a composition now also closes its audio context. A page that kept creating compositions with sound used to leave every one of them open.
+
+- Updated dependencies [[`8ed105b`](https://github.com/smoove-dev/smoove/commit/8ed105b32fb76055a7b0d61e8c4771bed02008ea), [`d5c0360`](https://github.com/smoove-dev/smoove/commit/d5c0360d3eba5393550c03aa6481b4e7e9a4965f)]:
+  - @smoove/core@0.10.0
+
 ## 0.9.1
 
 ### Patch Changes

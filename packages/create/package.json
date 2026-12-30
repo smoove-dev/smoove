@@ -1,6 +1,6 @@
 {
   "name": "create-smoove",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Scaffold a smoove video project: full studio or a minimal composition app, ready to run.",
   "license": "MIT",
   "repository": {

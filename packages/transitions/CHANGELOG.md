@@ -1,5 +1,12 @@
 # @smoove/transitions
 
+## 0.10.0
+
+### Patch Changes
+
+- Updated dependencies [[`8ed105b`](https://github.com/smoove-dev/smoove/commit/8ed105b32fb76055a7b0d61e8c4771bed02008ea), [`d5c0360`](https://github.com/smoove-dev/smoove/commit/d5c0360d3eba5393550c03aa6481b4e7e9a4965f)]:
+  - @smoove/core@0.10.0
+
 ## 0.9.1
 
 ### Patch Changes
