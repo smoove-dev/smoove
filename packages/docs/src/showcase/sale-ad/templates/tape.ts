@@ -291,6 +291,7 @@ export function tape({ comp, scene, props, width, height, u }: Canvas<SaleAdProp
       quiet,
     );
     slap(nameTag, at, NEW_PRICE + 9, ENDING - 8);
+    if (!product.trim()) nameTag.node.visible(false);
 
     // Ending: the price stays, so it can change until the last frame
     const ends = formatEndDate(ad.endDate);
@@ -308,6 +309,7 @@ export function tape({ comp, scene, props, width, height, u }: Canvas<SaleAdProp
       loud,
     );
     slap(shopTag, at, ENDING + 9);
+    if (!shop.trim()) shopTag.node.visible(false);
 
     // The running line: the saving, over and over
     const unit = `${savingText(ad).toUpperCase()}   `;

@@ -1,5 +1,5 @@
 import { type ReactNode, useId, useState } from "react";
-import { forgetFile, parseNumber, someUnseen } from "./field-values";
+import { forgetFile, parseNumber, someUnseen, textOf } from "./field-values";
 import type { Field } from "./fields";
 import { PresetCards } from "./preset-cards";
 import type { Showcase } from "./stage";
@@ -116,8 +116,15 @@ export function ShowcaseForm({ video, showcase }: { video: ShowcaseVideo; showca
 export function FieldRow({ field, showcase }: { field: Field; showcase: Showcase }) {
   const { props, update, pickFile, problems, failed, loading } = showcase;
   const id = useId();
-  const [mistake, setMistake] = useState("");
   const value = props[field.prop];
+  const [typed, setTyped] = useState<{ text: string; value: number } | null>(null);
+  // The value can also change elsewhere, such as on a slider.
+  if (typed && typed.value !== value) setTyped(null);
+  const text = textOf(typed, Number(value));
+  const mistake =
+    field.kind === "number" && parseNumber(text, field.min) === null
+      ? `Type a number, ${field.min} or more.`
+      : "";
   const set = (next: unknown) => update({ [field.prop]: next });
   const isFile = field.kind === "photo" || field.kind === "audio";
   const isLoading = loading.includes(field.prop);
@@ -158,12 +165,16 @@ export function FieldRow({ field, showcase }: { field: Field; showcase: Showcase
       break;
     case "number":
       input = (
-        <NumberInput
+        <input
           {...shared}
-          field={field}
-          value={Number(value)}
-          onNumber={(next) => {
-            setMistake(next === null ? `Type a number, ${field.min} or more.` : "");
+          type="number"
+          inputMode="decimal"
+          min={field.min}
+          step={field.step}
+          value={text}
+          onChange={(event) => {
+            const next = parseNumber(event.target.value, field.min);
+            setTyped({ text: event.target.value, value: next ?? Number(value) });
             if (next !== null) set(next);
           }}
         />
@@ -221,38 +232,5 @@ export function FieldRow({ field, showcase }: { field: Field; showcase: Showcase
         </button>
       ) : null}
     </div>
-  );
-}
-
-/** Keeps what was typed, also when it isn't a number yet. */
-function NumberInput({
-  field,
-  value,
-  onNumber,
-  ...rest
-}: {
-  field: Extract<Field, { kind: "number" }>;
-  value: number;
-  onNumber: (value: number | null) => void;
-  id: string;
-  "aria-describedby": string;
-}) {
-  const [typed, setTyped] = useState(String(value));
-  const number = parseNumber(typed, field.min);
-  // The value can also change elsewhere, such as on a slider.
-  const text = number === null || number === value ? typed : String(value);
-  return (
-    <input
-      {...rest}
-      type="number"
-      inputMode="decimal"
-      min={field.min}
-      step={field.step}
-      value={text}
-      onChange={(event) => {
-        setTyped(event.target.value);
-        onNumber(parseNumber(event.target.value, field.min));
-      }}
-    />
   );
 }

@@ -10,6 +10,8 @@ export type ShowcaseModule<P extends Record<string, unknown>> = {
   /** Props that are read while building. Changing one needs a new composition. */
   rebuildOn: readonly (keyof P & string)[];
   create(props: P): Composition<P>;
+  /** Rejects when the video can't read a sound file. Only where visitors can pick one. */
+  readTrack?(src: string): Promise<void>;
 };
 
 /** Names of the props whose new value is loading, and of those that didn't load. */

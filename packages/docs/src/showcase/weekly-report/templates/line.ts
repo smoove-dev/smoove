@@ -151,7 +151,7 @@ export function line({ comp, scene, width, height }: Canvas<ReportProps>): void 
       size: 270,
       fill: live.ink,
       x: 46,
-      y: 1020 + (1 - enter) * 500,
+      y: 980 + (1 - enter) * 500,
       within: width - 100,
     });
     versus.set({

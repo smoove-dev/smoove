@@ -1,7 +1,7 @@
 const files = import.meta.glob<string>(
   [
     "./*/composition.ts",
-    "./*/{logic,plan,timing,ear,lines,presets}.ts",
+    "./*/{logic,plan,timing,ear,lines,read-track,presets}.ts",
     "./*/templates/*.ts",
     "./{kit,big-lines,direction}.ts",
   ],

@@ -36,6 +36,7 @@ async function loadVideo(url: string): Promise<ShowcaseModule<Props>> {
 export function useShowcase(video: ShowcaseVideo) {
   const playerRef = useRef<HTMLElement | null>(null);
   const controllerRef = useRef<ShowcaseController<Props> | null>(null);
+  const moduleRef = useRef<ShowcaseModule<Props> | null>(null);
   const picksRef = useRef(new FilePicks());
   const hydrated = useHydrated();
 
@@ -75,6 +76,7 @@ export function useShowcase(video: ShowcaseVideo) {
         });
         controller.start();
         controllerRef.current = controller;
+        moduleRef.current = module;
         setPresets(module.presets);
         setPreset(first);
         setProps(first.props);
@@ -90,6 +92,7 @@ export function useShowcase(video: ShowcaseVideo) {
       picks.cancel();
       controllerRef.current?.dispose();
       controllerRef.current = null;
+      moduleRef.current = null;
       releaseUnused(new Set());
     };
   }, [hydrated, video]);
@@ -138,7 +141,10 @@ export function useShowcase(video: ShowcaseVideo) {
     (kind: "photo" | "audio", prop: string, file: File) =>
       prepareFor<{ src: string }>(
         prop,
-        () => (kind === "photo" ? preparePhoto(file) : prepareAudio(file)),
+        () =>
+          kind === "photo"
+            ? preparePhoto(file)
+            : prepareAudio(file, async (src) => moduleRef.current?.readTrack?.(src)),
         ({ src }) => update({ [prop]: src }),
       ),
     [prepareFor, update],
@@ -149,10 +155,14 @@ export function useShowcase(video: ShowcaseVideo) {
       prepareFor(
         prop,
         () => preparePhotos(files),
-        (photos) => {
+        ({ photos, skipped }) => {
           ownRef.current = photos;
           setOwn(photos);
           update({ [prop]: photos });
+          if (skipped > 0) {
+            const text = `${skipped} of ${files.length} photos didn't open in this browser. Try them as JPEG or PNG.`;
+            setProblems((all) => ({ ...all, [prop]: text }));
+          }
         },
       ),
     [prepareFor, update],

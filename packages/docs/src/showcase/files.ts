@@ -4,7 +4,6 @@ const MAX_PHOTO_SIDE = 2160;
 const MAX_AUDIO_BYTES = 30 * 1024 * 1024;
 /** Exif data is at the start of the file. */
 const EXIF_BYTES = 256 * 1024;
-const METADATA_WAIT_MS = 10_000;
 
 /** A file that can't be used. The message is shown to the visitor. */
 export class FileProblem extends Error {}
@@ -82,37 +81,26 @@ export async function preparePhoto(file: File): Promise<{ src: string; date: str
   return { src: addressOf(photo), date };
 }
 
-/** Check that a sound can be played here. */
-export async function prepareAudio(file: File): Promise<{ src: string }> {
+/** Give a sound an address, once `read` could read it the way the video will. */
+export async function prepareAudio(
+  file: File,
+  read: (src: string) => Promise<void>,
+): Promise<{ src: string }> {
   if (file.size > MAX_AUDIO_BYTES) {
     throw new FileProblem("That file is too big. Use one up to 30 MB.");
   }
   const src = addressOf(file);
-  const audio = document.createElement("audio");
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await new Promise<void>((resolve, reject) => {
-      const fail = () => reject(cannotPlay());
-      timer = setTimeout(fail, METADATA_WAIT_MS);
-      audio.addEventListener("loadedmetadata", () => resolve(), { once: true });
-      audio.addEventListener("error", fail, { once: true });
-      audio.preload = "metadata";
-      audio.src = src;
-    });
-    return { src };
-  } catch (error) {
+    await read(src);
+  } catch {
     release(src);
-    throw error;
-  } finally {
-    clearTimeout(timer);
-    // Let go of the file.
-    audio.removeAttribute("src");
-    audio.load();
+    throw cannotPlay();
   }
+  return { src };
 }
 
-/** Open many photos, oldest first when they all have a date. Skips files that don't open. */
-export async function preparePhotos(files: File[]): Promise<string[]> {
+/** Open many photos, oldest first when they all have a date. Skips and counts those that don't open. */
+export async function preparePhotos(files: File[]): Promise<{ photos: string[]; skipped: number }> {
   const photos: { src: string; date: string | null }[] = [];
   // One at a time: a phone can't hold many large photos in memory.
   for (const file of files) {
@@ -123,5 +111,5 @@ export async function preparePhotos(files: File[]): Promise<string[]> {
   if (photos.every(({ date }) => date !== null)) {
     photos.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
   }
-  return photos.map(({ src }) => src);
+  return { photos: photos.map(({ src }) => src), skipped: files.length - photos.length };
 }

@@ -11,30 +11,17 @@ import {
 
 const MB = 1024 * 1024;
 
-/** Whether the browser can play the sound. */
-let playable: boolean;
-let opened: string[];
+/** Stands in for the part of the video that reads the sound. */
+let readTrack: ReturnType<typeof vi.fn<(src: string) => Promise<void>>>;
 let revoked: string[];
 
 beforeEach(() => {
-  playable = true;
-  opened = [];
+  readTrack = vi.fn(async () => {});
   revoked = [];
   let count = 0;
   vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test/${++count}`);
   vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => void revoked.push(url));
 
-  class FakeAudio extends EventTarget {
-    set src(url: string) {
-      if (!url) return;
-      opened.push(url);
-      queueMicrotask(() => {
-        this.dispatchEvent(new Event(playable ? "loadedmetadata" : "error"));
-      });
-    }
-    removeAttribute() {}
-    load() {}
-  }
   const canvas = () => ({
     width: 0,
     height: 0,
@@ -42,7 +29,7 @@ beforeEach(() => {
     toBlob: (done: (blob: Blob) => void) => done(new Blob(["jpeg"])),
   });
   vi.stubGlobal("document", {
-    createElement: (tag: string) => (tag === "audio" ? new FakeAudio() : canvas()),
+    createElement: canvas,
   });
   vi.stubGlobal("createImageBitmap", async () => ({ width: 4000, height: 3000, close() {} }));
 });
@@ -87,8 +74,8 @@ describe("blobUrls", () => {
 
 describe("releaseUnused", () => {
   it("frees only the files made here that are not in use", async () => {
-    const a = await prepareAudio(trackFile());
-    const b = await prepareAudio(trackFile());
+    const a = await prepareAudio(trackFile(), readTrack);
+    const b = await prepareAudio(trackFile(), readTrack);
     releaseUnused(new Set([b.src, "blob:somebody-else/1"]));
     expect(revoked).toEqual([a.src]);
     releaseUnused(new Set());
@@ -98,24 +85,25 @@ describe("releaseUnused", () => {
 
 describe("prepareAudio", () => {
   it("gives the track an address", async () => {
-    expect(await prepareAudio(trackFile())).toEqual({ src: opened[0] });
+    expect(await prepareAudio(trackFile(), readTrack)).toEqual({ src: "blob:test/1" });
+    expect(readTrack).toHaveBeenCalledExactlyOnceWith("blob:test/1");
     expect(revoked).toEqual([]);
   });
 
   it("rejects a file over 30 MB without opening it", async () => {
-    await expect(prepareAudio(trackFile(30 * MB + 1))).rejects.toThrow(
+    await expect(prepareAudio(trackFile(30 * MB + 1), readTrack)).rejects.toThrow(
       new FileProblem("That file is too big. Use one up to 30 MB."),
     );
-    expect(opened).toEqual([]);
-    await expect(prepareAudio(trackFile(30 * MB))).resolves.toBeDefined();
+    expect(readTrack).not.toHaveBeenCalled();
+    await expect(prepareAudio(trackFile(30 * MB), readTrack)).resolves.toBeDefined();
   });
 
-  it("rejects a file the browser can't play, and frees it", async () => {
-    playable = false;
-    await expect(prepareAudio(trackFile())).rejects.toThrow(
+  it("rejects a file the video can't read, and frees it", async () => {
+    readTrack.mockRejectedValue(new Error("unsupported format"));
+    await expect(prepareAudio(trackFile(), readTrack)).rejects.toThrow(
       new FileProblem("This browser can't play that file. Try an MP3."),
     );
-    expect(revoked).toEqual(opened);
+    expect(revoked).toEqual(["blob:test/1"]);
   });
 });
 
@@ -144,9 +132,11 @@ describe("preparePhotos", () => {
       return { width: 40, height: 30, close() {} };
     });
 
-  it("skips the photos that don't open", async () => {
+  it("skips the photos that don't open, and counts them", async () => {
     failOn(["bad"]);
-    expect(await preparePhotos(files)).toHaveLength(2);
+    const { photos, skipped } = await preparePhotos(files);
+    expect(photos).toHaveLength(2);
+    expect(skipped).toBe(1);
   });
 
   it("explains it when none of them opens", async () => {

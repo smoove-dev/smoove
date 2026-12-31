@@ -97,17 +97,26 @@ export function countdown({ comp, scene, props, width, height, u }: Canvas<SaleA
     over.node.visible(at >= START - 4);
     under.node.visible(at >= START - 4);
 
-    shop.set({ text: ad.shop, size: 40 * u, fill: ink, x: pad, y: 44 * u - (1 - open) * 120 * u });
     const ends = formatEndDate(ad.endDate);
+    const terms = [ad.note, ends && `Until ${ends}`].filter(Boolean).join(". ");
+    // Both share the top row, so both get smaller when they don't fit beside each other.
+    const topRow = shop.widthOf(ad.shop) + label.widthOf(terms);
+    const topSize = Math.min(40 * u, (width - pad * 3) / topRow);
+    shop.set({
+      text: ad.shop,
+      size: topSize,
+      fill: ink,
+      x: pad,
+      y: 44 * u - (1 - open) * 120 * u,
+    });
     const later = move(at, [LANDED + 6, LANDED + 18]);
     label.set({
-      text: [ad.note, ends && `Until ${ends}`].filter(Boolean).join(". "),
-      size: 40 * u,
+      text: terms,
+      size: topSize,
       fill: ink,
       x: width - pad,
       y: 44 * u,
       align: "right",
-      within: width * 0.62,
     });
     label.node.opacity(later);
 

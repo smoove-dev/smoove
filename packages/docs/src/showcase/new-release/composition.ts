@@ -8,6 +8,7 @@ import { vinyl } from "./templates/vinyl";
 import { windows } from "./templates/windows";
 
 export { presets } from "./presets";
+export { readTrack } from "./read-track";
 
 export const rebuildOn = ["track", "cover", "template"] as const;
 
