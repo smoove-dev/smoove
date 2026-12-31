@@ -19,6 +19,14 @@ type Pages = {
       "*": string;
     };
   };
+  "/demos": {
+    params: {};
+  };
+  "/demos/:slug": {
+    params: {
+      "slug": string;
+    };
+  };
   "/api/search": {
     params: {};
   };
@@ -38,7 +46,7 @@ type Pages = {
 type RouteFiles = {
   "root.tsx": {
     id: "root";
-    page: "/" | "/docs/*" | "/api/search" | "/llms.txt" | "/llms-full.txt" | "/llms.mdx/docs/*";
+    page: "/" | "/docs/*" | "/demos" | "/demos/:slug" | "/api/search" | "/llms.txt" | "/llms-full.txt" | "/llms.mdx/docs/*";
   };
   "routes/home.tsx": {
     id: "routes/home";
@@ -47,6 +55,14 @@ type RouteFiles = {
   "routes/docs.tsx": {
     id: "routes/docs";
     page: "/docs/*";
+  };
+  "routes/showcase.tsx": {
+    id: "routes/showcase";
+    page: "/demos";
+  };
+  "routes/showcase-video.tsx": {
+    id: "routes/showcase-video";
+    page: "/demos/:slug";
   };
   "routes/search.ts": {
     id: "routes/search";
@@ -70,6 +86,8 @@ type RouteModules = {
   "root": typeof import("./src/root.tsx");
   "routes/home": typeof import("./src/routes/home.tsx");
   "routes/docs": typeof import("./src/routes/docs.tsx");
+  "routes/showcase": typeof import("./src/routes/showcase.tsx");
+  "routes/showcase-video": typeof import("./src/routes/showcase-video.tsx");
   "routes/search": typeof import("./src/routes/search.ts");
   "routes/llms": typeof import("./src/routes/llms.ts");
   "routes/llms-full": typeof import("./src/routes/llms-full.ts");

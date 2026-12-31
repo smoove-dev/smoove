@@ -3,6 +3,8 @@ import { index, type RouteConfig, route } from "@react-router/dev/routes";
 export default [
   index("routes/home.tsx"),
   route("docs/*", "routes/docs.tsx"),
+  route("demos", "routes/showcase.tsx"),
+  route("demos/:slug", "routes/showcase-video.tsx"),
   route("api/search", "routes/search.ts"),
   // Plain-text routes for coding agents: an index, every page in one file,
   // and each page as Markdown.

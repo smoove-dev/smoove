@@ -230,6 +230,9 @@ importers:
       vite:
         specifier: ^8
         version: 8.0.16(@types/node@26.2.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.22.4)
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@26.2.0)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.22.4)
       zod:
         specifier: ^4.4.3
         version: 4.4.3

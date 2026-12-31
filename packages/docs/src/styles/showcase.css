@@ -1,0 +1,599 @@
+/* ============================================================
+   showcase.css: the /demos pages. Loads after base.css and home.css.
+   ============================================================ */
+
+.showcase {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: clamp(24px, 3vw, 36px) clamp(18px, 4vw, 44px) 88px;
+}
+/* Every video brings its own color for the controls. */
+.showcase[style] {
+  --accent: var(--video);
+  --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+  --accent-line: color-mix(in oklab, var(--accent) 45%, transparent);
+}
+.showcase h1 {
+  margin: 0;
+  font-size: clamp(32px, 5vw, 48px);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.showcase h2 {
+  margin: 0 0 10px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.showcase__summary {
+  max-width: 80ch;
+  margin: 10px 0 24px;
+  font-size: 17px;
+  color: var(--ink-2);
+}
+.showcase__section {
+  margin-top: 64px;
+}
+.showcase__section > p {
+  max-width: 68ch;
+  margin: 0 0 18px;
+  color: var(--ink-2);
+}
+
+.showcase__server {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 28px;
+  align-items: start;
+}
+.showcase__server > * {
+  min-width: 0;
+}
+.showcase__render {
+  max-width: 420px;
+  margin: 0;
+}
+.showcase__render video {
+  display: block;
+  max-width: 100%;
+  max-height: 340px;
+  border-radius: var(--radius-ui);
+}
+.showcase__render figcaption,
+.showcase__credit {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.showcase__credit {
+  margin-top: 56px;
+}
+.showcase__credit a {
+  text-decoration: underline;
+}
+
+/* ---------- the video beside its data ---------- */
+.showcase__play {
+  /* As tall as fits below the title, with the controls in view. */
+  --stage-h: clamp(380px, calc(100vh - var(--header-h) - 230px), 720px);
+  display: flex;
+  gap: 32px;
+  align-items: flex-start;
+}
+.showcase-stage {
+  position: sticky;
+  top: calc(var(--header-h) + 20px);
+  flex: 0 1 auto;
+  /* The shape of the video itself, so nothing is left empty around it. */
+  aspect-ratio: var(--ratio);
+  width: min(100% - 332px, var(--stage-h) * var(--ratio));
+  border-radius: var(--radius-ui);
+  overflow: hidden;
+  background: var(--code-bg);
+}
+.showcase-stage smoove-player {
+  height: 100%;
+  background: transparent;
+}
+.showcase-stage__broken {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  background: var(--bg-1);
+  color: var(--ink-1);
+}
+
+/* ---------- form ---------- */
+.showcase-form {
+  flex: 1 1 300px;
+  display: grid;
+  gap: 22px;
+  align-content: start;
+  min-width: 0;
+  max-width: 560px;
+}
+.showcase-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.showcase-form legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-1);
+}
+.showcase-field label {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+/* Radio buttons that look like tiles. The real ones are there for the keyboard. */
+:is(.showcase-choice, .showcase-presets, .showcase-templates) label {
+  position: relative;
+  cursor: pointer;
+  color: var(--ink-1);
+  background: var(--bg-1);
+  border: 2px solid var(--line);
+  border-radius: var(--radius-control);
+}
+:is(.showcase-choice, .showcase-presets, .showcase-templates) label:hover {
+  border-color: var(--accent-line);
+}
+:is(.showcase-choice, .showcase-presets, .showcase-templates) label:has(:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+:is(.showcase-choice, .showcase-presets, .showcase-templates) label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+:is(.showcase-choice, .showcase-presets, .showcase-templates) input {
+  position: absolute;
+  opacity: 0;
+}
+.showcase-choice {
+  display: grid;
+  gap: 6px;
+}
+.showcase-choice label {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 14px;
+}
+.showcase-choice--row {
+  grid-template-columns: 1fr 1fr;
+}
+.showcase-choice--row legend {
+  grid-column: 1 / -1;
+}
+.showcase-choice--row label {
+  justify-content: flex-start;
+}
+.showcase-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 8px;
+}
+/* Four of them make one row or two, never three and one. */
+.showcase-presets:has(label:nth-of-type(4)) {
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+}
+.showcase-presets label {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.showcase-presets img {
+  display: block;
+  width: 100%;
+  height: 64px;
+  object-fit: cover;
+}
+.showcase-presets span {
+  display: block;
+  padding: 7px 10px 9px;
+  font-weight: 600;
+}
+
+/* ---------- what each video is about ---------- */
+.showcase-feature {
+  display: grid;
+  gap: 18px;
+}
+.showcase-dial {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+}
+.showcase-dial label {
+  font-size: 15px;
+  font-weight: 700;
+}
+.showcase-dial output {
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.showcase-dial input {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 40px;
+  margin: 4px 0 0;
+  accent-color: var(--accent);
+  cursor: grab;
+}
+.showcase-drop {
+  position: relative;
+  padding: 14px 18px;
+  text-align: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+}
+.showcase-drop label {
+  font-weight: 700;
+}
+/* Covers the whole box, so a file can be dropped anywhere on it. */
+.showcase-drop input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.showcase-drop:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.showcase-drop p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.showcase-facts {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 12px;
+  margin: 0;
+}
+.showcase-facts dt {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.showcase-facts dd {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.showcase-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+.showcase-form .showcase-week legend {
+  margin-bottom: 12px;
+  font-size: 30px;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.showcase-week div {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.showcase-week output {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.showcase-week input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 32px;
+  height: 150px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: grab;
+  /* A finger moves the slider, not the page. */
+  touch-action: none;
+}
+.showcase-week label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* ---------- the look ---------- */
+.showcase-templates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.showcase-templates label {
+  overflow: hidden;
+  font-size: 13px;
+}
+.showcase-templates img {
+  display: block;
+  width: 100%;
+  height: 96px;
+  object-fit: cover;
+}
+.showcase-templates span {
+  display: block;
+  padding: 5px 10px 7px;
+  font-weight: 600;
+}
+.showcase-looks {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 20px;
+}
+.showcase-looks .showcase-field label {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-1);
+}
+.showcase-colors {
+  display: flex;
+  gap: 6px;
+}
+.showcase-colors label {
+  position: relative;
+  cursor: pointer;
+}
+.showcase-colors input {
+  position: absolute;
+  opacity: 0;
+}
+.showcase-colors__dot {
+  display: block;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  border: 3px solid var(--bg-0);
+  border-radius: 50%;
+  outline: 2px solid var(--line);
+}
+.showcase-colors__dot::after {
+  content: "";
+  display: block;
+  width: 50%;
+  height: 100%;
+  margin-left: 50%;
+  background: currentColor;
+}
+.showcase-colors label:hover .showcase-colors__dot {
+  outline-color: var(--accent-line);
+}
+.showcase-colors :checked + .showcase-colors__dot {
+  outline: 3px solid var(--accent);
+}
+.showcase-colors :focus-visible + .showcase-colors__dot {
+  box-shadow: 0 0 0 6px var(--accent-line);
+}
+
+.showcase-edit > summary {
+  width: fit-content;
+  padding: 6px 0;
+  font-weight: 600;
+  color: var(--ink-1);
+  cursor: pointer;
+}
+.showcase-edit > .btn {
+  margin-top: 18px;
+}
+.showcase-fields {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 12px;
+}
+.showcase-field {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  min-width: 0;
+}
+.showcase-field:is([data-kind="text"], [data-kind="photo"], [data-kind="audio"], :last-child) {
+  grid-column: 1 / -1;
+}
+.showcase-field :is(input, select) {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--ink-1);
+  background: var(--bg-1);
+  border: 1px solid color-mix(in oklab, var(--ink-3) 60%, transparent);
+  border-radius: var(--radius-control);
+}
+.showcase-field input[type="color"] {
+  padding: 5px;
+  cursor: pointer;
+}
+.showcase-field input[type="file"] {
+  padding: 7px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.showcase-field input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 5px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink-1);
+  background: var(--bg-3);
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.showcase-field [aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.showcase-field__note,
+.showcase-field__status {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.showcase-field__loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.showcase-field__loading::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: showcaseSpin 0.8s linear infinite;
+}
+.showcase-field__retry {
+  justify-self: start;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-1);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.showcase-edit > .btn[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+@keyframes showcaseSpin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .showcase-field__loading::before {
+    animation: none;
+    border-right-color: var(--accent);
+  }
+}
+
+/* ---------- links to videos ---------- */
+.showcase-cards {
+  --columns: 3;
+  --gap: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  /* A last row that isn't full sits in the middle. */
+  justify-content: center;
+  gap: 36px var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.showcase-cards li {
+  flex: none;
+  width: calc((100% - (var(--columns) - 1) * var(--gap)) / var(--columns));
+}
+.showcase-cards__square {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 7%;
+  border-radius: var(--radius-ui);
+  background: var(--bg-1);
+}
+.showcase-cards img {
+  display: block;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 10px;
+}
+.showcase-cards a:hover .showcase-cards__square {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.showcase-cards strong {
+  display: block;
+  margin-top: 14px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.showcase-cards p {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.showcase nav .showcase-cards {
+  --columns: 4;
+}
+.showcase nav .showcase-cards p {
+  display: none;
+}
+
+/* ---------- source ---------- */
+.showcase__source > summary {
+  width: fit-content;
+  padding: 4px 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+}
+.showcase__source h3 {
+  margin: 22px 0 0;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .showcase-cards,
+  .showcase nav .showcase-cards {
+    --columns: 2;
+    --gap: 14px;
+  }
+  .showcase__server {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .showcase__play {
+    --stage-h: 68vh;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .showcase-stage {
+    position: relative;
+    top: 0;
+    align-self: center;
+    width: min(100%, var(--stage-h) * var(--ratio));
+  }
+  .showcase-form {
+    flex: none;
+    width: 100%;
+    max-width: none;
+  }
+}

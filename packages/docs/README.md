@@ -65,6 +65,27 @@ it two ways via Vite globs: the served module URL (rendered live in a
 source (for the "View source" toggle). Optional props: `footer` (panel
 below the player) and `initialframe` (frame shown on mount).
 
+### The demos page
+
+`/demos` lists videos that a product makes for its users, and each one has
+a page with its own controls. A video is a folder in
+`src/showcase/` (`src/demos/` has the small demos inside the docs pages):
+
+- `composition.ts`: exports `create(props)`, the `presets`, and `rebuildOn`,
+  the props that need a new composition. Every other prop changes while the
+  video plays.
+- `templates/`: the designs. All of them take the same props.
+- `controls.tsx` and `fields.ts`: what a visitor can change.
+- `stills/` and `render.mp4`: made from the composition. Make them again after
+  you change how a video looks:
+
+```bash
+cd packages/kitchen-sink && node scripts/render-showcase.mjs sale-ad
+```
+
+Without a name, the script renders all of them. Register a new video in
+`src/showcase/videos.ts` and add its address to `react-router.config.ts`.
+
 ## Architecture
 
 - `content/docs/**/*.mdx`: page content, compiled by the `fumadocs-mdx`
