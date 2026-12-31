@@ -15,7 +15,12 @@ export default defineConfig({
     // Demo media (video, audio, images) is written to build/client/assets. In
     // CI, MEDIA_BASE_URL points the demos at the R2 bucket those files are
     // uploaded to; unset (local builds), they load from the site itself.
-    smoove({ compAssetBase: process.env.MEDIA_BASE_URL || undefined }) as unknown as Plugin,
+    smoove({
+      compAssetBase: process.env.MEDIA_BASE_URL || undefined,
+      // No video is rendered while this site builds. Its pages need the address
+      // of a picture, also in the HTML, and never the path on disk.
+      serverAssets: /$^/,
+    }) as unknown as Plugin,
     reactRouter(),
   ],
   // Default dev port is 5176; honor an externally assigned PORT (e.g. from a

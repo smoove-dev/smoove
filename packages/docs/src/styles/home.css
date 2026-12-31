@@ -47,7 +47,10 @@ body {
   background: var(--bg-2);
 }
 @media (max-width: 560px) {
-  .home-header__links {
+  .home-header__links a {
+    padding: 8px;
+  }
+  .home-header .gh-name {
     display: none;
   }
 }
@@ -632,4 +635,14 @@ body {
 }
 .code-block .t-fn {
   color: var(--tok-fn);
+}
+
+.quick__more {
+  margin: 20px 0 0;
+  color: var(--ink-2);
+}
+.quick__more a {
+  color: var(--ink-1);
+  font-weight: 600;
+  text-decoration: underline;
 }

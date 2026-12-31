@@ -15,6 +15,15 @@ import type { Config } from "@react-router/dev/config";
 
 const CONTENT = join(import.meta.dirname, "content/docs");
 
+const SHOWCASE = [
+  "/showcase",
+  "/showcase/sale-ad",
+  "/showcase/year-in-photos",
+  "/showcase/race-finisher",
+  "/showcase/new-release",
+  "/showcase/weekly-report",
+];
+
 /** Every docs URL, from the MDX files: `layout/index.mdx` → `/docs/layout`. */
 function docsUrls(): string[] {
   const urls: string[] = [];
@@ -47,6 +56,7 @@ export default {
       "/",
       "/docs",
       ...docs,
+      ...SHOWCASE,
       "/api/search",
       "/llms.txt",
       "/llms-full.txt",

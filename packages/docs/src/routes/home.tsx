@@ -239,6 +239,10 @@ export default function Home({ loaderData }: Route.ComponentProps) {
             <p className="qcard__desc">Every content component, documented in one reference.</p>
           </Link>
         </div>
+        <p className="quick__more">
+          Want to see it first? <Link to="/showcase">Play with five videos</Link> and change what is
+          in them.
+        </p>
       </section>
 
       <footer className="home-footer">
