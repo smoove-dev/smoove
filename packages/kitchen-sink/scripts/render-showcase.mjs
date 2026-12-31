@@ -1,5 +1,5 @@
 /**
- * Renders the videos of the docs site's /showcase pages: a still of every
+ * Renders the videos of the docs site's /demos pages: a still of every
  * template, and one MP4 of what each page opens with.
  *
  * Usage, from packages/kitchen-sink: node scripts/render-showcase.mjs [slug]

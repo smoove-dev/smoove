@@ -19,10 +19,10 @@ type Pages = {
       "*": string;
     };
   };
-  "/showcase": {
+  "/demos": {
     params: {};
   };
-  "/showcase/:slug": {
+  "/demos/:slug": {
     params: {
       "slug": string;
     };
@@ -46,7 +46,7 @@ type Pages = {
 type RouteFiles = {
   "root.tsx": {
     id: "root";
-    page: "/" | "/docs/*" | "/showcase" | "/showcase/:slug" | "/api/search" | "/llms.txt" | "/llms-full.txt" | "/llms.mdx/docs/*";
+    page: "/" | "/docs/*" | "/demos" | "/demos/:slug" | "/api/search" | "/llms.txt" | "/llms-full.txt" | "/llms.mdx/docs/*";
   };
   "routes/home.tsx": {
     id: "routes/home";
@@ -58,11 +58,11 @@ type RouteFiles = {
   };
   "routes/showcase.tsx": {
     id: "routes/showcase";
-    page: "/showcase";
+    page: "/demos";
   };
   "routes/showcase-video.tsx": {
     id: "routes/showcase-video";
-    page: "/showcase/:slug";
+    page: "/demos/:slug";
   };
   "routes/search.ts": {
     id: "routes/search";

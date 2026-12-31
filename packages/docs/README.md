@@ -65,10 +65,11 @@ it two ways via Vite globs: the served module URL (rendered live in a
 source (for the "View source" toggle). Optional props: `footer` (panel
 below the player) and `initialframe` (frame shown on mount).
 
-### The showcase
+### The demos page
 
-`/showcase` lists videos that a product makes for its users, and each one has
-a page with its own controls. A video is a folder in `src/showcase/`:
+`/demos` lists videos that a product makes for its users, and each one has
+a page with its own controls. A video is a folder in
+`src/showcase/` (`src/demos/` has the small demos inside the docs pages):
 
 - `composition.ts`: exports `create(props)`, the `presets`, and `rebuildOn`,
   the props that need a new composition. Every other prop changes while the

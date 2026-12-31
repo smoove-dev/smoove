@@ -12,7 +12,7 @@ export function HomeHeader() {
       <span className="spacer" />
       <nav className="home-header__links">
         <Link to="/docs/introduction">Docs</Link>
-        <Link to="/showcase">Showcase</Link>
+        <Link to="/demos">Demos</Link>
       </nav>
       <a
         className="gh-link"

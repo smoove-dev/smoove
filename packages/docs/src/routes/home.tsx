@@ -240,8 +240,8 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </Link>
         </div>
         <p className="quick__more">
-          Want to see it first? <Link to="/showcase">Play with five videos</Link> and change what is
-          in them.
+          Want to see it first? <Link to="/demos">Play with the demos</Link> and change what is in
+          them.
         </p>
       </section>
 

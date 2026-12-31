@@ -1,20 +1,21 @@
-import type { CSSProperties } from "react";
 import { Link } from "react-router";
 import type { ShowcaseVideo } from "./videos";
 
-/** Links to videos. The pictures of one row have the same height, whatever their shape. */
+/** Links to videos, as equal squares. Each picture keeps its own shape inside its square. */
 export function VideoCards({ videos }: { videos: ShowcaseVideo[] }) {
   return (
     <ul className="showcase-cards">
-      {videos.map(({ slug, title, summary, templates, size }) => {
+      {videos.map(({ slug, title, short, templates, size }) => {
         const { width, height } = size({});
         return (
-          <li key={slug} style={{ "--ratio": width / height } as CSSProperties}>
-            <Link to={`/showcase/${slug}`}>
-              <img src={templates[0]?.image} alt="" width={width} height={height} />
+          <li key={slug}>
+            <Link to={`/demos/${slug}`}>
+              <span className="showcase-cards__square">
+                <img src={templates[0]?.image} alt="" width={width} height={height} />
+              </span>
               <strong>{title}</strong>
             </Link>
-            <p>{summary}</p>
+            <p>{short}</p>
           </li>
         );
       })}

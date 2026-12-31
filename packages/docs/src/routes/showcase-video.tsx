@@ -23,7 +23,7 @@ export function meta({ params }: Route.MetaArgs) {
   const video = find(params.slug);
   if (!video) return [{ title: "Page not found · smoove" }];
   return [
-    { title: `${video.title} · smoove showcase` },
+    { title: `${video.title} · smoove demos` },
     { name: "description", content: video.summary },
   ];
 }
@@ -60,8 +60,8 @@ function VideoPage({ video }: { video: ShowcaseVideo }) {
           </div>
         </section>
 
-        <nav className="showcase__section" aria-labelledby="more-videos">
-          <h2 id="more-videos">More videos</h2>
+        <nav className="showcase__section" aria-labelledby="more-demos">
+          <h2 id="more-demos">More demos</h2>
           <VideoCards videos={VIDEOS.filter((other) => other !== video)} />
         </nav>
 
@@ -144,9 +144,9 @@ export function ErrorBoundary() {
       <main className="showcase">
         <h1>{is404 ? "Page not found" : "Something went wrong"}</h1>
         <p className="showcase__summary">
-          {is404 ? "There is no video at this address. " : "This page didn't load. "}
-          <Link className="underline" to="/showcase">
-            See all the videos
+          {is404 ? "There is no demo at this address. " : "This page didn't load. "}
+          <Link className="underline" to="/demos">
+            See all the demos
           </Link>
           .
         </p>

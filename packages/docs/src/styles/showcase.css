@@ -1,5 +1,5 @@
 /* ============================================================
-   showcase.css: the /showcase pages. Loads after base.css and home.css.
+   showcase.css: the /demos pages. Loads after base.css and home.css.
    ============================================================ */
 
 .showcase {
@@ -496,25 +496,41 @@
 
 /* ---------- links to videos ---------- */
 .showcase-cards {
+  --columns: 3;
+  --gap: 20px;
   display: flex;
   flex-wrap: wrap;
-  gap: 36px 20px;
+  /* A last row that isn't full sits in the middle. */
+  justify-content: center;
+  gap: 36px var(--gap);
   margin: 0;
   padding: 0;
   list-style: none;
+  text-align: center;
 }
 .showcase-cards li {
-  /* Wide pictures take more of the row, so all of them end up equally tall. */
-  flex: var(--ratio) 1 calc(var(--ratio) * var(--card-h, 330px));
-  max-width: calc(var(--ratio) * 480px);
+  flex: none;
+  width: calc((100% - (var(--columns) - 1) * var(--gap)) / var(--columns));
+}
+.showcase-cards__square {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 7%;
+  border-radius: var(--radius-ui);
+  background: var(--bg-1);
 }
 .showcase-cards img {
   display: block;
-  width: 100%;
+  width: auto;
   height: auto;
-  border-radius: var(--radius-ui);
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 10px;
 }
-.showcase-cards a:hover img {
+.showcase-cards a:hover .showcase-cards__square {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
@@ -532,7 +548,7 @@
   color: var(--ink-2);
 }
 .showcase nav .showcase-cards {
-  --card-h: 200px;
+  --columns: 4;
 }
 .showcase nav .showcase-cards p {
   display: none;
@@ -556,6 +572,11 @@
 }
 
 @media (max-width: 900px) {
+  .showcase-cards,
+  .showcase nav .showcase-cards {
+    --columns: 2;
+    --gap: 14px;
+  }
   .showcase__server {
     grid-template-columns: minmax(0, 1fr);
   }

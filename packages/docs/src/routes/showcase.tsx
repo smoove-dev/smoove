@@ -9,7 +9,7 @@ const SUMMARY =
   "Videos that a product makes for its users. Open one and change its data, its template and its colors while it plays. The same code renders on your server.";
 
 export function meta() {
-  return [{ title: "Showcase · smoove" }, { name: "description", content: SUMMARY }];
+  return [{ title: "Demos · smoove" }, { name: "description", content: SUMMARY }];
 }
 
 export default function ShowcasePage() {

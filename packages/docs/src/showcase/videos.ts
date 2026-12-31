@@ -42,6 +42,8 @@ import shapesStill from "./year-in-photos/stills/shapes.jpg";
 export type ShowcaseVideo = {
   slug: string;
   title: string;
+  /** A few words for the grid of demos. */
+  short: string;
   /** The one thing this video shows. */
   summary: string;
   /** Colors the controls of the page. */
@@ -83,6 +85,7 @@ export const VIDEOS: ShowcaseVideo[] = [
   {
     slug: "sale-ad",
     title: "Sale ad",
+    short: "Change the price while it plays.",
     summary:
       "A price that is never out of date. Drag it while the ad plays, give each shopper their own, or run two versions of the ad against each other.",
     accent: "#4a57ff",
@@ -113,6 +116,7 @@ export const VIDEOS: ShowcaseVideo[] = [
   {
     slug: "year-in-photos",
     title: "Year in photos",
+    short: "Your photos set the length.",
     summary:
       "Your users bring the photos, and the video makes room for them. Add your own or change how many there are, and the length follows.",
     accent: "#f2602a",
@@ -142,6 +146,7 @@ export const VIDEOS: ShowcaseVideo[] = [
   {
     slug: "race-finisher",
     title: "Race finisher",
+    short: "One video for each runner.",
     summary:
       "Thousands of runners, and a video for each one. Pick a runner or move the finish time, and the clock, the splits and the place follow.",
     accent: "#4c9a2a",
@@ -171,6 +176,7 @@ export const VIDEOS: ShowcaseVideo[] = [
   {
     slug: "new-release",
     title: "New release",
+    short: "The picture moves to the song.",
     summary:
       "Everything that moves here moves to the sound. The video listens to the track itself, so another song makes another video. Try one of yours.",
     accent: "#e23d76",
@@ -200,6 +206,7 @@ export const VIDEOS: ShowcaseVideo[] = [
   {
     slug: "weekly-report",
     title: "Weekly report",
+    short: "A week of numbers as a video.",
     summary:
       "Numbers from your product, told as a video. Drag any day up or down while it plays, and the picture, the total and the best day change with it.",
     accent: "#7a4bff",
